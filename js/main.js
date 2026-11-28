@@ -358,9 +358,12 @@ document.addEventListener("DOMContentLoaded", () => {
     radioPlayBtn.addEventListener('click', (e) => {
       e.stopPropagation();
 
-      // Зупиняємо YouTube плеєр якщо він грає
+      // Зупиняємо YouTube плеєр та радіо в «Пульс Дня» якщо вони грають
       if (window.pauseYtTestPlayer) {
         window.pauseYtTestPlayer();
+      }
+      if (typeof window.pausePulseRadioPlayer === 'function') {
+        window.pausePulseRadioPlayer();
       }
 
       if (currentState === 'idle') {
@@ -714,6 +717,9 @@ document.addEventListener("DOMContentLoaded", () => {
         const radioAudio = document.getElementById('radioLegionAudio');
         if (radioAudio && !radioAudio.paused) {
           radioAudio.pause();
+        }
+        if (typeof window.pausePulseRadioPlayer === 'function') {
+          window.pausePulseRadioPlayer();
         }
 
         if (activeBtn === btn) {
@@ -14545,9 +14551,28 @@ function renderPulseDrawerLayout(container, options = {}) {
         </div>
       </div>
 
-      <!-- КОЛОНКА 3: ЦІНИ НА ПАЛЬНЕ ТА СВЯТА І ПОДІЇ -->
+      <!-- КОЛОНКА 3: РАДІО ОНЛАЙН, ЦІНИ НА ПАЛЬНЕ ТА СВЯТА І ПОДІЇ -->
       <div class="pulse-grid-col" id="pulseColFuelHoliday">
-        <!-- 1. Ціни на пальне -->
+        <!-- 1. Радіо онлайн (1-рядковий компактний плеєр) -->
+        <div class="pulse-card pulse-radio-card" id="pulseCardRadio">
+          <div class="pulse-radio-row">
+            <button type="button" class="pulse-radio-play-btn" id="pulseRadioPlayBtn" title="Увімкнути / поставити на паузу радіо" aria-label="Увімкнути або зупинити радіо">
+              <i class="fas fa-play" id="pulseRadioPlayIcon"></i>
+            </button>
+            <div class="pulse-radio-select-wrap">
+              <span class="pulse-radio-live-dot" id="pulseRadioLiveDot" aria-hidden="true"></span>
+              <select id="pulseRadioStationSelect" class="pulse-radio-select" aria-label="Оберіть українську радіостанцію"></select>
+            </div>
+            <div class="pulse-radio-vol-wrap">
+              <button type="button" class="pulse-radio-mute-btn" id="pulseRadioMuteBtn" title="Вимкнути / увімкнути звук" aria-label="Гучність звуку">
+                <i class="fas fa-volume-up" id="pulseRadioMuteIcon"></i>
+              </button>
+              <input type="range" id="pulseRadioVolume" class="pulse-radio-volume" min="0" max="1" step="0.05" value="0.7" aria-label="Рівень гучності радіо">
+            </div>
+          </div>
+        </div>
+
+        <!-- 2. Ціни на пальне -->
         <div class="pulse-card" id="pulseCardFuel">
           <div class="pulse-card-header">
             <span class="pulse-card-title"><i class="fas fa-gas-pump text-danger"></i> Ціни на пальне</span>
@@ -15521,6 +15546,9 @@ function renderPulseDrawerLayout(container, options = {}) {
   // Рендеримо власний віджет «Свята та події» на 3 дні (Сьогодні, Завтра, Післязавтра)
   renderPulseHolidaysUI();
 
+  // Ініціалізація 1-рядкового радіоплеєра у 3-й колонці
+  initPulseRadioPlayer(container);
+
   // Обробники вкладок категорій та червоного кружечка (важливі новини)
   const newsTabGroup = container.querySelector('#pulseNewsTabGroup');
   const newsImportantBtn = container.querySelector('#pulseNewsImportantBtn');
@@ -15578,6 +15606,299 @@ function renderPulseDrawerLayout(container, options = {}) {
     };
   }
   loadPulseLiveNews(false);
+}
+
+const PULSE_RADIO_STATIONS = [
+  { id: 'legion', name: 'Радіо ЛЕГІОН', url: 'https://radio-legion.com.ua/stream.php?stream=radio', fallbackUrl: 'https://radio-legion.com.ua/stream.php?stream=radiohd' },
+  { id: 'ur1', name: 'Українське Радіо', url: 'https://radio.ukr.radio/ur1-mp3' },
+  { id: 'nv', name: 'Радіо НВ', url: 'https://online-radio.nv.ua/radionv.mp3' },
+  { id: 'bayraktar', name: 'Радіо БАЙРАКТАР', url: 'https://online.radiobayraktar.ua/RadioBayraktar' },
+  { id: 'armyfm', name: 'Армія FM', url: 'https://icecast.armyfm.com.ua:8443/ArmyFM' },
+  { id: 'hitfm_ukr', name: 'Hit FM Україна', url: 'https://online.hitfm.ua/HitFM_Ukr' },
+  { id: 'hitfm', name: 'Hit FM', url: 'https://online.hitfm.ua/HitFM' },
+  { id: 'roks_ukr', name: 'Radio ROKS (Укр)', url: 'https://online.radioroks.ua/RadioROKS_Ukr' },
+  { id: 'roks', name: 'Radio ROKS', url: 'https://online.radioroks.ua/RadioROKS' },
+  { id: 'kissfm', name: 'Kiss FM', url: 'https://online.kissfm.ua/KissFM' },
+  { id: 'relax', name: 'Radio Relax', url: 'https://online.radiorelax.ua/RadioRelax' },
+  { id: 'melodia', name: 'Melodia FM', url: 'https://online.melodiafm.ua/MelodiaFM' },
+  { id: 'promin', name: 'Радіо Промінь', url: 'https://radio.ukr.radio/ur2-mp3' },
+  { id: 'kultura', name: 'Радіо Культура', url: 'https://radio.ukr.radio/ur3-mp3' },
+  { id: 'hromadske', name: 'Громадське радіо', url: 'https://hromadske.radio/radio_https_upstream' }
+];
+
+let pulseRadioAudioEl = null;
+let pulseRadioStatus = 'idle'; // 'idle' | 'loading' | 'playing'
+let pulseRadioFallbackUsed = false;
+
+function getPulseRadioSavedStationId() {
+  try {
+    const saved = localStorage.getItem('pulse_radio_station');
+    if (saved && PULSE_RADIO_STATIONS.some(s => s.id === saved)) return saved;
+  } catch (e) {}
+  return 'legion';
+}
+
+function getPulseRadioSavedVolume() {
+  try {
+    const raw = parseFloat(localStorage.getItem('pulse_radio_volume'));
+    if (Number.isFinite(raw) && raw >= 0 && raw <= 1) return raw;
+  } catch (e) {}
+  return 0.7;
+}
+
+function getPulseRadioSavedMuted() {
+  try {
+    return localStorage.getItem('pulse_radio_muted') === '1';
+  } catch (e) {}
+  return false;
+}
+
+function syncPulseRadioUI() {
+  const card = document.getElementById('pulseCardRadio');
+  const playBtn = document.getElementById('pulseRadioPlayBtn');
+  const playIcon = document.getElementById('pulseRadioPlayIcon');
+  const selectEl = document.getElementById('pulseRadioStationSelect');
+  const muteBtn = document.getElementById('pulseRadioMuteBtn');
+  const muteIcon = document.getElementById('pulseRadioMuteIcon');
+  const volSlider = document.getElementById('pulseRadioVolume');
+
+  const stationId = getPulseRadioSavedStationId();
+  const station = PULSE_RADIO_STATIONS.find(s => s.id === stationId) || PULSE_RADIO_STATIONS[0];
+
+  if (selectEl && selectEl.value !== station.id) {
+    selectEl.value = station.id;
+  }
+
+  if (card) {
+    card.classList.toggle('is-playing', pulseRadioStatus === 'playing');
+    card.classList.toggle('is-loading', pulseRadioStatus === 'loading');
+  }
+
+  if (playBtn && playIcon) {
+    if (pulseRadioStatus === 'playing') {
+      playIcon.className = 'fas fa-pause';
+      playBtn.title = `Пауза: ${station.name}`;
+      playBtn.setAttribute('aria-label', `Пауза ${station.name}`);
+    } else if (pulseRadioStatus === 'loading') {
+      playIcon.className = 'fas fa-spinner fa-spin';
+      playBtn.title = `Підключення: ${station.name}...`;
+      playBtn.setAttribute('aria-label', `Підключення ${station.name}`);
+    } else {
+      playIcon.className = 'fas fa-play';
+      playBtn.title = `Слухати: ${station.name}`;
+      playBtn.setAttribute('aria-label', `Слухати ${station.name}`);
+    }
+  }
+
+  const vol = pulseRadioAudioEl ? pulseRadioAudioEl.volume : getPulseRadioSavedVolume();
+  const muted = pulseRadioAudioEl ? pulseRadioAudioEl.muted : getPulseRadioSavedMuted();
+
+  if (volSlider) {
+    volSlider.value = muted ? '0' : String(vol);
+  }
+  if (muteBtn && muteIcon) {
+    if (muted || vol === 0) {
+      muteIcon.className = 'fas fa-volume-mute';
+      muteBtn.classList.add('is-muted');
+    } else if (vol < 0.45) {
+      muteIcon.className = 'fas fa-volume-down';
+      muteBtn.classList.remove('is-muted');
+    } else {
+      muteIcon.className = 'fas fa-volume-up';
+      muteBtn.classList.remove('is-muted');
+    }
+  }
+}
+
+function ensurePulseRadioAudio() {
+  if (pulseRadioAudioEl) return pulseRadioAudioEl;
+  let existing = document.getElementById('pulseRadioAudio');
+  if (!existing) {
+    existing = document.createElement('audio');
+    existing.id = 'pulseRadioAudio';
+    existing.preload = 'none';
+    existing.setAttribute('playsinline', '');
+    existing.setAttribute('webkit-playsinline', '');
+    existing.style.display = 'none';
+    document.body.appendChild(existing);
+  }
+  existing.volume = getPulseRadioSavedVolume();
+  existing.muted = getPulseRadioSavedMuted();
+
+  existing.addEventListener('waiting', () => {
+    if (pulseRadioStatus === 'playing') {
+      pulseRadioStatus = 'loading';
+      syncPulseRadioUI();
+    }
+  });
+  existing.addEventListener('playing', () => {
+    pulseRadioStatus = 'playing';
+    syncPulseRadioUI();
+  });
+  existing.addEventListener('pause', () => {
+    if (pulseRadioStatus !== 'loading') {
+      pulseRadioStatus = 'idle';
+      syncPulseRadioUI();
+    }
+  });
+  existing.addEventListener('ended', () => {
+    pulseRadioStatus = 'idle';
+    syncPulseRadioUI();
+  });
+  existing.addEventListener('error', () => {
+    const station = PULSE_RADIO_STATIONS.find(s => s.id === getPulseRadioSavedStationId());
+    if (station && station.fallbackUrl && !pulseRadioFallbackUsed && pulseRadioStatus !== 'idle') {
+      pulseRadioFallbackUsed = true;
+      const sep = station.fallbackUrl.includes('?') ? '&' : '?';
+      existing.src = `${station.fallbackUrl}${sep}t=${Date.now()}`;
+      existing.play().catch(() => {
+        pulseRadioStatus = 'idle';
+        syncPulseRadioUI();
+        if (typeof showQuickToast === 'function') {
+          showQuickToast('Не вдалося підключитися до станції. Спробуйте іншу.', 'warning');
+        }
+      });
+      return;
+    }
+    if (pulseRadioStatus !== 'idle') {
+      pulseRadioStatus = 'idle';
+      syncPulseRadioUI();
+      if (typeof showQuickToast === 'function') {
+        showQuickToast('Потік радіостанції тимчасово недоступний', 'warning');
+      }
+    }
+  });
+
+  pulseRadioAudioEl = existing;
+  return pulseRadioAudioEl;
+}
+
+function stopPulseRadioPlayback() {
+  pulseRadioStatus = 'idle';
+  pulseRadioFallbackUsed = false;
+  if (pulseRadioAudioEl) {
+    try {
+      pulseRadioAudioEl.pause();
+      pulseRadioAudioEl.removeAttribute('src');
+      pulseRadioAudioEl.load();
+    } catch (e) {}
+  }
+  syncPulseRadioUI();
+}
+window.pausePulseRadioPlayer = stopPulseRadioPlayback;
+
+function startPulseRadioStation(stationId) {
+  const station = PULSE_RADIO_STATIONS.find(s => s.id === stationId) || PULSE_RADIO_STATIONS[0];
+  if (!station) return;
+
+  // Зупиняємо інші плеєри на сайті, щоб не накладався звук
+  if (typeof window.pauseYtTestPlayer === 'function') {
+    window.pauseYtTestPlayer();
+  }
+  const legionAudio = document.getElementById('radioLegionAudio');
+  if (legionAudio && !legionAudio.paused) {
+    legionAudio.pause();
+  }
+
+  const audio = ensurePulseRadioAudio();
+  pulseRadioFallbackUsed = false;
+  pulseRadioStatus = 'loading';
+  syncPulseRadioUI();
+
+  const sep = station.url.includes('?') ? '&' : '?';
+  audio.src = `${station.url}${sep}t=${Date.now()}`;
+  const playPromise = audio.play();
+  if (playPromise && typeof playPromise.catch === 'function') {
+    playPromise.catch(() => {
+      if (station.fallbackUrl && !pulseRadioFallbackUsed) {
+        pulseRadioFallbackUsed = true;
+        const fSep = station.fallbackUrl.includes('?') ? '&' : '?';
+        audio.src = `${station.fallbackUrl}${fSep}t=${Date.now()}`;
+        audio.play().catch(() => {
+          stopPulseRadioPlayback();
+          if (typeof showQuickToast === 'function') {
+            showQuickToast('Не вдалося запустити потік. Спробуйте іншу станцію.', 'warning');
+          }
+        });
+      } else {
+        stopPulseRadioPlayback();
+        if (typeof showQuickToast === 'function') {
+          showQuickToast('Не вдалося запустити потік. Спробуйте іншу станцію.', 'warning');
+        }
+      }
+    });
+  }
+}
+
+function initPulseRadioPlayer(container) {
+  if (!container) return;
+  const selectEl = container.querySelector('#pulseRadioStationSelect');
+  const playBtn = container.querySelector('#pulseRadioPlayBtn');
+  const muteBtn = container.querySelector('#pulseRadioMuteBtn');
+  const volSlider = container.querySelector('#pulseRadioVolume');
+  if (!selectEl || !playBtn) return;
+
+  const savedId = getPulseRadioSavedStationId();
+  selectEl.innerHTML = PULSE_RADIO_STATIONS.map(st =>
+    `<option value="${st.id}">${st.name}</option>`
+  ).join('');
+  selectEl.value = savedId;
+
+  syncPulseRadioUI();
+
+  playBtn.onclick = () => {
+    if (pulseRadioStatus === 'idle') {
+      startPulseRadioStation(selectEl.value);
+    } else {
+      stopPulseRadioPlayback();
+    }
+  };
+
+  selectEl.onchange = () => {
+    const chosenId = selectEl.value;
+    try {
+      localStorage.setItem('pulse_radio_station', chosenId);
+    } catch (e) {}
+    if (pulseRadioStatus !== 'idle') {
+      startPulseRadioStation(chosenId);
+    } else {
+      syncPulseRadioUI();
+    }
+  };
+
+  if (volSlider) {
+    volSlider.oninput = () => {
+      const nextVol = Math.max(0, Math.min(1, parseFloat(volSlider.value) || 0));
+      const audio = ensurePulseRadioAudio();
+      audio.volume = nextVol;
+      audio.muted = nextVol === 0;
+      try {
+        localStorage.setItem('pulse_radio_volume', String(nextVol));
+        localStorage.setItem('pulse_radio_muted', audio.muted ? '1' : '0');
+      } catch (e) {}
+      syncPulseRadioUI();
+    };
+  }
+
+  if (muteBtn) {
+    muteBtn.onclick = () => {
+      const audio = ensurePulseRadioAudio();
+      const willMute = !(audio.muted || audio.volume === 0);
+      if (willMute) {
+        audio.muted = true;
+      } else {
+        audio.muted = false;
+        if (audio.volume === 0) {
+          audio.volume = 0.7;
+          try { localStorage.setItem('pulse_radio_volume', '0.7'); } catch (e) {}
+        }
+      }
+      try {
+        localStorage.setItem('pulse_radio_muted', audio.muted ? '1' : '0');
+      } catch (e) {}
+      syncPulseRadioUI();
+    };
+  }
 }
 
 function updatePulseFinanceLiveBadge(timeStr) {
