@@ -11874,6 +11874,27 @@ body.page-pulse .bottom-multiplex-container {
   .pulse-standalone-page .pulse-cards-grid {
     padding: 6px 5px 16px;
   }
+  #pulseColFuelHoliday {
+    display: contents;
+  }
+  #pulseCardRadio {
+    order: 0;
+  }
+  #pulseColWeather {
+    order: 1;
+  }
+  #pulseColEcoFinance {
+    order: 2;
+  }
+  #pulseCardFuel {
+    order: 3;
+  }
+  #pulseCardHoliday {
+    order: 4;
+  }
+  #pulseColNews {
+    order: 5;
+  }
   .pulse-drawer-header {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
