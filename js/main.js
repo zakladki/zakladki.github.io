@@ -11413,9 +11413,10 @@ function buildPulseWeatherMeteogramHtml(dailyItems, weekMinTemp, weekMaxTemp, ac
 function buildPulseWeatherTableHeadHtml(focusMetric = null, isDaysHourly = false) {
   const isDaysMode = focusMetric === 'days';
   const isSingleLens = Boolean(focusMetric) && !isDaysMode;
+  const isShowDaysText = isDaysMode && !isDaysHourly;
   const col0Class = (isSingleLens || (isDaysMode && isDaysHourly))
     ? ' is-lens-back'
-    : ` is-clickable${isDaysMode ? ' is-lens-active' : ''}`;
+    : ` is-clickable${isDaysMode ? ' is-lens-active is-days-col-header' : ''}`;
   const col0Click = (isDaysMode && isDaysHourly)
     ? `onclick="window.exitPulseMeteogramHourlyPreview()"`
     : (isSingleLens
@@ -11426,14 +11427,14 @@ function buildPulseWeatherTableHeadHtml(focusMetric = null, isDaysHourly = false
     : (isSingleLens
       ? 'Повернутися до погодинної таблиці'
       : (isDaysMode ? 'Повернутися до погодинного розкладу (0:00-21:00)' : 'Зведений прогноз на 8 днів (натисніть для перегляду по днях)'));
-  const col0Icon = (isSingleLens || (isDaysMode && isDaysHourly))
-    ? 'fas fa-arrow-left'
-    : (isDaysMode ? 'far fa-calendar-alt' : 'far fa-clock');
+  const col0Content = isShowDaysText
+    ? '<span class="pulse-w2-th-day-label">День</span>'
+    : `<i class="${(isSingleLens || (isDaysMode && isDaysHourly)) ? 'fas fa-arrow-left' : 'far fa-clock'}"></i>`;
 
   return `
     <tr class="pulse-w2-th-row${(focusMetric && !(isDaysMode && isDaysHourly)) ? ' is-lens-mode' : ''}">
       <th class="pulse-w2-th-time${col0Class}" ${col0Click} title="${col0Title}">
-        <i class="${col0Icon}"></i>
+        ${col0Content}
       </th>
       <th class="pulse-w2-th-weather is-clickable${focusMetric === 'weather' ? ' is-lens-active' : ''}" onclick="window.togglePulseWeatherMetric('weather')" title="Стан неба та опади на 8 днів (натисніть для детального режиму)">
         <i class="fas fa-cloud-rain"></i>
@@ -11534,8 +11535,10 @@ function buildPulseWeatherDailyLensItems(data) {
     const dateStr = times[d];
     const parts = typeof dateStr === 'string' ? dateStr.split('-').map(Number) : [];
     const dt = (parts.length === 3) ? new Date(parts[0], parts[1] - 1, parts[2]) : new Date(Date.now() + d * 86400000);
-    const dayBadge = `${daysShort[dt.getDay()]} • ${dt.getDate()}`;
-    const fullDateLabel = `${fullDayNames[dt.getDay()]}, ${dt.getDate()} ${monthsUkGen[dt.getMonth()]}`;
+    const dow = dt.getDay();
+    const isWeekend = (dow === 0 || dow === 6);
+    const dayBadge = `${daysShort[dow]} • ${dt.getDate()}`;
+    const fullDateLabel = `${fullDayNames[dow]}, ${dt.getDate()} ${monthsUkGen[dt.getMonth()]}`;
 
     const rawWCode = (daily.weather_code && daily.weather_code[d] !== undefined) ? daily.weather_code[d] : 3;
     let precipProbMax = (daily.precipitation_probability_max && daily.precipitation_probability_max[d] !== undefined && daily.precipitation_probability_max[d] !== null)
@@ -11638,6 +11641,7 @@ function buildPulseWeatherDailyLensItems(data) {
       dayBadge,
       fullDateLabel,
       isToday: d === 0,
+      isWeekend,
       cond,
       condType,
       hasRealPrecip,
@@ -11771,7 +11775,7 @@ function buildPulseWeatherLensRowHtml(dayItem, focusMetric, weekMinTemp, weekMax
 
   return `
     <tr class="pulse-w2-row pulse-w2-lens-row${dayItem.isToday ? ' pulse-w2-row-current' : ''}${canDrill ? ' is-drillable' : ''}"${drillAttr}>
-      <td class="pulse-w2-col-time" title="${dayItem.fullDateLabel}${drillHint}">
+      <td class="pulse-w2-col-time is-day-cell${dayItem.isWeekend ? ' is-weekend' : ''}" title="${dayItem.fullDateLabel}${drillHint}">
         <span class="pulse-w2-day-badge">${dayItem.dayBadge}</span>
       </td>
       <td colspan="6" class="pulse-w2-lens-cell" title="${rowTitle}${drillHint}">
@@ -11864,7 +11868,7 @@ function buildPulseWeatherDaysOverviewRowHtml(dayItem, activeTab = 0) {
 
   return `
     <tr class="pulse-w2-row is-drillable${isSelected ? ' pulse-w2-row-current' : ''}" onclick="window.selectPulseMeteogramDay(${dayItem.dayIdx})">
-      <td class="pulse-w2-col-time" title="${dayItem.fullDateLabel} • ${drillHint}">
+      <td class="pulse-w2-col-time is-day-cell${dayItem.isWeekend ? ' is-weekend' : ''}" title="${dayItem.fullDateLabel} • ${drillHint}">
         <span class="pulse-w2-day-badge">${dayItem.dayBadge}</span>
       </td>
       <td class="pulse-w2-col-weather">
@@ -11926,6 +11930,7 @@ window.togglePulseWeatherMetric = function(metricKey) {
   const table = document.getElementById('pulseWeatherTable');
   if (!table || !Array.isArray(window.pulseWeatherState.currentDaySlots)) {
     if (window.pulseWeatherState.data) {
+      window._pulseWeatherAnimateRows = true;
       renderPulseWeatherUI(window.pulseWeatherState.data, window.pulseWeatherState.city, window.pulseWeatherState.updatedTime);
     }
     return;
@@ -11963,6 +11968,7 @@ window.exitPulseMeteogramHourlyPreview = function() {
 
   const table = document.getElementById('pulseWeatherTable');
   if (!table || !Array.isArray(window.pulseWeatherState.currentDailyLensItems)) {
+    window._pulseWeatherAnimateRows = true;
     renderPulseWeatherUI(window.pulseWeatherState.data, window.pulseWeatherState.city, window.pulseWeatherState.updatedTime);
     return;
   }
@@ -12017,6 +12023,7 @@ window.selectPulseMeteogramDay = function(dayIndex) {
   window.pulseWeatherState.activeTab = dayIndex;
   const maxOffset = Math.max(0, totalDays - 3);
   window.pulseWeatherState.tabOffset = dayIndex <= 2 ? 0 : Math.min(maxOffset, Math.max(0, dayIndex - 1));
+  window._pulseWeatherAnimateRows = true;
   renderPulseWeatherUI(
     window.pulseWeatherState.data,
     window.pulseWeatherState.city,
@@ -12035,6 +12042,7 @@ window.openPulseWeatherDayFromLens = function(dayIndex) {
   window.pulseWeatherState.meteogramHourlyPreview = false;
   const maxOffset = Math.max(0, totalDays - 3);
   const targetOffset = dayIndex <= 2 ? 0 : Math.min(maxOffset, Math.max(0, dayIndex - 1));
+  window._pulseWeatherAnimateRows = true;
   window.setPulseWeatherTab(dayIndex, targetOffset);
 };
 
@@ -12926,6 +12934,8 @@ function renderPulseWeatherUI(data, city, updatedTime = '') {
   window.pulseWeatherState.currentDailyLensItems = dailyLensSummary.items;
   window.pulseWeatherState.currentWeekMinT = dailyLensSummary.weekMinTemp;
   window.pulseWeatherState.currentWeekMaxT = dailyLensSummary.weekMaxTemp;
+  const shouldAnimateTableRows = Boolean(window._pulseWeatherAnimateRows);
+  window._pulseWeatherAnimateRows = false;
   const tableHeadHtml = buildPulseWeatherTableHeadHtml(activeFocusMetric, isDaysHourlyPreview);
   const tableBodyHtml = buildPulseWeatherTableBodyHtml(
     daySlots,
@@ -13018,7 +13028,7 @@ function renderPulseWeatherUI(data, city, updatedTime = '') {
           <thead>
             ${tableHeadHtml}
           </thead>
-          <tbody>
+          <tbody${shouldAnimateTableRows ? ' class="pulse-w2-tbody-fade"' : ''}>
             ${tableBodyHtml}
           </tbody>
         </table>
