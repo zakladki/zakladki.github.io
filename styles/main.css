@@ -12320,6 +12320,12 @@ body.dark-mode .pulse-holiday-footer-year {
 body.dark-mode .pulse-card.pulse-radio-card {
   border-top-color: rgba(56, 189, 248, 0.68);
 }
+.pulse-card.pulse-radio-card.is-yt-mode {
+  border-top-color: rgba(239, 68, 68, 0.78);
+}
+body.dark-mode .pulse-card.pulse-radio-card.is-yt-mode {
+  border-top-color: rgba(248, 113, 113, 0.72);
+}
 .pulse-card.pulse-radio-card.is-playing {
   border-color: rgba(16, 185, 129, 0.52);
   border-top-color: #10b981;
@@ -12332,7 +12338,7 @@ body.dark-mode .pulse-card.pulse-radio-card.is-playing {
 .pulse-radio-row {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
   width: 100%;
   min-width: 0;
 }
@@ -12357,6 +12363,16 @@ body.dark-mode .pulse-card.pulse-radio-card.is-playing {
   border-color: #0284c7;
   color: #ffffff;
 }
+.pulse-radio-card.is-yt-mode:not(.is-playing):not(.is-loading) .pulse-radio-play-btn {
+  border-color: rgba(239, 68, 68, 0.35);
+  background: rgba(239, 68, 68, 0.10);
+  color: #dc2626;
+}
+.pulse-radio-card.is-yt-mode:not(.is-playing):not(.is-loading) .pulse-radio-play-btn:hover {
+  background: #dc2626;
+  border-color: #dc2626;
+  color: #ffffff;
+}
 body.dark-mode .pulse-radio-play-btn {
   background: rgba(56, 189, 248, 0.16);
   border-color: rgba(56, 189, 248, 0.35);
@@ -12364,6 +12380,15 @@ body.dark-mode .pulse-radio-play-btn {
 }
 body.dark-mode .pulse-radio-play-btn:hover {
   background: #0284c7;
+  color: #ffffff;
+}
+body.dark-mode .pulse-radio-card.is-yt-mode:not(.is-playing):not(.is-loading) .pulse-radio-play-btn {
+  background: rgba(248, 113, 113, 0.16);
+  border-color: rgba(248, 113, 113, 0.35);
+  color: #f87171;
+}
+body.dark-mode .pulse-radio-card.is-yt-mode:not(.is-playing):not(.is-loading) .pulse-radio-play-btn:hover {
+  background: #dc2626;
   color: #ffffff;
 }
 .pulse-radio-card.is-playing .pulse-radio-play-btn {
@@ -12376,18 +12401,23 @@ body.dark-mode .pulse-radio-play-btn:hover {
   border-color: rgba(245, 158, 11, 0.4);
   color: #d97706;
 }
-.pulse-radio-select-wrap {
+.pulse-radio-select-wrap,
+.pulse-radio-yt-wrap {
   position: relative;
   flex: 1 1 auto;
   min-width: 0;
   display: flex;
   align-items: center;
 }
+.pulse-radio-select-wrap[hidden],
+.pulse-radio-yt-wrap[hidden] {
+  display: none !important;
+}
 .pulse-radio-live-dot {
   position: absolute;
-  left: 8px;
-  width: 7px;
-  height: 7px;
+  left: 7px;
+  width: 6.5px;
+  height: 6.5px;
   border-radius: 50%;
   background: #94a3b8;
   pointer-events: none;
@@ -12413,13 +12443,14 @@ body.dark-mode .pulse-radio-play-btn:hover {
 .pulse-radio-select {
   width: 100%;
   height: 28px;
-  padding: 0 20px 0 20px;
+  padding: 0 15px 0 18px;
   border-radius: 6px;
   border: 1px solid #cbd5e1;
   background: #f8fafc;
   color: #0f172a;
-  font-size: 0.77rem;
+  font-size: 0.74rem;
   font-weight: 600;
+  letter-spacing: -0.15px;
   cursor: pointer;
   min-width: 0;
   text-overflow: ellipsis;
@@ -12437,20 +12468,84 @@ body.dark-mode .pulse-radio-select {
 body.dark-mode .pulse-radio-select:hover {
   border-color: #475569;
 }
+.pulse-radio-yt-wrap {
+  height: 28px;
+  padding: 0 3px 0 18px;
+  border-radius: 6px;
+  border: 1px solid rgba(239, 68, 68, 0.30);
+  background: linear-gradient(180deg, #fffafa 0%, #fef2f2 100%);
+  gap: 3px;
+  box-sizing: border-box;
+}
+body.dark-mode .pulse-radio-yt-wrap {
+  border-color: rgba(248, 113, 113, 0.28);
+  background: rgba(127, 29, 29, 0.22);
+}
+.pulse-radio-yt-label {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: 0.74rem;
+  font-weight: 600;
+  letter-spacing: -0.15px;
+  color: #0f172a;
+  text-decoration: none;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  line-height: 1.2;
+}
+.pulse-radio-yt-label:hover {
+  color: #dc2626;
+  text-decoration: none;
+}
+body.dark-mode .pulse-radio-yt-label {
+  color: #f1f5f9;
+}
+body.dark-mode .pulse-radio-yt-label:hover {
+  color: #f87171;
+}
+.pulse-radio-yt-next-btn {
+  width: 20px;
+  height: 22px;
+  min-width: 20px;
+  padding: 0;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: #64748b;
+  font-size: 0.66rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+.pulse-radio-yt-next-btn:hover {
+  background: rgba(239, 68, 68, 0.12);
+  color: #dc2626;
+}
+body.dark-mode .pulse-radio-yt-next-btn {
+  color: #94a3b8;
+}
+body.dark-mode .pulse-radio-yt-next-btn:hover {
+  background: rgba(248, 113, 113, 0.18);
+  color: #f87171;
+}
 .pulse-radio-vol-wrap {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: 2px;
   flex-shrink: 0;
 }
 .pulse-radio-mute-btn {
-  width: 22px;
+  width: 19px;
   height: 26px;
   padding: 0;
   border: none;
   background: transparent;
   color: #475569;
-  font-size: 0.78rem;
+  font-size: 0.76rem;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -12473,11 +12568,14 @@ body.dark-mode .pulse-radio-mute-btn.is-muted {
   color: #f87171;
 }
 .pulse-radio-volume {
-  width: 48px;
+  width: 38px;
   height: 4px;
   accent-color: #0284c7;
   cursor: pointer;
   margin: 0;
+}
+.pulse-radio-card.is-yt-mode:not(.is-playing) .pulse-radio-volume {
+  accent-color: #dc2626;
 }
 .pulse-radio-card.is-playing .pulse-radio-volume {
   accent-color: #10b981;
@@ -12485,8 +12583,69 @@ body.dark-mode .pulse-radio-mute-btn.is-muted {
 body.dark-mode .pulse-radio-volume {
   accent-color: #38bdf8;
 }
+body.dark-mode .pulse-radio-card.is-yt-mode:not(.is-playing) .pulse-radio-volume {
+  accent-color: #f87171;
+}
 body.dark-mode .pulse-radio-card.is-playing .pulse-radio-volume {
   accent-color: #34d399;
+}
+.pulse-radio-mode-switch {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px;
+  gap: 1px;
+  height: 28px;
+  border-radius: 7px;
+  border: 1px solid #cbd5e1;
+  background: #f1f5f9;
+  flex-shrink: 0;
+  box-sizing: border-box;
+}
+body.dark-mode .pulse-radio-mode-switch {
+  border-color: #334155;
+  background: #0f172a;
+}
+.pulse-radio-mode-btn {
+  width: 19px;
+  height: 22px;
+  padding: 0;
+  border: none;
+  border-radius: 5px;
+  background: transparent;
+  color: #64748b;
+  font-size: 0.66rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
+}
+.pulse-radio-mode-btn:hover {
+  color: #0f172a;
+}
+body.dark-mode .pulse-radio-mode-btn {
+  color: #94a3b8;
+}
+body.dark-mode .pulse-radio-mode-btn:hover {
+  color: #f1f5f9;
+}
+.pulse-radio-mode-btn.is-radio.active {
+  background: #ffffff;
+  color: #0284c7;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.12);
+}
+.pulse-radio-mode-btn.is-yt.active {
+  background: #ffffff;
+  color: #dc2626;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.12);
+}
+body.dark-mode .pulse-radio-mode-btn.is-radio.active {
+  background: #1e293b;
+  color: #38bdf8;
+}
+body.dark-mode .pulse-radio-mode-btn.is-yt.active {
+  background: #1e293b;
+  color: #f87171;
 }
 
 .pulse-card-divider {

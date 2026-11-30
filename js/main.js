@@ -358,12 +358,15 @@ document.addEventListener("DOMContentLoaded", () => {
     radioPlayBtn.addEventListener('click', (e) => {
       e.stopPropagation();
 
-      // Зупиняємо YouTube плеєр та радіо в «Пульс Дня» якщо вони грають
+      // Зупиняємо YouTube плеєр та плеєр у «Пульс Дня» якщо вони грають
       if (window.pauseYtTestPlayer) {
         window.pauseYtTestPlayer();
       }
       if (typeof window.pausePulseRadioPlayer === 'function') {
         window.pausePulseRadioPlayer();
+      }
+      if (typeof window.pausePulseYtPlayer === 'function') {
+        window.pausePulseYtPlayer();
       }
 
       if (currentState === 'idle') {
@@ -713,13 +716,16 @@ document.addEventListener("DOMContentLoaded", () => {
           }
         }
 
-        // Зупиняємо радіо якщо воно грає
+        // Зупиняємо радіо та плеєр у «Пульс Дня» якщо вони грають
         const radioAudio = document.getElementById('radioLegionAudio');
         if (radioAudio && !radioAudio.paused) {
           radioAudio.pause();
         }
         if (typeof window.pausePulseRadioPlayer === 'function') {
           window.pausePulseRadioPlayer();
+        }
+        if (typeof window.pausePulseYtPlayer === 'function') {
+          window.pausePulseYtPlayer();
         }
 
         if (activeBtn === btn) {
@@ -14563,21 +14569,36 @@ function renderPulseDrawerLayout(container, options = {}) {
 
       <!-- КОЛОНКА 3: РАДІО ОНЛАЙН, ЦІНИ НА ПАЛЬНЕ ТА СВЯТА І ПОДІЇ -->
       <div class="pulse-grid-col" id="pulseColFuelHoliday">
-        <!-- 1. Радіо онлайн (1-рядковий компактний плеєр) -->
+        <!-- 1. Радіо онлайн / WebSIS · UA-Best (1-рядковий компактний плеєр з перемикачем) -->
         <div class="pulse-card pulse-radio-card" id="pulseCardRadio">
           <div class="pulse-radio-row">
-            <button type="button" class="pulse-radio-play-btn" id="pulseRadioPlayBtn" title="Увімкнути / поставити на паузу радіо" aria-label="Увімкнути або зупинити радіо">
+            <button type="button" class="pulse-radio-play-btn" id="pulseRadioPlayBtn" title="Увімкнути / поставити на паузу радіо" aria-label="Увімкнути або зупинити відтворення">
               <i class="fas fa-play" id="pulseRadioPlayIcon"></i>
             </button>
-            <div class="pulse-radio-select-wrap">
+            <div class="pulse-radio-select-wrap" id="pulseRadioSelectWrap">
               <span class="pulse-radio-live-dot" id="pulseRadioLiveDot" aria-hidden="true"></span>
               <select id="pulseRadioStationSelect" class="pulse-radio-select" aria-label="Оберіть українську радіостанцію"></select>
+            </div>
+            <div class="pulse-radio-yt-wrap" id="pulseRadioYtWrap" hidden>
+              <span class="pulse-radio-live-dot" id="pulseRadioYtDot" aria-hidden="true"></span>
+              <a href="https://www.youtube.com/@WebSIS_music" target="_blank" rel="noopener noreferrer" class="pulse-radio-yt-label" id="pulseRadioYtTitle" title="WebSIS · UA-Best - відкрити канал на YouTube">WebSIS · UA-Best</a>
+              <button type="button" class="pulse-radio-yt-next-btn" id="pulseRadioYtNextBtn" title="Наступний трек WebSIS · UA-Best" aria-label="Наступний трек">
+                <i class="fas fa-step-forward"></i>
+              </button>
             </div>
             <div class="pulse-radio-vol-wrap">
               <button type="button" class="pulse-radio-mute-btn" id="pulseRadioMuteBtn" title="Вимкнути / увімкнути звук" aria-label="Гучність звуку">
                 <i class="fas fa-volume-up" id="pulseRadioMuteIcon"></i>
               </button>
-              <input type="range" id="pulseRadioVolume" class="pulse-radio-volume" min="0" max="1" step="0.05" value="0.7" aria-label="Рівень гучності радіо">
+              <input type="range" id="pulseRadioVolume" class="pulse-radio-volume" min="0" max="1" step="0.05" value="0.7" aria-label="Рівень гучності">
+            </div>
+            <div class="pulse-radio-mode-switch" id="pulseRadioModeSwitch" role="group" aria-label="Перемикач джерела: Радіо або WebSIS UA-Best">
+              <button type="button" class="pulse-radio-mode-btn is-radio active" id="pulseModeBtnRadio" title="Радіо онлайн (15 українських станцій)" aria-pressed="true">
+                <i class="fas fa-broadcast-tower"></i>
+              </button>
+              <button type="button" class="pulse-radio-mode-btn is-yt" id="pulseModeBtnYt" title="WebSIS · UA-Best (YouTube плейлист)" aria-pressed="false">
+                <i class="fab fa-youtube"></i>
+              </button>
             </div>
           </div>
         </div>
@@ -15636,9 +15657,34 @@ const PULSE_RADIO_STATIONS = [
   { id: 'hromadske', name: 'Громадське радіо', url: 'https://hromadske.radio/radio_https_upstream' }
 ];
 
+const PULSE_WEBSIS_YT_PLAYLIST = 'PLkF1vM_kexQCgisbwlVnGa4zdE4gtMNxD';
+const PULSE_WEBSIS_YT_LABEL = 'WebSIS · UA-Best';
+
 let pulseRadioAudioEl = null;
 let pulseRadioStatus = 'idle'; // 'idle' | 'loading' | 'playing'
 let pulseRadioFallbackUsed = false;
+
+let pulseYtPlayer = null;
+let pulseYtStatus = 'idle'; // 'idle' | 'loading' | 'playing'
+let pulseYtTrackTitle = '';
+let pulseYtReady = false;
+let pulseYtShouldAutoPlay = false;
+let pulseYtNeedsShuffle = true;
+let pulseYtTrackPollTimer = null;
+
+function getPulsePlayerSavedMode() {
+  try {
+    const mode = localStorage.getItem('pulse_player_mode');
+    if (mode === 'websis' || mode === 'radio') return mode;
+  } catch (e) {}
+  return 'radio';
+}
+
+function setPulsePlayerSavedMode(mode) {
+  try {
+    localStorage.setItem('pulse_player_mode', mode === 'websis' ? 'websis' : 'radio');
+  } catch (e) {}
+}
 
 function getPulseRadioSavedStationId() {
   try {
@@ -15663,14 +15709,42 @@ function getPulseRadioSavedMuted() {
   return false;
 }
 
+function applyPulseAudioVolumeToAll(vol, muted) {
+  if (pulseRadioAudioEl) {
+    pulseRadioAudioEl.volume = vol;
+    pulseRadioAudioEl.muted = muted;
+  }
+  if (pulseYtPlayer && pulseYtReady) {
+    try {
+      if (typeof pulseYtPlayer.setVolume === 'function') {
+        pulseYtPlayer.setVolume(Math.round(vol * 100));
+      }
+      if (muted || vol === 0) {
+        if (typeof pulseYtPlayer.mute === 'function') pulseYtPlayer.mute();
+      } else {
+        if (typeof pulseYtPlayer.unMute === 'function') pulseYtPlayer.unMute();
+      }
+    } catch (e) {}
+  }
+}
+
 function syncPulseRadioUI() {
   const card = document.getElementById('pulseCardRadio');
   const playBtn = document.getElementById('pulseRadioPlayBtn');
   const playIcon = document.getElementById('pulseRadioPlayIcon');
+  const selectWrap = document.getElementById('pulseRadioSelectWrap');
   const selectEl = document.getElementById('pulseRadioStationSelect');
+  const ytWrap = document.getElementById('pulseRadioYtWrap');
+  const ytTitleEl = document.getElementById('pulseRadioYtTitle');
   const muteBtn = document.getElementById('pulseRadioMuteBtn');
   const muteIcon = document.getElementById('pulseRadioMuteIcon');
   const volSlider = document.getElementById('pulseRadioVolume');
+  const modeBtnRadio = document.getElementById('pulseModeBtnRadio');
+  const modeBtnYt = document.getElementById('pulseModeBtnYt');
+
+  const mode = getPulsePlayerSavedMode();
+  const isYtMode = mode === 'websis';
+  const activeStatus = isYtMode ? pulseYtStatus : pulseRadioStatus;
 
   const stationId = getPulseRadioSavedStationId();
   const station = PULSE_RADIO_STATIONS.find(s => s.id === stationId) || PULSE_RADIO_STATIONS[0];
@@ -15679,24 +15753,54 @@ function syncPulseRadioUI() {
     selectEl.value = station.id;
   }
 
-  if (card) {
-    card.classList.toggle('is-playing', pulseRadioStatus === 'playing');
-    card.classList.toggle('is-loading', pulseRadioStatus === 'loading');
+  if (selectWrap) {
+    selectWrap.hidden = isYtMode;
+  }
+  if (ytWrap) {
+    ytWrap.hidden = !isYtMode;
+  }
+  if (modeBtnRadio) {
+    modeBtnRadio.classList.toggle('active', !isYtMode);
+    modeBtnRadio.setAttribute('aria-pressed', !isYtMode ? 'true' : 'false');
+  }
+  if (modeBtnYt) {
+    modeBtnYt.classList.toggle('active', isYtMode);
+    modeBtnYt.setAttribute('aria-pressed', isYtMode ? 'true' : 'false');
   }
 
+  if (ytTitleEl) {
+    if (isYtMode && pulseYtStatus === 'playing' && pulseYtTrackTitle) {
+      ytTitleEl.textContent = pulseYtTrackTitle;
+      ytTitleEl.title = `${PULSE_WEBSIS_YT_LABEL}: ${pulseYtTrackTitle} (відкрити канал на YouTube)`;
+    } else if (isYtMode && pulseYtStatus === 'loading') {
+      ytTitleEl.textContent = 'Завантаження...';
+      ytTitleEl.title = `${PULSE_WEBSIS_YT_LABEL} - завантаження плейлиста`;
+    } else {
+      ytTitleEl.textContent = PULSE_WEBSIS_YT_LABEL;
+      ytTitleEl.title = `${PULSE_WEBSIS_YT_LABEL} - відкрити канал на YouTube`;
+    }
+  }
+
+  if (card) {
+    card.classList.toggle('is-yt-mode', isYtMode);
+    card.classList.toggle('is-playing', activeStatus === 'playing');
+    card.classList.toggle('is-loading', activeStatus === 'loading');
+  }
+
+  const targetLabel = isYtMode ? PULSE_WEBSIS_YT_LABEL : station.name;
   if (playBtn && playIcon) {
-    if (pulseRadioStatus === 'playing') {
+    if (activeStatus === 'playing') {
       playIcon.className = 'fas fa-pause';
-      playBtn.title = `Пауза: ${station.name}`;
-      playBtn.setAttribute('aria-label', `Пауза ${station.name}`);
-    } else if (pulseRadioStatus === 'loading') {
+      playBtn.title = `Пауза: ${targetLabel}`;
+      playBtn.setAttribute('aria-label', `Пауза ${targetLabel}`);
+    } else if (activeStatus === 'loading') {
       playIcon.className = 'fas fa-spinner fa-spin';
-      playBtn.title = `Підключення: ${station.name}...`;
-      playBtn.setAttribute('aria-label', `Підключення ${station.name}`);
+      playBtn.title = `Підключення: ${targetLabel}...`;
+      playBtn.setAttribute('aria-label', `Підключення ${targetLabel}`);
     } else {
       playIcon.className = 'fas fa-play';
-      playBtn.title = `Слухати: ${station.name}`;
-      playBtn.setAttribute('aria-label', `Слухати ${station.name}`);
+      playBtn.title = `Слухати: ${targetLabel}`;
+      playBtn.setAttribute('aria-label', `Слухати ${targetLabel}`);
     }
   }
 
@@ -15797,11 +15901,241 @@ function stopPulseRadioPlayback() {
 }
 window.pausePulseRadioPlayer = stopPulseRadioPlayback;
 
+function stopOtherPlayersExceptPulseYt() {
+  if (pulseRadioStatus !== 'idle' || (pulseRadioAudioEl && !pulseRadioAudioEl.paused)) {
+    stopPulseRadioPlayback();
+  }
+  if (typeof window.pauseYtTestPlayer === 'function') {
+    window.pauseYtTestPlayer();
+  }
+  const legionAudio = document.getElementById('radioLegionAudio');
+  if (legionAudio && !legionAudio.paused) {
+    legionAudio.pause();
+  }
+}
+
+function stopPulseYtTrackPolling() {
+  if (pulseYtTrackPollTimer) {
+    clearInterval(pulseYtTrackPollTimer);
+    pulseYtTrackPollTimer = null;
+  }
+}
+
+function refreshPulseYtTrackTitle() {
+  if (!pulseYtPlayer || typeof pulseYtPlayer.getVideoData !== 'function') return;
+  try {
+    const data = pulseYtPlayer.getVideoData();
+    if (data && data.title) {
+      if (pulseYtTrackTitle !== data.title) {
+        pulseYtTrackTitle = data.title;
+        syncPulseRadioUI();
+      }
+    }
+  } catch (e) {}
+}
+
+function startPulseYtTrackPolling() {
+  stopPulseYtTrackPolling();
+  refreshPulseYtTrackTitle();
+  pulseYtTrackPollTimer = setInterval(refreshPulseYtTrackTitle, 2500);
+}
+
+function pausePulseYtPlayback() {
+  pulseYtShouldAutoPlay = false;
+  pulseYtStatus = 'idle';
+  stopPulseYtTrackPolling();
+  if (pulseYtPlayer && pulseYtReady && typeof pulseYtPlayer.pauseVideo === 'function') {
+    try {
+      pulseYtPlayer.pauseVideo();
+    } catch (e) {}
+  }
+  syncPulseRadioUI();
+}
+window.pausePulseYtPlayer = pausePulseYtPlayback;
+
+function ensurePulseYtHostNode() {
+  let host = document.getElementById('pulseYtPlayerHost');
+  if (!host) {
+    host = document.createElement('div');
+    host.id = 'pulseYtPlayerHost';
+    host.setAttribute('aria-hidden', 'true');
+    host.style.cssText = 'position:fixed;left:-9999px;top:-9999px;width:200px;height:120px;opacity:0.001;pointer-events:none;z-index:-1;';
+    document.body.appendChild(host);
+  }
+  let node = document.getElementById('pulseYtPlayerNode');
+  if (!node) {
+    node = document.createElement('div');
+    node.id = 'pulseYtPlayerNode';
+    host.appendChild(node);
+  }
+  return node;
+}
+
+function ensurePulseYtApiReady(callback) {
+  if (window.YT && window.YT.Player) {
+    callback();
+    return;
+  }
+  window._pulseYtReadyQueue = window._pulseYtReadyQueue || [];
+  window._pulseYtReadyQueue.push(callback);
+  if (!window._pulseYtApiHooked) {
+    window._pulseYtApiHooked = true;
+    const prevReady = window.onYouTubeIframeAPIReady;
+    window.onYouTubeIframeAPIReady = function() {
+      if (typeof prevReady === 'function') {
+        try { prevReady(); } catch (e) {}
+      }
+      const q = window._pulseYtReadyQueue || [];
+      window._pulseYtReadyQueue = [];
+      q.forEach(fn => {
+        try { fn(); } catch (e) {}
+      });
+    };
+  }
+  if (!document.querySelector('script[src*="youtube.com/iframe_api"]')) {
+    const tag = document.createElement('script');
+    tag.src = 'https://www.youtube.com/iframe_api';
+    const firstScript = document.getElementsByTagName('script')[0];
+    if (firstScript && firstScript.parentNode) {
+      firstScript.parentNode.insertBefore(tag, firstScript);
+    } else {
+      document.head.appendChild(tag);
+    }
+  }
+}
+
+function createPulseYtPlayer() {
+  if (pulseYtPlayer) return;
+  ensurePulseYtHostNode();
+  pulseYtNeedsShuffle = true;
+  pulseYtPlayer = new window.YT.Player('pulseYtPlayerNode', {
+    width: '200',
+    height: '120',
+    playerVars: {
+      listType: 'playlist',
+      list: PULSE_WEBSIS_YT_PLAYLIST,
+      autoplay: pulseYtShouldAutoPlay ? 1 : 0,
+      playsinline: 1,
+      enablejsapi: 1,
+      cc_load_policy: 0,
+      iv_load_policy: 3,
+      vq: 'small',
+      origin: window.location.origin
+    },
+    events: {
+      onReady: (event) => {
+        pulseYtReady = true;
+        try {
+          event.target.setShuffle(true);
+        } catch (e) {}
+        try {
+          if (typeof event.target.setPlaybackQuality === 'function') {
+            event.target.setPlaybackQuality('small');
+          }
+          if (typeof event.target.unloadModule === 'function') {
+            event.target.unloadModule('captions');
+          }
+        } catch (e) {}
+        applyPulseAudioVolumeToAll(getPulseRadioSavedVolume(), getPulseRadioSavedMuted());
+        if (pulseYtShouldAutoPlay) {
+          try {
+            event.target.playVideo();
+          } catch (e) {}
+        }
+      },
+      onStateChange: (event) => {
+        if (!window.YT) return;
+        if (pulseYtNeedsShuffle && (event.data === window.YT.PlayerState.BUFFERING || event.data === window.YT.PlayerState.PLAYING)) {
+          pulseYtNeedsShuffle = false;
+          setTimeout(() => {
+            try {
+              if (pulseYtPlayer && typeof pulseYtPlayer.setShuffle === 'function') {
+                pulseYtPlayer.setShuffle(true);
+              }
+            } catch (e) {}
+          }, 300);
+        }
+        if (event.data === window.YT.PlayerState.BUFFERING) {
+          pulseYtStatus = 'loading';
+          syncPulseRadioUI();
+        } else if (event.data === window.YT.PlayerState.PLAYING) {
+          pulseYtStatus = 'playing';
+          applyPulseAudioVolumeToAll(getPulseRadioSavedVolume(), getPulseRadioSavedMuted());
+          startPulseYtTrackPolling();
+          syncPulseRadioUI();
+        } else if (event.data === window.YT.PlayerState.PAUSED || event.data === window.YT.PlayerState.ENDED) {
+          pulseYtStatus = 'idle';
+          stopPulseYtTrackPolling();
+          syncPulseRadioUI();
+        }
+      },
+      onError: () => {
+        pulseYtStatus = 'idle';
+        stopPulseYtTrackPolling();
+        syncPulseRadioUI();
+        if (typeof showQuickToast === 'function') {
+          showQuickToast('Не вдалося завантажити трек WebSIS · UA-Best', 'warning');
+        }
+      }
+    }
+  });
+}
+
+function startPulseYtPlayback() {
+  stopOtherPlayersExceptPulseYt();
+  pulseYtShouldAutoPlay = true;
+  pulseYtStatus = 'loading';
+  syncPulseRadioUI();
+
+  if (pulseYtPlayer && pulseYtReady && typeof pulseYtPlayer.playVideo === 'function') {
+    try {
+      applyPulseAudioVolumeToAll(getPulseRadioSavedVolume(), getPulseRadioSavedMuted());
+      pulseYtPlayer.playVideo();
+    } catch (e) {
+      pausePulseYtPlayback();
+    }
+    return;
+  }
+
+  ensurePulseYtApiReady(() => {
+    if (pulseYtPlayer && pulseYtReady && typeof pulseYtPlayer.playVideo === 'function') {
+      if (pulseYtShouldAutoPlay) {
+        pulseYtPlayer.playVideo();
+      }
+    } else if (!pulseYtPlayer) {
+      createPulseYtPlayer();
+    }
+  });
+}
+
+function nextPulseYtTrack() {
+  stopOtherPlayersExceptPulseYt();
+  if (pulseYtPlayer && pulseYtReady && typeof pulseYtPlayer.nextVideo === 'function') {
+    pulseYtShouldAutoPlay = true;
+    pulseYtStatus = 'loading';
+    syncPulseRadioUI();
+    try {
+      if (pulseYtNeedsShuffle && typeof pulseYtPlayer.setShuffle === 'function') {
+        pulseYtPlayer.setShuffle(true);
+        pulseYtNeedsShuffle = false;
+      }
+      pulseYtPlayer.nextVideo();
+    } catch (e) {
+      startPulseYtPlayback();
+    }
+  } else {
+    startPulseYtPlayback();
+  }
+}
+
 function startPulseRadioStation(stationId) {
   const station = PULSE_RADIO_STATIONS.find(s => s.id === stationId) || PULSE_RADIO_STATIONS[0];
   if (!station) return;
 
   // Зупиняємо інші плеєри на сайті, щоб не накладався звук
+  if (pulseYtStatus !== 'idle') {
+    pausePulseYtPlayback();
+  }
   if (typeof window.pauseYtTestPlayer === 'function') {
     window.pauseYtTestPlayer();
   }
@@ -15840,12 +16174,42 @@ function startPulseRadioStation(stationId) {
   }
 }
 
+function switchPulsePlayerMode(nextMode) {
+  const targetMode = nextMode === 'websis' ? 'websis' : 'radio';
+  const prevMode = getPulsePlayerSavedMode();
+  if (prevMode === targetMode) return;
+
+  const wasPlaying = prevMode === 'websis'
+    ? (pulseYtStatus !== 'idle')
+    : (pulseRadioStatus !== 'idle');
+
+  if (prevMode === 'radio') {
+    stopPulseRadioPlayback();
+  } else {
+    pausePulseYtPlayback();
+  }
+
+  setPulsePlayerSavedMode(targetMode);
+  syncPulseRadioUI();
+
+  if (wasPlaying) {
+    if (targetMode === 'websis') {
+      startPulseYtPlayback();
+    } else {
+      startPulseRadioStation(getPulseRadioSavedStationId());
+    }
+  }
+}
+
 function initPulseRadioPlayer(container) {
   if (!container) return;
   const selectEl = container.querySelector('#pulseRadioStationSelect');
   const playBtn = container.querySelector('#pulseRadioPlayBtn');
   const muteBtn = container.querySelector('#pulseRadioMuteBtn');
   const volSlider = container.querySelector('#pulseRadioVolume');
+  const modeBtnRadio = container.querySelector('#pulseModeBtnRadio');
+  const modeBtnYt = container.querySelector('#pulseModeBtnYt');
+  const ytNextBtn = container.querySelector('#pulseRadioYtNextBtn');
   if (!selectEl || !playBtn) return;
 
   const savedId = getPulseRadioSavedStationId();
@@ -15857,12 +16221,30 @@ function initPulseRadioPlayer(container) {
   syncPulseRadioUI();
 
   playBtn.onclick = () => {
-    if (pulseRadioStatus === 'idle') {
-      startPulseRadioStation(selectEl.value);
+    if (getPulsePlayerSavedMode() === 'websis') {
+      if (pulseYtStatus === 'idle') {
+        startPulseYtPlayback();
+      } else {
+        pausePulseYtPlayback();
+      }
     } else {
-      stopPulseRadioPlayback();
+      if (pulseRadioStatus === 'idle') {
+        startPulseRadioStation(selectEl.value);
+      } else {
+        stopPulseRadioPlayback();
+      }
     }
   };
+
+  if (modeBtnRadio) {
+    modeBtnRadio.onclick = () => switchPulsePlayerMode('radio');
+  }
+  if (modeBtnYt) {
+    modeBtnYt.onclick = () => switchPulsePlayerMode('websis');
+  }
+  if (ytNextBtn) {
+    ytNextBtn.onclick = () => nextPulseYtTrack();
+  }
 
   selectEl.onchange = () => {
     const chosenId = selectEl.value;
@@ -15879,12 +16261,14 @@ function initPulseRadioPlayer(container) {
   if (volSlider) {
     volSlider.oninput = () => {
       const nextVol = Math.max(0, Math.min(1, parseFloat(volSlider.value) || 0));
+      const nextMuted = nextVol === 0;
       const audio = ensurePulseRadioAudio();
       audio.volume = nextVol;
-      audio.muted = nextVol === 0;
+      audio.muted = nextMuted;
+      applyPulseAudioVolumeToAll(nextVol, nextMuted);
       try {
         localStorage.setItem('pulse_radio_volume', String(nextVol));
-        localStorage.setItem('pulse_radio_muted', audio.muted ? '1' : '0');
+        localStorage.setItem('pulse_radio_muted', nextMuted ? '1' : '0');
       } catch (e) {}
       syncPulseRadioUI();
     };
@@ -15903,6 +16287,7 @@ function initPulseRadioPlayer(container) {
           try { localStorage.setItem('pulse_radio_volume', '0.7'); } catch (e) {}
         }
       }
+      applyPulseAudioVolumeToAll(audio.volume, audio.muted);
       try {
         localStorage.setItem('pulse_radio_muted', audio.muted ? '1' : '0');
       } catch (e) {}
