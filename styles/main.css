@@ -15306,19 +15306,18 @@ body.dark-mode .pulse-finance-legend {
   color: #94a3b8;
 }
 .pulse-finance-legend-dots {
-  display: inline-flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: space-between;
-  height: 10px;
-  width: 4px;
+  display: inline-block;
+  width: 1px;
+  height: 12px;
+  flex-shrink: 0;
+  margin-right: 2px;
+  background: linear-gradient(180deg, rgba(100, 116, 139, 0) 0%, rgba(100, 116, 139, 0.58) 50%, rgba(100, 116, 139, 0) 100%);
+}
+body.dark-mode .pulse-finance-legend-dots {
+  background: linear-gradient(180deg, rgba(148, 163, 184, 0) 0%, rgba(148, 163, 184, 0.62) 50%, rgba(148, 163, 184, 0) 100%);
 }
 .pulse-finance-legend-dots i {
-  display: block;
-  width: 3px;
-  height: 2.5px;
-  background: currentColor;
-  clip-path: polygon(50% 0%, 100% 100%, 0% 100%);
+  display: none;
 }
 
 /* Багата спливаюча підказка (1д / 7д / 30д) для картки Фінанси */
@@ -17373,7 +17372,7 @@ body.dark-mode .pulse-w2-row.pulse-w2-row-current .pulse-w2-day-badge {
 
 /* Час / День: фіксована стабільна ширина під обидва формати ("21:00" та "Нд • 15") */
 .pulse-w2-th-time {
-  width: 13.5%;
+  width: 15.5%;
   text-align: center !important;
   padding: 4px 2px !important;
 }
@@ -17397,19 +17396,20 @@ body.dark-mode .pulse-w2-th-row th.pulse-w2-th-time.is-days-col-header {
 .pulse-w2-col-time {
   font-weight: 600;
   color: var(--text-muted, #475569);
-  width: 13.5%;
+  width: 15.5%;
   white-space: nowrap;
+  padding: 2.5px 3px !important;
 }
 body.dark-mode .pulse-w2-col-time {
   color: #cbd5e1;
 }
 .pulse-w2-col-time.is-day-cell {
-  background: rgba(14, 165, 233, 0.055);
-  border-right: 1px solid rgba(14, 165, 233, 0.16);
+  background: linear-gradient(90deg, rgba(14, 165, 233, 0.085) 0%, rgba(14, 165, 233, 0.07) 45%, rgba(14, 165, 233, 0) 100%);
+  border-right: none;
 }
 body.dark-mode .pulse-w2-col-time.is-day-cell {
-  background: rgba(56, 189, 248, 0.075);
-  border-right-color: rgba(56, 189, 248, 0.18);
+  background: linear-gradient(90deg, rgba(56, 189, 248, 0.11) 0%, rgba(56, 189, 248, 0.085) 45%, rgba(56, 189, 248, 0) 100%);
+  border-right: none;
 }
 .pulse-w2-col-time.is-day-cell.is-weekend .pulse-w2-day-badge {
   color: #b45309;
@@ -17418,12 +17418,12 @@ body.dark-mode .pulse-w2-col-time.is-day-cell.is-weekend .pulse-w2-day-badge {
   color: #fbbf24;
 }
 .pulse-w2-row.pulse-w2-row-current .pulse-w2-col-time.is-day-cell {
-  background: rgba(14, 165, 233, 0.08);
-  border-right-color: rgba(2, 132, 199, 0.28);
+  background: linear-gradient(90deg, rgba(14, 165, 233, 0.11) 0%, rgba(14, 165, 233, 0.08) 45%, rgba(14, 165, 233, 0) 100%);
+  border-right: none;
 }
 body.dark-mode .pulse-w2-row.pulse-w2-row-current .pulse-w2-col-time.is-day-cell {
-  background: rgba(56, 189, 248, 0.10);
-  border-right-color: rgba(56, 189, 248, 0.30);
+  background: linear-gradient(90deg, rgba(56, 189, 248, 0.13) 0%, rgba(56, 189, 248, 0.095) 45%, rgba(56, 189, 248, 0) 100%);
+  border-right: none;
 }
 .pulse-w2-row.pulse-w2-row-current .pulse-w2-col-time.is-day-cell.is-weekend .pulse-w2-day-badge {
   color: #0369a1;
@@ -17590,17 +17590,18 @@ body.dark-mode .pulse-w2-wind-cell .pulse-hour-wind-arrow {
 
 /* Вологість: шапка по центру, значення синюватим кольором (як ймовірність опадів) */
 .pulse-w2-th-hum {
-  width: 10.5%;
+  width: 8.5%;
   text-align: center !important;
-  padding: 4px 2px !important;
+  padding: 4px 1px !important;
 }
 .pulse-w2-hum-drops-icon {
   display: inline-block;
   vertical-align: middle;
 }
 .pulse-w2-col-hum {
-  width: 10.5%;
+  width: 8.5%;
   text-align: center !important;
+  padding: 2.5px 1px !important;
 }
 .pulse-w2-hum-num {
   font-size: 0.71rem;

@@ -14481,7 +14481,7 @@ function renderPulseDrawerLayout(container, options = {}) {
               <span id="pulseFinanceSourceText">НБУ / Міжбанк • <span id="pulseFinanceDateNote">Оновлення щодня</span></span>
             </span>
             <span class="pulse-finance-legend" title="Зліва на плитці зверху вниз: зміна курсу за 1 день, 7 днів та 30 днів">
-              <span class="pulse-finance-legend-dots" aria-hidden="true"><i></i><i></i><i></i></span>1д · 7д · 30д
+              <span class="pulse-finance-legend-dots" aria-hidden="true"></span>1д · 7д · 30д
             </span>
           </div>
         </div>
