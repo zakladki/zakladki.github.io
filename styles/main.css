@@ -17263,8 +17263,9 @@ body.dark-mode .pulse-w2-table-wrap {
   color: #475569;
   font-weight: 600;
   font-size: 0.73rem;
+  line-height: 1;
   text-align: center !important;
-  padding: 4px 2px;
+  padding: 0 2px;
   border-bottom: 1.5px solid #cbd5e1;
   border-right: none;
   white-space: nowrap;
@@ -17287,8 +17288,11 @@ body.dark-mode .pulse-w2-th-row th {
 body.dark-mode .pulse-w2-th-row th:not(:last-child) {
   background-image: linear-gradient(180deg, rgba(148, 163, 184, 0) 8%, rgba(148, 163, 184, 0.5) 50%, rgba(148, 163, 184, 0) 92%), linear-gradient(180deg, #162032 0%, #0f172a 100%);
 }
-.pulse-w2-th-row th i {
+.pulse-w2-th-row th i,
+.pulse-w2-th-row th svg {
   display: inline-block;
+  vertical-align: middle;
+  line-height: 1;
   font-size: 0.80rem;
   opacity: 0.92;
   transition: transform 0.15s ease, opacity 0.15s ease;
@@ -17305,7 +17309,9 @@ body.dark-mode .pulse-w2-th-row th:not(:last-child) {
   color: #0284c7;
 }
 .pulse-w2-th-row th.is-clickable:hover i,
-.pulse-w2-th-row th.is-lens-back:hover i {
+.pulse-w2-th-row th.is-clickable:hover svg,
+.pulse-w2-th-row th.is-lens-back:hover i,
+.pulse-w2-th-row th.is-lens-back:hover svg {
   opacity: 1;
   transform: scale(1.08);
 }
@@ -17618,7 +17624,7 @@ body.dark-mode .pulse-w2-row.pulse-w2-row-current .pulse-w2-day-badge {
 .pulse-w2-th-time {
   width: 15.5%;
   text-align: center !important;
-  padding: 4px 2px !important;
+  padding: 0 2px !important;
 }
 .pulse-w2-th-row th.pulse-w2-th-time.is-days-col-header {
   color: #0369a1 !important;
@@ -17632,6 +17638,7 @@ body.dark-mode .pulse-w2-th-row th.pulse-w2-th-time.is-days-col-header {
 }
 .pulse-w2-th-day-label {
   display: inline-block;
+  vertical-align: middle;
   font-size: 0.69rem;
   font-weight: 700;
   letter-spacing: -0.15px;
@@ -17696,7 +17703,7 @@ body.dark-mode .pulse-w2-row.pulse-w2-row-current .pulse-w2-col-time.is-day-cell
 .pulse-w2-th-weather {
   width: 20%;
   text-align: center !important;
-  padding: 4px 2px !important;
+  padding: 0 2px !important;
 }
 .pulse-w2-th-weather i {
   font-size: 0.86rem;
@@ -17761,7 +17768,7 @@ body.dark-mode .pulse-w2-cell-precip.is-zero {
   font-weight: 600;
   letter-spacing: 0.2px;
   text-align: center !important;
-  padding: 4px 2px !important;
+  padding: 0 2px !important;
 }
 .pulse-w2-col-temp {
   width: 19%;
@@ -17791,7 +17798,7 @@ body.dark-mode .pulse-w2-temp-feels {
 .pulse-w2-th-wind {
   width: 15.5%;
   text-align: center !important;
-  padding: 4px 1px !important;
+  padding: 0 1px !important;
 }
 .pulse-w2-col-wind {
   width: 15.5%;
@@ -17836,7 +17843,7 @@ body.dark-mode .pulse-w2-wind-cell .pulse-hour-wind-arrow {
 .pulse-w2-th-hum {
   width: 8.5%;
   text-align: center !important;
-  padding: 4px 1px !important;
+  padding: 0 1px !important;
 }
 .pulse-w2-hum-drops-icon {
   display: inline-block;
@@ -17861,7 +17868,7 @@ body.dark-mode .pulse-w2-hum-num {
 .pulse-w2-th-press {
   width: 12%;
   text-align: center !important;
-  padding: 4px 2px !important;
+  padding: 0 2px !important;
 }
 .pulse-w2-col-press {
   width: 12%;
@@ -17908,7 +17915,11 @@ body.dark-mode .pulse-w2-press-badge.red {
 .pulse-w2-th-geomag {
   width: 10%;
   text-align: center !important;
-  padding: 4px 1px !important;
+  padding: 0 1px !important;
+}
+.pulse-w2-geomag-icon {
+  display: inline-block;
+  vertical-align: middle;
 }
 .pulse-w2-col-geomag {
   width: 10%;

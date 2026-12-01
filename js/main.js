@@ -11450,7 +11450,7 @@ function buildPulseWeatherTableHeadHtml(focusMetric = null, isDaysHourly = false
         <i class="fas fa-wind"></i>
       </th>
       <th class="pulse-w2-th-hum is-clickable${focusMetric === 'hum' ? ' is-lens-active' : ''}" onclick="window.togglePulseWeatherMetric('hum')" title="Середня вологість повітря на 8 днів (натисніть для детального режиму)">
-        <svg class="pulse-w2-hum-drops-icon" width="14" height="14" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+        <svg class="pulse-w2-hum-drops-icon" width="14" height="13" viewBox="0 0 16 14.3" fill="currentColor" aria-hidden="true">
           <path d="M3.1 2.0 C 3.1 2.0 4.55 3.9 4.55 4.85 A 1.45 1.45 0 1 1 1.65 4.85 C 1.65 3.9 3.1 2.0 3.1 2.0 Z" opacity="0.82"/>
           <path d="M8.0 1.4 C 8.0 1.4 9.45 3.3 9.45 4.25 A 1.45 1.45 0 1 1 6.55 4.25 C 6.55 3.3 8.0 1.4 8.0 1.4 Z"/>
           <path d="M12.9 2.0 C 12.9 2.0 14.35 3.9 14.35 4.85 A 1.45 1.45 0 1 1 11.45 4.85 C 11.45 3.9 12.9 2.0 12.9 2.0 Z" opacity="0.82"/>
@@ -11462,7 +11462,10 @@ function buildPulseWeatherTableHeadHtml(focusMetric = null, isDaysHourly = false
         <i class="fas fa-tachometer-alt"></i>
       </th>
       <th class="pulse-w2-th-geomag is-clickable${focusMetric === 'geomag' ? ' is-lens-active' : ''}" onclick="window.togglePulseWeatherMetric('geomag')" title="Геомагнітна активність Kp на 8 днів (натисніть для детального режиму)">
-        <i class="fas fa-magnet"></i>
+        <svg class="pulse-w2-geomag-icon" width="18" height="13" viewBox="0 0 18 13" fill="none" aria-hidden="true">
+          <path d="M 14.3 3.1 H 5.6 A 3.4 3.4 0 0 0 5.6 9.9 H 14.3" stroke="currentColor" stroke-width="3.5" stroke-linecap="butt"/>
+          <path d="M 15.0 3.1 H 16.9 M 15.0 9.9 H 16.9" stroke="currentColor" stroke-width="3.5" stroke-linecap="butt" opacity="0.45"/>
+        </svg>
       </th>
     </tr>
   `;
