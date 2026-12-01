@@ -12470,17 +12470,13 @@ body.dark-mode .pulse-radio-select:hover {
 }
 .pulse-radio-yt-wrap {
   height: 28px;
-  padding: 0;
+  padding: 0 3px 0 0;
   border-radius: 6px;
   border: 1px solid rgba(239, 68, 68, 0.30);
   background: linear-gradient(180deg, #fffafa 0%, #fef2f2 100%);
   gap: 2px;
   box-sizing: border-box;
   transition: border-color 0.15s ease;
-}
-.pulse-radio-card.is-yt-mode.is-playing .pulse-radio-yt-wrap,
-.pulse-radio-card.is-yt-mode.is-loading .pulse-radio-yt-wrap {
-  padding-right: 3px;
 }
 .pulse-radio-yt-wrap:hover {
   border-color: rgba(239, 68, 68, 0.52);
@@ -12497,7 +12493,10 @@ body.dark-mode .pulse-radio-yt-wrap:hover {
   min-width: 0;
   width: 100%;
   height: 100%;
-  padding: 0 14px 0 14px;
+  -webkit-appearance: none;
+  appearance: none;
+  padding: 0 2px 0 18px;
+  line-height: 26px;
   border: none;
   background: transparent;
   color: #0f172a;
@@ -12507,12 +12506,6 @@ body.dark-mode .pulse-radio-yt-wrap:hover {
   cursor: pointer;
   text-overflow: ellipsis;
   outline: none;
-}
-.pulse-radio-card.is-yt-mode.is-playing .pulse-radio-yt-select,
-.pulse-radio-card.is-yt-mode.is-loading .pulse-radio-yt-select {
-  -webkit-appearance: none;
-  appearance: none;
-  padding: 0 2px 0 14px;
 }
 .pulse-radio-yt-select option {
   background: #ffffff;
@@ -12524,6 +12517,25 @@ body.dark-mode .pulse-radio-yt-select {
 body.dark-mode .pulse-radio-yt-select option {
   background: #0f172a;
   color: #f1f5f9;
+}
+.pulse-radio-yt-caret {
+  display: inline-flex;
+  width: 20px;
+  height: 22px;
+  min-width: 20px;
+  align-items: center;
+  justify-content: center;
+  color: #0f172a;
+  opacity: 0.78;
+  pointer-events: none;
+  flex-shrink: 0;
+}
+body.dark-mode .pulse-radio-yt-caret {
+  color: #f1f5f9;
+}
+.pulse-radio-card.is-yt-mode.is-playing .pulse-radio-yt-caret,
+.pulse-radio-card.is-yt-mode.is-loading .pulse-radio-yt-caret {
+  display: none;
 }
 .pulse-radio-yt-next-btn {
   display: none;
@@ -17869,6 +17881,10 @@ body.dark-mode .pulse-w2-hum-num {
   width: 12%;
   text-align: center !important;
   padding: 0 2px !important;
+}
+.pulse-w2-press-icon {
+  display: inline-block;
+  vertical-align: middle;
 }
 .pulse-w2-col-press {
   width: 12%;
