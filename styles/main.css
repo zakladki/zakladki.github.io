@@ -14165,7 +14165,7 @@ body.dark-mode .pulse-eco-strip {
   flex-direction: row;
   align-items: center;
   justify-content: center;
-  gap: 5px;
+  gap: 4px;
   padding: 0 3px;
   height: 100%;
   min-width: 0;
@@ -14222,7 +14222,7 @@ body.dark-mode .pulse-eco-strip-item.is-red .pulse-eco-strip-title {
   height: 4px;
   border-radius: 50%;
   flex-shrink: 0;
-  margin: 0 1.5px;
+  margin: 0;
 }
 .pulse-eco-pulse-dot::before {
   content: '';

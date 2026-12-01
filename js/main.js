@@ -11459,10 +11459,9 @@ function buildPulseWeatherTableHeadHtml(focusMetric = null, isDaysHourly = false
         </svg>
       </th>
       <th class="pulse-w2-th-press is-clickable${focusMetric === 'press' ? ' is-lens-active' : ''}" onclick="window.togglePulseWeatherMetric('press')" title="Атмосферний тиск на 8 днів (натисніть для детального режиму)">
-        <svg class="pulse-w2-press-icon" width="22" height="13" viewBox="0 0 24 13" fill="none" aria-hidden="true">
-          <path d="M 1.8 9.6 L 5.2 3.4 L 8.6 9.6" stroke="currentColor" stroke-width="2.35" stroke-linecap="round" stroke-linejoin="round"/>
-          <circle cx="12.0" cy="6.5" r="1.4" fill="currentColor" opacity="0.72"/>
-          <path d="M 15.4 3.4 L 18.8 9.6 L 22.2 3.4" stroke="currentColor" stroke-width="2.35" stroke-linecap="round" stroke-linejoin="round"/>
+        <svg class="pulse-w2-press-icon" width="21" height="13" viewBox="0 0 21 13" fill="none" aria-hidden="true">
+          <path d="M 1.3 7.6 L 4.9 2.9 L 8.5 7.6" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+          <path d="M 12.5 5.4 L 16.1 10.1 L 19.7 5.4" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
         </svg>
       </th>
       <th class="pulse-w2-th-geomag is-clickable${focusMetric === 'geomag' ? ' is-lens-active' : ''}" onclick="window.togglePulseWeatherMetric('geomag')" title="Геомагнітна активність Kp на 8 днів (натисніть для детального режиму)">
