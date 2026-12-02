@@ -13365,22 +13365,12 @@ body.dark-mode .pulse-moon-svg circle[fill="#334155"],
 body.dark-mode .pulse-moon-svg path[fill="#334155"] {
   fill: #1e293b;
 }
-@keyframes pulseSunSpin {
-  from {
-    transform: rotate(0deg);
-  }
-  to {
-    transform: rotate(360deg);
-  }
-}
 .pulse-sun-spinner {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   width: 14px;
   height: 14px;
-  animation: pulseSunSpin 12s linear infinite;
-  transform-origin: 50% 50%;
   flex-shrink: 0;
 }
 .pulse-sun-icon-svg {
@@ -15107,9 +15097,10 @@ body.dark-mode .pulse-rate-item:hover {
   display: flex;
   flex-direction: column;
   align-items: center;
-  justify-content: space-between;
-  width: 7px;
-  height: 24px;
+  justify-content: center;
+  gap: 4px;
+  width: 6px;
+  height: 22px;
   flex-shrink: 0;
 }
 .pulse-trend-ind {
@@ -15117,6 +15108,15 @@ body.dark-mode .pulse-rate-item:hover {
   width: 6px;
   height: 5px;
   flex-shrink: 0;
+}
+.pulse-rate-trends .pulse-trend-ind {
+  width: 5px;
+  height: 4px;
+  opacity: 0.78;
+}
+.pulse-rate-code-row .pulse-trend-ind {
+  width: 6.5px;
+  height: 5.5px;
 }
 .pulse-trend-ind.up {
   background: #16a34a;
@@ -15127,11 +15127,16 @@ body.dark-mode .pulse-rate-item:hover {
   clip-path: polygon(0% 0%, 100% 0%, 50% 100%);
 }
 .pulse-trend-ind.flat {
-  width: 3.5px;
-  height: 3.5px;
+  width: 3.5px !important;
+  height: 3.5px !important;
   border-radius: 50%;
   background: #94a3b8;
   opacity: 0.72;
+}
+.pulse-rate-trends .pulse-trend-ind.flat {
+  width: 3px !important;
+  height: 3px !important;
+  opacity: 0.62;
 }
 body.dark-mode .pulse-trend-ind.up {
   background: #4ade80;
@@ -15150,6 +15155,13 @@ body.dark-mode .pulse-trend-ind.flat {
   flex-direction: column;
   align-items: center;
   justify-content: center;
+}
+.pulse-rate-code-row {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3.5px;
+  max-width: 100%;
 }
 .pulse-rate-code {
   display: inline-flex;
@@ -15561,19 +15573,12 @@ body.dark-mode .pulse-finance-footer {
 body.dark-mode .pulse-finance-legend {
   color: #94a3b8;
 }
-.pulse-finance-legend-dots {
-  display: inline-block;
-  width: 1px;
-  height: 12px;
-  flex-shrink: 0;
-  margin-right: 2px;
-  background: linear-gradient(180deg, rgba(100, 116, 139, 0) 0%, rgba(100, 116, 139, 0.58) 50%, rgba(100, 116, 139, 0) 100%);
+.pulse-finance-legend-1d {
+  font-weight: 600;
+  color: #475569;
 }
-body.dark-mode .pulse-finance-legend-dots {
-  background: linear-gradient(180deg, rgba(148, 163, 184, 0) 0%, rgba(148, 163, 184, 0.62) 50%, rgba(148, 163, 184, 0) 100%);
-}
-.pulse-finance-legend-dots i {
-  display: none;
+body.dark-mode .pulse-finance-legend-1d {
+  color: #cbd5e1;
 }
 
 /* Багата спливаюча підказка (1д / 7д / 30д) для картки Фінанси */

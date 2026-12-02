@@ -14305,90 +14305,106 @@ function renderPulseDrawerLayout(container, options = {}) {
           <div class="pulse-rates-grid" id="pulseFiatGrid">
             <div class="pulse-rate-item" data-kind="fiat" data-code="USD" data-label="Долар США (USD)">
               <div class="pulse-rate-trends" aria-hidden="true">
-                <span class="pulse-trend-ind up" id="pulseDiffUsd1d"></span>
                 <span class="pulse-trend-ind up" id="pulseDiffUsd7d"></span>
                 <span class="pulse-trend-ind up" id="pulseDiffUsd30d"></span>
               </div>
               <div class="pulse-rate-main">
-                <span class="pulse-rate-code">USD</span>
+                <div class="pulse-rate-code-row">
+                  <span class="pulse-rate-code">USD</span>
+                  <span class="pulse-trend-ind up" id="pulseDiffUsd1d" aria-hidden="true"></span>
+                </div>
                 <div class="pulse-rate-value" id="pulseRateUsd">41.<span class="pulse-decimal">50</span></div>
               </div>
             </div>
             <div class="pulse-rate-item" data-kind="fiat" data-code="EUR" data-label="Євро (EUR)">
               <div class="pulse-rate-trends" aria-hidden="true">
-                <span class="pulse-trend-ind up" id="pulseDiffEur1d"></span>
                 <span class="pulse-trend-ind up" id="pulseDiffEur7d"></span>
                 <span class="pulse-trend-ind up" id="pulseDiffEur30d"></span>
               </div>
               <div class="pulse-rate-main">
-                <span class="pulse-rate-code">EUR</span>
+                <div class="pulse-rate-code-row">
+                  <span class="pulse-rate-code">EUR</span>
+                  <span class="pulse-trend-ind up" id="pulseDiffEur1d" aria-hidden="true"></span>
+                </div>
                 <div class="pulse-rate-value" id="pulseRateEur">45.<span class="pulse-decimal">15</span></div>
               </div>
             </div>
             <div class="pulse-rate-item" data-kind="fiat" data-code="PLN" data-label="Польський злотий (PLN)">
               <div class="pulse-rate-trends" aria-hidden="true">
-                <span class="pulse-trend-ind down" id="pulseDiffPln1d"></span>
                 <span class="pulse-trend-ind up" id="pulseDiffPln7d"></span>
                 <span class="pulse-trend-ind up" id="pulseDiffPln30d"></span>
               </div>
               <div class="pulse-rate-main">
-                <span class="pulse-rate-code">PLN</span>
+                <div class="pulse-rate-code-row">
+                  <span class="pulse-rate-code">PLN</span>
+                  <span class="pulse-trend-ind down" id="pulseDiffPln1d" aria-hidden="true"></span>
+                </div>
                 <div class="pulse-rate-value" id="pulseRatePln">10.<span class="pulse-decimal">55</span></div>
               </div>
             </div>
             <div class="pulse-rate-item" data-kind="fiat" data-code="GBP" data-label="Британський фунт (GBP)">
               <div class="pulse-rate-trends" aria-hidden="true">
-                <span class="pulse-trend-ind up" id="pulseDiffGbp1d"></span>
                 <span class="pulse-trend-ind up" id="pulseDiffGbp7d"></span>
                 <span class="pulse-trend-ind up" id="pulseDiffGbp30d"></span>
               </div>
               <div class="pulse-rate-main">
-                <span class="pulse-rate-code">GBP</span>
+                <div class="pulse-rate-code-row">
+                  <span class="pulse-rate-code">GBP</span>
+                  <span class="pulse-trend-ind up" id="pulseDiffGbp1d" aria-hidden="true"></span>
+                </div>
                 <div class="pulse-rate-value" id="pulseRateGbp">53.<span class="pulse-decimal">90</span></div>
               </div>
             </div>
 
             <div class="pulse-rate-item" data-kind="fiat" data-code="CZK" data-label="Чеська крона (CZK)">
               <div class="pulse-rate-trends" aria-hidden="true">
-                <span class="pulse-trend-ind up" id="pulseDiffCzk1d"></span>
                 <span class="pulse-trend-ind up" id="pulseDiffCzk7d"></span>
                 <span class="pulse-trend-ind up" id="pulseDiffCzk30d"></span>
               </div>
               <div class="pulse-rate-main">
-                <span class="pulse-rate-code">CZK</span>
+                <div class="pulse-rate-code-row">
+                  <span class="pulse-rate-code">CZK</span>
+                  <span class="pulse-trend-ind up" id="pulseDiffCzk1d" aria-hidden="true"></span>
+                </div>
                 <div class="pulse-rate-value" id="pulseRateCzk">1.<span class="pulse-decimal">78</span></div>
               </div>
             </div>
             <div class="pulse-rate-item" data-kind="fiat" data-code="CHF" data-label="Швейцарський франк (CHF)">
               <div class="pulse-rate-trends" aria-hidden="true">
-                <span class="pulse-trend-ind up" id="pulseDiffChf1d"></span>
                 <span class="pulse-trend-ind up" id="pulseDiffChf7d"></span>
                 <span class="pulse-trend-ind up" id="pulseDiffChf30d"></span>
               </div>
               <div class="pulse-rate-main">
-                <span class="pulse-rate-code">CHF</span>
+                <div class="pulse-rate-code-row">
+                  <span class="pulse-rate-code">CHF</span>
+                  <span class="pulse-trend-ind up" id="pulseDiffChf1d" aria-hidden="true"></span>
+                </div>
                 <div class="pulse-rate-value" id="pulseRateChf">47.<span class="pulse-decimal">80</span></div>
               </div>
             </div>
             <div class="pulse-rate-item" data-kind="fiat" data-code="CAD" data-label="Канадський долар (CAD)">
               <div class="pulse-rate-trends" aria-hidden="true">
-                <span class="pulse-trend-ind down" id="pulseDiffCad1d"></span>
                 <span class="pulse-trend-ind down" id="pulseDiffCad7d"></span>
                 <span class="pulse-trend-ind up" id="pulseDiffCad30d"></span>
               </div>
               <div class="pulse-rate-main">
-                <span class="pulse-rate-code">CAD</span>
+                <div class="pulse-rate-code-row">
+                  <span class="pulse-rate-code">CAD</span>
+                  <span class="pulse-trend-ind down" id="pulseDiffCad1d" aria-hidden="true"></span>
+                </div>
                 <div class="pulse-rate-value" id="pulseRateCad">30.<span class="pulse-decimal">20</span></div>
               </div>
             </div>
             <div class="pulse-rate-item" data-kind="fiat" data-code="CNY" data-label="Китайський юань (CNY)">
               <div class="pulse-rate-trends" aria-hidden="true">
-                <span class="pulse-trend-ind up" id="pulseDiffCny1d"></span>
                 <span class="pulse-trend-ind up" id="pulseDiffCny7d"></span>
                 <span class="pulse-trend-ind up" id="pulseDiffCny30d"></span>
               </div>
               <div class="pulse-rate-main">
-                <span class="pulse-rate-code">CNY</span>
+                <div class="pulse-rate-code-row">
+                  <span class="pulse-rate-code">CNY</span>
+                  <span class="pulse-trend-ind up" id="pulseDiffCny1d" aria-hidden="true"></span>
+                </div>
                 <div class="pulse-rate-value" id="pulseRateCny">5.<span class="pulse-decimal">75</span></div>
               </div>
             </div>
@@ -14398,90 +14414,106 @@ function renderPulseDrawerLayout(container, options = {}) {
           <div class="pulse-rates-grid" id="pulseCryptoGrid" style="display: none;">
             <div class="pulse-rate-item" data-kind="crypto" data-code="BTC" data-label="Bitcoin (BTC)">
               <div class="pulse-rate-trends" aria-hidden="true">
-                <span class="pulse-trend-ind down" id="pulseDiffBtc1d"></span>
                 <span class="pulse-trend-ind up" id="pulseDiffBtc7d"></span>
                 <span class="pulse-trend-ind up" id="pulseDiffBtc30d"></span>
               </div>
               <div class="pulse-rate-main">
-                <span class="pulse-rate-code">BTC</span>
+                <div class="pulse-rate-code-row">
+                  <span class="pulse-rate-code">BTC</span>
+                  <span class="pulse-trend-ind down" id="pulseDiffBtc1d" aria-hidden="true"></span>
+                </div>
                 <div class="pulse-rate-value" id="pulseRateBtc">68 450<span class="pulse-rate-curr">$</span></div>
               </div>
             </div>
             <div class="pulse-rate-item" data-kind="crypto" data-code="ETH" data-label="Ethereum (ETH)">
               <div class="pulse-rate-trends" aria-hidden="true">
-                <span class="pulse-trend-ind down" id="pulseDiffEth1d"></span>
                 <span class="pulse-trend-ind up" id="pulseDiffEth7d"></span>
                 <span class="pulse-trend-ind up" id="pulseDiffEth30d"></span>
               </div>
               <div class="pulse-rate-main">
-                <span class="pulse-rate-code">ETH</span>
+                <div class="pulse-rate-code-row">
+                  <span class="pulse-rate-code">ETH</span>
+                  <span class="pulse-trend-ind down" id="pulseDiffEth1d" aria-hidden="true"></span>
+                </div>
                 <div class="pulse-rate-value" id="pulseRateEth">2 520<span class="pulse-rate-curr">$</span></div>
               </div>
             </div>
             <div class="pulse-rate-item" data-kind="crypto" data-code="SOL" data-label="Solana (SOL)">
               <div class="pulse-rate-trends" aria-hidden="true">
-                <span class="pulse-trend-ind down" id="pulseDiffSol1d"></span>
                 <span class="pulse-trend-ind up" id="pulseDiffSol7d"></span>
                 <span class="pulse-trend-ind up" id="pulseDiffSol30d"></span>
               </div>
               <div class="pulse-rate-main">
-                <span class="pulse-rate-code">SOL</span>
+                <div class="pulse-rate-code-row">
+                  <span class="pulse-rate-code">SOL</span>
+                  <span class="pulse-trend-ind down" id="pulseDiffSol1d" aria-hidden="true"></span>
+                </div>
                 <div class="pulse-rate-value" id="pulseRateSol">176.40<span class="pulse-rate-curr">$</span></div>
               </div>
             </div>
             <div class="pulse-rate-item" data-kind="crypto" data-code="BNB" data-label="BNB Chain (BNB)">
               <div class="pulse-rate-trends" aria-hidden="true">
-                <span class="pulse-trend-ind down" id="pulseDiffBnb1d"></span>
                 <span class="pulse-trend-ind up" id="pulseDiffBnb7d"></span>
                 <span class="pulse-trend-ind up" id="pulseDiffBnb30d"></span>
               </div>
               <div class="pulse-rate-main">
-                <span class="pulse-rate-code">BNB</span>
+                <div class="pulse-rate-code-row">
+                  <span class="pulse-rate-code">BNB</span>
+                  <span class="pulse-trend-ind down" id="pulseDiffBnb1d" aria-hidden="true"></span>
+                </div>
                 <div class="pulse-rate-value" id="pulseRateBnb">594.20<span class="pulse-rate-curr">$</span></div>
               </div>
             </div>
 
             <div class="pulse-rate-item" data-kind="crypto" data-code="GRAM" data-label="TON / Gram (GRAM)">
               <div class="pulse-rate-trends" aria-hidden="true">
-                <span class="pulse-trend-ind down" id="pulseDiffGram1d"></span>
                 <span class="pulse-trend-ind down" id="pulseDiffGram7d"></span>
                 <span class="pulse-trend-ind up" id="pulseDiffGram30d"></span>
               </div>
               <div class="pulse-rate-main">
-                <span class="pulse-rate-code">GRAM</span>
+                <div class="pulse-rate-code-row">
+                  <span class="pulse-rate-code">GRAM</span>
+                  <span class="pulse-trend-ind down" id="pulseDiffGram1d" aria-hidden="true"></span>
+                </div>
                 <div class="pulse-rate-value" id="pulseRateGram">1.03<span class="pulse-rate-curr">$</span></div>
               </div>
             </div>
             <div class="pulse-rate-item" data-kind="crypto" data-code="XRP" data-label="Ripple (XRP)">
               <div class="pulse-rate-trends" aria-hidden="true">
-                <span class="pulse-trend-ind down" id="pulseDiffXrp1d"></span>
                 <span class="pulse-trend-ind up" id="pulseDiffXrp7d"></span>
                 <span class="pulse-trend-ind up" id="pulseDiffXrp30d"></span>
               </div>
               <div class="pulse-rate-main">
-                <span class="pulse-rate-code">XRP</span>
+                <div class="pulse-rate-code-row">
+                  <span class="pulse-rate-code">XRP</span>
+                  <span class="pulse-trend-ind down" id="pulseDiffXrp1d" aria-hidden="true"></span>
+                </div>
                 <div class="pulse-rate-value" id="pulseRateXrp">0.535<span class="pulse-rate-curr">$</span></div>
               </div>
             </div>
             <div class="pulse-rate-item" data-kind="crypto" data-code="LTC" data-label="Litecoin (LTC)">
               <div class="pulse-rate-trends" aria-hidden="true">
-                <span class="pulse-trend-ind up" id="pulseDiffLtc1d"></span>
                 <span class="pulse-trend-ind up" id="pulseDiffLtc7d"></span>
                 <span class="pulse-trend-ind up" id="pulseDiffLtc30d"></span>
               </div>
               <div class="pulse-rate-main">
-                <span class="pulse-rate-code">LTC</span>
+                <div class="pulse-rate-code-row">
+                  <span class="pulse-rate-code">LTC</span>
+                  <span class="pulse-trend-ind up" id="pulseDiffLtc1d" aria-hidden="true"></span>
+                </div>
                 <div class="pulse-rate-value" id="pulseRateLtc">71.80<span class="pulse-rate-curr">$</span></div>
               </div>
             </div>
             <div class="pulse-rate-item" data-kind="crypto" data-code="DOGE" data-label="Dogecoin (DOGE)">
               <div class="pulse-rate-trends" aria-hidden="true">
-                <span class="pulse-trend-ind down" id="pulseDiffDoge1d"></span>
                 <span class="pulse-trend-ind up" id="pulseDiffDoge7d"></span>
                 <span class="pulse-trend-ind up" id="pulseDiffDoge30d"></span>
               </div>
               <div class="pulse-rate-main">
-                <span class="pulse-rate-code">DOGE</span>
+                <div class="pulse-rate-code-row">
+                  <span class="pulse-rate-code">DOGE</span>
+                  <span class="pulse-trend-ind down" id="pulseDiffDoge1d" aria-hidden="true"></span>
+                </div>
                 <div class="pulse-rate-value" id="pulseRateDoge">0.142<span class="pulse-rate-curr">$</span></div>
               </div>
             </div>
@@ -14492,9 +14524,7 @@ function renderPulseDrawerLayout(container, options = {}) {
               <i class="fas fa-university text-primary" id="pulseFinanceSourceIcon"></i>
               <span id="pulseFinanceSourceText">НБУ / Міжбанк • <span id="pulseFinanceDateNote">Оновлення щодня</span></span>
             </span>
-            <span class="pulse-finance-legend" title="Зліва на плитці зверху вниз: зміна курсу за 1 день, 7 днів та 30 днів">
-              <span class="pulse-finance-legend-dots" aria-hidden="true"></span>1д · 7д · 30д
-            </span>
+            <span class="pulse-finance-legend" title="Біля назви: зміна курсу за 1 день (1д) • Зліва зверху вниз: за 7 днів (7д) та 30 днів (30д)"><span class="pulse-finance-legend-1d">1д</span> · 7д · 30д</span>
           </div>
         </div>
 
