@@ -15098,21 +15098,22 @@ body.dark-mode .pulse-rate-item:hover {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 4px;
-  width: 6px;
-  height: 22px;
+  gap: 3px;
+  width: 7px;
+  height: 14px;
+  margin-top: 13px;
   flex-shrink: 0;
 }
 .pulse-trend-ind {
   display: block;
-  width: 6px;
-  height: 5px;
+  width: 6.5px;
+  height: 5.5px;
   flex-shrink: 0;
 }
 .pulse-rate-trends .pulse-trend-ind {
-  width: 5px;
-  height: 4px;
-  opacity: 0.78;
+  width: 6.5px;
+  height: 5.5px;
+  opacity: 0.72;
 }
 .pulse-rate-code-row .pulse-trend-ind {
   width: 6.5px;
@@ -15134,9 +15135,9 @@ body.dark-mode .pulse-rate-item:hover {
   opacity: 0.72;
 }
 .pulse-rate-trends .pulse-trend-ind.flat {
-  width: 3px !important;
-  height: 3px !important;
-  opacity: 0.62;
+  width: 3.5px !important;
+  height: 3.5px !important;
+  opacity: 0.58;
 }
 body.dark-mode .pulse-trend-ind.up {
   background: #4ade80;
