@@ -11335,14 +11335,26 @@ function buildPulseWeatherMeteogramHtml(dailyItems, weekMinTemp, weekMaxTemp, ac
 
     const avgPressNum = (typeof d.avgPress === 'number' && !isNaN(d.avgPress)) ? d.avgPress : 754;
     const rawPressTone = (d.pressInfo && d.pressInfo.colorClass) ? d.pressInfo.colorClass : 'green';
-    let pressVisualTone = 'green';
+    const pressDeltaNum = (typeof d.pressDelta === 'number' && !isNaN(d.pressDelta)) ? d.pressDelta : 0;
+    const pressJumpAbs = Math.abs(pressDeltaNum);
+    let pressVisualTone = rawPressTone === 'red' ? 'red' : (rawPressTone === 'yellow' ? 'yellow' : 'green');
     let pressSvgInner = '<circle cx="5.5" cy="4.5" r="2.4" fill="currentColor" />';
-    if (avgPressNum > 760) {
+    const upChevronPath = '<path d="M1.8 6.6 L5.5 2.2 L9.2 6.6" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round" />';
+    const downChevronPath = '<path d="M1.8 2.4 L5.5 6.8 L9.2 2.4" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round" />';
+
+    if (pressJumpAbs >= 6) {
+      pressVisualTone = 'red';
+      pressSvgInner = pressDeltaNum > 0 ? upChevronPath : downChevronPath;
+    } else if (avgPressNum > 760) {
       pressVisualTone = (rawPressTone === 'red') ? 'red' : 'yellow';
-      pressSvgInner = '<path d="M1.8 6.6 L5.5 2.2 L9.2 6.6" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round" />';
+      pressSvgInner = upChevronPath;
     } else if (avgPressNum < 750) {
       pressVisualTone = (rawPressTone === 'red') ? 'red' : 'yellow';
-      pressSvgInner = '<path d="M1.8 2.4 L5.5 6.8 L9.2 2.4" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round" />';
+      pressSvgInner = downChevronPath;
+    } else if (pressJumpAbs >= 4 || rawPressTone !== 'green') {
+      pressVisualTone = (rawPressTone === 'red') ? 'red' : 'yellow';
+      if (pressDeltaNum > 0) pressSvgInner = upChevronPath;
+      else if (pressDeltaNum < 0) pressSvgInner = downChevronPath;
     }
     const kpTone = (d.kpVal === null || d.kpVal === undefined || isNaN(d.kpVal))
       ? 'muted'
@@ -11352,7 +11364,7 @@ function buildPulseWeatherMeteogramHtml(dailyItems, weekMinTemp, weekMaxTemp, ac
         <path class="pulse-w2-meteo-magnet-body" d="M 11.8 2.4 H 4.2 A 2.6 2.6 0 0 0 4.2 7.6 H 11.8" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="butt" />
       </svg>
     `;
-    const pressHint = `, тиск ${d.avgPress} мм`;
+    const pressHint = `, тиск ${d.avgPress} мм${pressDeltaNum !== 0 ? ` (${pressDeltaNum > 0 ? `+${pressDeltaNum}` : pressDeltaNum} мм)` : ''}`;
     const kpHint = (d.kpVal !== null && d.kpVal !== undefined && !isNaN(d.kpVal))
       ? `, Kp ${Number(d.kpVal).toFixed(1)}`
       : '';
@@ -11908,7 +11920,7 @@ function buildPulseWeatherDaysOverviewRowHtml(dayItem, activeTab = 0) {
       <td class="pulse-w2-col-hum" title="Середня вологість повітря: ${dayItem.avgHum}% (${dayItem.minHum}-${dayItem.maxHum}%)">
         <span class="pulse-w2-hum-num">${dayItem.avgHum}</span>
       </td>
-      <td class="pulse-w2-col-press" title="Середній тиск: ${dayItem.avgPress} мм (${dayItem.minPress}-${dayItem.maxPress} мм)">
+      <td class="pulse-w2-col-press" title="Середній тиск: ${dayItem.avgPress} мм (${dayItem.minPress}-${dayItem.maxPress} мм)${dayItem.pressInfo && dayItem.pressInfo.note ? ` • ${dayItem.pressInfo.note}` : ''}">
         <span class="pulse-w2-press-badge ${dayItem.pressInfo.colorClass}">${dayItem.avgPress}</span>
       </td>
       <td class="pulse-w2-col-geomag" title="${dayItem.kpTitle}">
@@ -14614,7 +14626,7 @@ function renderPulseDrawerLayout(container, options = {}) {
               <span class="pulse-radio-live-dot" id="pulseRadioLiveDot" aria-hidden="true"></span>
             </button>
             <div class="pulse-radio-select-wrap" id="pulseRadioSelectWrap">
-              <select id="pulseRadioStationSelect" class="pulse-radio-select" aria-label="Оберіть українську радіостанцію"></select>
+              <button type="button" id="pulseRadioStationSelect" class="pulse-radio-select" aria-haspopup="listbox" aria-expanded="false" aria-label="Оберіть українську радіостанцію">Українське Радіо</button>
               <span class="pulse-radio-select-sep" aria-hidden="true"></span>
               <span class="pulse-radio-select-caret" aria-hidden="true">
                 <svg width="10" height="10" viewBox="0 0 10 10" fill="none"><path d="M2.0 3.5 L5 6.5 L8.0 3.5" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"/></svg>
@@ -14637,7 +14649,7 @@ function renderPulseDrawerLayout(container, options = {}) {
               <input type="range" id="pulseRadioVolume" class="pulse-radio-volume" min="0" max="1" step="0.05" value="0.7" aria-label="Рівень гучності">
             </div>
             <button type="button" class="pulse-radio-mode-switch to-yt" id="pulseRadioModeSwitch" title="Перемкнути на WebSIS · UA-Best (YouTube плейлист)" aria-label="Перемкнути на WebSIS · UA-Best" aria-pressed="false">
-              <i class="fab fa-youtube" id="pulseRadioModeIcon" aria-hidden="true"></i>
+              <span class="pulse-radio-mode-icon" id="pulseRadioModeIcon" data-mode="yt" aria-hidden="true"><svg width="18" height="13" viewBox="0 0 24 17" fill="none"><path d="M23.5 2.66A3.01 3.01 0 0 0 21.38.53C19.51 0 12 0 12 0S4.49 0 2.62.53A3.01 3.01 0 0 0 .5 2.66C0 4.54 0 8.5 0 8.5s0 3.96.5 5.84a3.01 3.01 0 0 0 2.12 2.13C4.49 17 12 17 12 17s7.51 0 9.38-.53a3.01 3.01 0 0 0 2.12-2.13C24 12.46 24 8.5 24 8.5s0-3.96-.5-5.84ZM9.6 12.14V4.86L15.9 8.5l-6.3 3.64Z" fill="currentColor"/></svg></span>
             </button>
           </div>
         </div>
@@ -15710,6 +15722,12 @@ const PULSE_YT_PLAYLISTS = [
 let pulseRadioAudioEl = null;
 let pulseRadioStatus = 'idle'; // 'idle' | 'loading' | 'playing'
 let pulseRadioFallbackUsed = false;
+let pulseRadioWantPlay = false;
+let pulseRadioIsReconnecting = false;
+let pulseRadioReconnectCount = 0;
+let pulseRadioReconnectTimer = null;
+let pulseRadioStallTimer = null;
+const PULSE_RADIO_MAX_RECONNECTS = 4;
 
 let pulseYtPlayer = null;
 let pulseYtStatus = 'idle'; // 'idle' | 'loading' | 'playing'
@@ -15812,8 +15830,13 @@ function syncPulseRadioUI() {
   const station = PULSE_RADIO_STATIONS.find(s => s.id === stationId) || PULSE_RADIO_STATIONS[0];
   const ytPlaylist = getActivePulseYtPlaylist();
 
-  if (selectEl && selectEl.value !== station.id) {
-    selectEl.value = station.id;
+  if (selectEl) {
+    if (selectEl.tagName === 'SELECT') {
+      if (selectEl.value !== station.id) selectEl.value = station.id;
+    } else {
+      selectEl.textContent = station.name;
+      selectEl.title = `Радіостанція: ${station.name}`;
+    }
   }
   if (ytSelectEl) {
     if (ytSelectEl.tagName === 'SELECT') {
@@ -15842,7 +15865,15 @@ function syncPulseRadioUI() {
     );
   }
   if (modeIcon) {
-    modeIcon.className = isYtMode ? 'fas fa-broadcast-tower' : 'fab fa-youtube';
+    const targetModeIcon = isYtMode ? 'radio' : 'yt';
+    if (modeIcon.tagName === 'I') {
+      modeIcon.className = isYtMode ? 'fas fa-broadcast-tower' : 'fab fa-youtube';
+    } else if (modeIcon.dataset.mode !== targetModeIcon) {
+      modeIcon.dataset.mode = targetModeIcon;
+      modeIcon.innerHTML = isYtMode
+        ? '<i class="fas fa-broadcast-tower" aria-hidden="true"></i>'
+        : '<svg width="18" height="13" viewBox="0 0 24 17" fill="none"><path d="M23.5 2.66A3.01 3.01 0 0 0 21.38.53C19.51 0 12 0 12 0S4.49 0 2.62.53A3.01 3.01 0 0 0 .5 2.66C0 4.54 0 8.5 0 8.5s0 3.96.5 5.84a3.01 3.01 0 0 0 2.12 2.13C4.49 17 12 17 12 17s7.51 0 9.38-.53a3.01 3.01 0 0 0 2.12-2.13C24 12.46 24 8.5 24 8.5s0-3.96-.5-5.84ZM9.6 12.14V4.86L15.9 8.5l-6.3 3.64Z" fill="currentColor"/></svg>';
+    }
   }
 
   if (ytSelectEl) {
@@ -15853,6 +15884,9 @@ function syncPulseRadioUI() {
     } else {
       ytSelectEl.title = `Плейлист: ${ytPlaylist.name}`;
     }
+  }
+  if (typeof refreshPulseRadioMenuState === 'function') {
+    refreshPulseRadioMenuState();
   }
   if (typeof refreshPulseYtMenuState === 'function') {
     refreshPulseYtMenuState();
@@ -15906,6 +15940,123 @@ function syncPulseRadioUI() {
   }
 }
 
+function clearPulseRadioTimers() {
+  if (pulseRadioReconnectTimer) {
+    clearTimeout(pulseRadioReconnectTimer);
+    pulseRadioReconnectTimer = null;
+  }
+  if (pulseRadioStallTimer) {
+    clearTimeout(pulseRadioStallTimer);
+    pulseRadioStallTimer = null;
+  }
+}
+
+function stepPulseRadioStation(delta) {
+  if (!PULSE_RADIO_STATIONS.length) return;
+  const currentId = getPulseRadioSavedStationId();
+  const idx = PULSE_RADIO_STATIONS.findIndex(s => s.id === currentId);
+  const nextIdx = idx === -1
+    ? 0
+    : (idx + delta + PULSE_RADIO_STATIONS.length) % PULSE_RADIO_STATIONS.length;
+  const nextSt = PULSE_RADIO_STATIONS[nextIdx];
+  if (!nextSt) return;
+  try {
+    localStorage.setItem('pulse_radio_station', nextSt.id);
+  } catch (e) {}
+  startPulseRadioStation(nextSt.id);
+}
+
+function updatePulseRadioMediaSession(state) {
+  if (typeof navigator === 'undefined' || !('mediaSession' in navigator)) return;
+  const station = PULSE_RADIO_STATIONS.find(s => s.id === getPulseRadioSavedStationId()) || PULSE_RADIO_STATIONS[0];
+  try {
+    if (state === 'playing' || state === 'loading') {
+      if (typeof window.MediaMetadata === 'function') {
+        const iconUrl = new URL('favicon.ico', window.location.href).href;
+        navigator.mediaSession.metadata = new window.MediaMetadata({
+          title: station ? station.name : 'Радіо онлайн',
+          artist: 'ТОП ЗАКЛАДКИ UA · Радіо онлайн',
+          album: 'Пульс Дня',
+          artwork: [{ src: iconUrl, sizes: '64x64', type: 'image/x-icon' }]
+        });
+      }
+      navigator.mediaSession.playbackState = state === 'playing' ? 'playing' : 'none';
+      navigator.mediaSession.setActionHandler('play', () => {
+        startPulseRadioStation(getPulseRadioSavedStationId());
+      });
+      navigator.mediaSession.setActionHandler('pause', () => {
+        stopPulseRadioPlayback();
+      });
+      navigator.mediaSession.setActionHandler('stop', () => {
+        stopPulseRadioPlayback();
+      });
+      navigator.mediaSession.setActionHandler('previoustrack', () => {
+        stepPulseRadioStation(-1);
+      });
+      navigator.mediaSession.setActionHandler('nexttrack', () => {
+        stepPulseRadioStation(1);
+      });
+    } else {
+      navigator.mediaSession.playbackState = 'paused';
+    }
+  } catch (e) {}
+}
+
+function schedulePulseRadioReconnect() {
+  if (!pulseRadioWantPlay) return;
+  if (pulseRadioReconnectTimer) return;
+  if (pulseRadioReconnectCount >= PULSE_RADIO_MAX_RECONNECTS) {
+    stopPulseRadioPlayback();
+    if (typeof showQuickToast === 'function') {
+      showQuickToast('Потік радіостанції тимчасово недоступний', 'warning');
+    }
+    return;
+  }
+  const delays = [1500, 3000, 6000, 10000];
+  const delayMs = delays[pulseRadioReconnectCount] || 10000;
+  pulseRadioReconnectCount += 1;
+  pulseRadioStatus = 'loading';
+  syncPulseRadioUI();
+
+  pulseRadioReconnectTimer = setTimeout(() => {
+    pulseRadioReconnectTimer = null;
+    if (!pulseRadioWantPlay) return;
+    const station = PULSE_RADIO_STATIONS.find(s => s.id === getPulseRadioSavedStationId()) || PULSE_RADIO_STATIONS[0];
+    if (!station) return;
+    const audio = ensurePulseRadioAudio();
+    const useFallback = Boolean(station.fallbackUrl && pulseRadioReconnectCount % 2 === 0);
+    const streamUrl = useFallback ? station.fallbackUrl : station.url;
+    const sep = streamUrl.includes('?') ? '&' : '?';
+
+    pulseRadioIsReconnecting = true;
+    pulseRadioStatus = 'loading';
+    syncPulseRadioUI();
+    audio.src = `${streamUrl}${sep}t=${Date.now()}`;
+    const p = audio.play();
+    if (p && typeof p.then === 'function') {
+      p.then(() => {
+        pulseRadioIsReconnecting = false;
+      }).catch(() => {
+        pulseRadioIsReconnecting = false;
+        schedulePulseRadioReconnect();
+      });
+    } else {
+      pulseRadioIsReconnecting = false;
+    }
+  }, delayMs);
+}
+
+function armPulseRadioStallWatch() {
+  if (!pulseRadioWantPlay || pulseRadioStallTimer) return;
+  pulseRadioStallTimer = setTimeout(() => {
+    pulseRadioStallTimer = null;
+    if (!pulseRadioWantPlay || !pulseRadioAudioEl) return;
+    if (pulseRadioStatus !== 'playing' || pulseRadioAudioEl.readyState < 3 || pulseRadioAudioEl.paused) {
+      schedulePulseRadioReconnect();
+    }
+  }, 12000);
+}
+
 function ensurePulseRadioAudio() {
   if (pulseRadioAudioEl) return pulseRadioAudioEl;
   let existing = document.getElementById('pulseRadioAudio');
@@ -15922,54 +16073,104 @@ function ensurePulseRadioAudio() {
   existing.muted = getPulseRadioSavedMuted();
 
   existing.addEventListener('waiting', () => {
-    if (pulseRadioStatus === 'playing') {
-      pulseRadioStatus = 'loading';
-      syncPulseRadioUI();
+    if (pulseRadioWantPlay) {
+      if (pulseRadioStatus === 'playing') {
+        pulseRadioStatus = 'loading';
+        syncPulseRadioUI();
+      }
+      armPulseRadioStallWatch();
+    }
+  });
+  existing.addEventListener('stalled', () => {
+    if (pulseRadioWantPlay) {
+      armPulseRadioStallWatch();
     }
   });
   existing.addEventListener('playing', () => {
+    clearPulseRadioTimers();
+    pulseRadioIsReconnecting = false;
+    pulseRadioReconnectCount = 0;
     pulseRadioStatus = 'playing';
+    updatePulseRadioMediaSession('playing');
     syncPulseRadioUI();
   });
+  existing.addEventListener('timeupdate', () => {
+    if (pulseRadioStallTimer && pulseRadioStatus === 'playing') {
+      clearTimeout(pulseRadioStallTimer);
+      pulseRadioStallTimer = null;
+    }
+  });
   existing.addEventListener('pause', () => {
-    if (pulseRadioStatus !== 'loading') {
+    if (pulseRadioIsReconnecting || pulseRadioStatus === 'loading') return;
+    if (pulseRadioWantPlay) {
+      pulseRadioWantPlay = false;
+      clearPulseRadioTimers();
       pulseRadioStatus = 'idle';
+      updatePulseRadioMediaSession('paused');
       syncPulseRadioUI();
     }
   });
   existing.addEventListener('ended', () => {
-    pulseRadioStatus = 'idle';
-    syncPulseRadioUI();
+    if (pulseRadioWantPlay && !pulseRadioIsReconnecting) {
+      schedulePulseRadioReconnect();
+    } else {
+      pulseRadioStatus = 'idle';
+      syncPulseRadioUI();
+    }
   });
   existing.addEventListener('error', () => {
+    if (pulseRadioIsReconnecting) return;
     const station = PULSE_RADIO_STATIONS.find(s => s.id === getPulseRadioSavedStationId());
-    if (station && station.fallbackUrl && !pulseRadioFallbackUsed && pulseRadioStatus !== 'idle') {
+    if (station && station.fallbackUrl && !pulseRadioFallbackUsed && pulseRadioWantPlay) {
       pulseRadioFallbackUsed = true;
       const sep = station.fallbackUrl.includes('?') ? '&' : '?';
+      pulseRadioIsReconnecting = true;
       existing.src = `${station.fallbackUrl}${sep}t=${Date.now()}`;
-      existing.play().catch(() => {
-        pulseRadioStatus = 'idle';
-        syncPulseRadioUI();
-        if (typeof showQuickToast === 'function') {
-          showQuickToast('Не вдалося підключитися до станції. Спробуйте іншу.', 'warning');
-        }
+      existing.play().then(() => {
+        pulseRadioIsReconnecting = false;
+      }).catch(() => {
+        pulseRadioIsReconnecting = false;
+        schedulePulseRadioReconnect();
       });
       return;
     }
-    if (pulseRadioStatus !== 'idle') {
+    if (pulseRadioWantPlay) {
+      schedulePulseRadioReconnect();
+    } else if (pulseRadioStatus !== 'idle') {
       pulseRadioStatus = 'idle';
       syncPulseRadioUI();
-      if (typeof showQuickToast === 'function') {
-        showQuickToast('Потік радіостанції тимчасово недоступний', 'warning');
-      }
     }
   });
+
+  if (!window.__pulseRadioLifecycleBound) {
+    window.__pulseRadioLifecycleBound = true;
+    window.addEventListener('online', () => {
+      if (pulseRadioWantPlay && pulseRadioStatus !== 'playing') {
+        pulseRadioReconnectCount = 0;
+        clearPulseRadioTimers();
+        schedulePulseRadioReconnect();
+      }
+    });
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible' && pulseRadioWantPlay && pulseRadioAudioEl) {
+        if (pulseRadioAudioEl.paused || pulseRadioAudioEl.error) {
+          pulseRadioReconnectCount = 0;
+          clearPulseRadioTimers();
+          startPulseRadioStation(getPulseRadioSavedStationId());
+        }
+      }
+    });
+  }
 
   pulseRadioAudioEl = existing;
   return pulseRadioAudioEl;
 }
 
 function stopPulseRadioPlayback() {
+  pulseRadioWantPlay = false;
+  pulseRadioIsReconnecting = false;
+  pulseRadioReconnectCount = 0;
+  clearPulseRadioTimers();
   pulseRadioStatus = 'idle';
   pulseRadioFallbackUsed = false;
   if (pulseRadioAudioEl) {
@@ -15979,6 +16180,7 @@ function stopPulseRadioPlayback() {
       pulseRadioAudioEl.load();
     } catch (e) {}
   }
+  updatePulseRadioMediaSession('paused');
   syncPulseRadioUI();
 }
 window.pausePulseRadioPlayer = stopPulseRadioPlayback;
@@ -16267,8 +16469,13 @@ function startPulseRadioStation(stationId) {
   }
 
   const audio = ensurePulseRadioAudio();
+  clearPulseRadioTimers();
+  pulseRadioWantPlay = true;
+  pulseRadioIsReconnecting = false;
+  pulseRadioReconnectCount = 0;
   pulseRadioFallbackUsed = false;
   pulseRadioStatus = 'loading';
+  updatePulseRadioMediaSession('loading');
   syncPulseRadioUI();
 
   const sep = station.url.includes('?') ? '&' : '?';
@@ -16276,24 +16483,101 @@ function startPulseRadioStation(stationId) {
   const playPromise = audio.play();
   if (playPromise && typeof playPromise.catch === 'function') {
     playPromise.catch(() => {
+      if (!pulseRadioWantPlay) return;
       if (station.fallbackUrl && !pulseRadioFallbackUsed) {
         pulseRadioFallbackUsed = true;
         const fSep = station.fallbackUrl.includes('?') ? '&' : '?';
         audio.src = `${station.fallbackUrl}${fSep}t=${Date.now()}`;
         audio.play().catch(() => {
-          stopPulseRadioPlayback();
-          if (typeof showQuickToast === 'function') {
-            showQuickToast('Не вдалося запустити потік. Спробуйте іншу станцію.', 'warning');
-          }
+          schedulePulseRadioReconnect();
         });
       } else {
-        stopPulseRadioPlayback();
-        if (typeof showQuickToast === 'function') {
-          showQuickToast('Не вдалося запустити потік. Спробуйте іншу станцію.', 'warning');
-        }
+        schedulePulseRadioReconnect();
       }
     });
   }
+}
+
+function closePulseRadioMenu() {
+  const menu = document.getElementById('pulseRadioStationMenu');
+  if (menu) menu.classList.remove('is-open');
+  const trigger = document.getElementById('pulseRadioStationSelect');
+  if (trigger) trigger.setAttribute('aria-expanded', 'false');
+}
+
+function refreshPulseRadioMenuState() {
+  const menu = document.getElementById('pulseRadioStationMenu');
+  if (!menu) return;
+  const activeId = getPulseRadioSavedStationId();
+  menu.querySelectorAll('.pulse-radio-menu-item[data-station-id]').forEach(btn => {
+    const isAct = btn.getAttribute('data-station-id') === activeId;
+    btn.classList.toggle('is-active', isAct);
+    btn.setAttribute('aria-selected', isAct ? 'true' : 'false');
+  });
+}
+
+function positionPulseRadioMenu(menu, anchorEl) {
+  if (!menu || !anchorEl) return;
+  const rect = anchorEl.getBoundingClientRect();
+  const anchorWidth = Math.max(120, Math.round(rect.width));
+  menu.style.setProperty('--radio-menu-anchor-w', `${anchorWidth}px`);
+
+  const vw = window.innerWidth || document.documentElement.clientWidth;
+  const vh = window.innerHeight || document.documentElement.clientHeight;
+  const spaceBelow = vh - rect.bottom - 10;
+  const spaceAbove = rect.top - 10;
+  const openAbove = spaceBelow < 190 && spaceAbove > spaceBelow;
+  const maxAvail = Math.max(150, Math.min(390, openAbove ? spaceAbove : spaceBelow));
+  menu.style.maxHeight = `${Math.round(maxAvail)}px`;
+
+  const menuW = menu.offsetWidth || anchorWidth;
+  const menuH = Math.min(menu.scrollHeight || 280, maxAvail);
+
+  let left = rect.left;
+  if (left + menuW > vw - 8) {
+    left = Math.max(8, vw - menuW - 8);
+  }
+  left = Math.max(8, left);
+
+  const top = openAbove ? Math.max(8, rect.top - menuH - 2) : (rect.bottom + 2);
+  menu.style.left = `${Math.round(left)}px`;
+  menu.style.top = `${Math.round(top)}px`;
+}
+
+function ensurePulseRadioMenu() {
+  let menu = document.getElementById('pulseRadioStationMenu');
+  if (!menu) {
+    menu = document.createElement('div');
+    menu.id = 'pulseRadioStationMenu';
+    menu.className = 'pulse-radio-menu';
+    menu.setAttribute('role', 'listbox');
+    menu.setAttribute('aria-label', 'Оберіть українську радіостанцію');
+
+    const rowsHtml = PULSE_RADIO_STATIONS.map(st =>
+      `<button type="button" class="pulse-radio-menu-item" data-station-id="${st.id}" role="option" title="${escapeHtml(st.name)}">${escapeHtml(st.name)}</button>`
+    ).join('');
+
+    menu.innerHTML = `<div class="pulse-radio-menu-rows">${rowsHtml}</div>`;
+    document.body.appendChild(menu);
+
+    menu.addEventListener('click', (e) => {
+      const itemBtn = e.target.closest('.pulse-radio-menu-item[data-station-id]');
+      if (!itemBtn) return;
+      const chosenId = itemBtn.getAttribute('data-station-id');
+      closePulseRadioMenu();
+      if (!chosenId) return;
+      try {
+        localStorage.setItem('pulse_radio_station', chosenId);
+      } catch (err) {}
+      if (pulseRadioStatus !== 'idle') {
+        startPulseRadioStation(chosenId);
+      } else {
+        syncPulseRadioUI();
+      }
+    });
+  }
+  refreshPulseRadioMenuState();
+  return menu;
 }
 
 function closePulseYtMenu() {
@@ -16387,21 +16671,36 @@ function positionPulseYtMenu(menu, anchorEl) {
 if (typeof document !== 'undefined' && !window.__pulseYtMenuListenersBound) {
   window.__pulseYtMenuListenersBound = true;
   document.addEventListener('pointerdown', (e) => {
-    const menu = document.getElementById('pulseRadioYtMenu');
-    if (!menu || !menu.classList.contains('is-open')) return;
-    if (menu.contains(e.target)) return;
-    const ytWrap = document.getElementById('pulseRadioYtWrap');
-    if (ytWrap && ytWrap.contains(e.target)) return;
-    closePulseYtMenu();
+    const ytMenu = document.getElementById('pulseRadioYtMenu');
+    if (ytMenu && ytMenu.classList.contains('is-open')) {
+      const ytWrap = document.getElementById('pulseRadioYtWrap');
+      if (!ytMenu.contains(e.target) && !(ytWrap && ytWrap.contains(e.target))) {
+        closePulseYtMenu();
+      }
+    }
+    const radioMenu = document.getElementById('pulseRadioStationMenu');
+    if (radioMenu && radioMenu.classList.contains('is-open')) {
+      const radioWrap = document.getElementById('pulseRadioSelectWrap');
+      if (!radioMenu.contains(e.target) && !(radioWrap && radioWrap.contains(e.target))) {
+        closePulseRadioMenu();
+      }
+    }
   });
   document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape') closePulseYtMenu();
+    if (e.key === 'Escape') {
+      closePulseYtMenu();
+      closePulseRadioMenu();
+    }
   });
-  window.addEventListener('resize', closePulseYtMenu, { passive: true });
+  window.addEventListener('resize', () => {
+    closePulseYtMenu();
+    closePulseRadioMenu();
+  }, { passive: true });
 }
 
 function switchPulsePlayerMode(nextMode) {
   closePulseYtMenu();
+  closePulseRadioMenu();
   const targetMode = nextMode === 'websis' ? 'websis' : 'radio';
   const prevMode = getPulsePlayerSavedMode();
   if (prevMode === targetMode) return;
@@ -16430,6 +16729,7 @@ function switchPulsePlayerMode(nextMode) {
 
 function initPulseRadioPlayer(container) {
   if (!container) return;
+  const selectWrap = container.querySelector('#pulseRadioSelectWrap');
   const selectEl = container.querySelector('#pulseRadioStationSelect');
   const ytWrap = container.querySelector('#pulseRadioYtWrap');
   const ytSelectEl = container.querySelector('#pulseRadioYtSelect');
@@ -16440,16 +16740,19 @@ function initPulseRadioPlayer(container) {
   const ytNextBtn = container.querySelector('#pulseRadioYtNextBtn');
   if (!selectEl || !playBtn) return;
 
-  const savedId = getPulseRadioSavedStationId();
-  selectEl.innerHTML = PULSE_RADIO_STATIONS.map(st =>
-    `<option value="${st.id}">${st.name}</option>`
-  ).join('');
-  selectEl.value = savedId;
+  if (selectEl.tagName === 'SELECT') {
+    const savedId = getPulseRadioSavedStationId();
+    selectEl.innerHTML = PULSE_RADIO_STATIONS.map(st =>
+      `<option value="${st.id}">${st.name}</option>`
+    ).join('');
+    selectEl.value = savedId;
+  }
 
   syncPulseRadioUI();
 
   playBtn.onclick = () => {
     closePulseYtMenu();
+    closePulseRadioMenu();
     if (getPulsePlayerSavedMode() === 'websis') {
       if (pulseYtStatus === 'idle') {
         startPulseYtPlayback();
@@ -16458,7 +16761,7 @@ function initPulseRadioPlayer(container) {
       }
     } else {
       if (pulseRadioStatus === 'idle') {
-        startPulseRadioStation(selectEl.value);
+        startPulseRadioStation(getPulseRadioSavedStationId());
       } else {
         stopPulseRadioPlayback();
       }
@@ -16475,25 +16778,47 @@ function initPulseRadioPlayer(container) {
     ytNextBtn.onclick = (e) => {
       e.stopPropagation();
       closePulseYtMenu();
+      closePulseRadioMenu();
       nextPulseYtTrack();
     };
   }
 
-  selectEl.onchange = () => {
-    const chosenId = selectEl.value;
-    try {
-      localStorage.setItem('pulse_radio_station', chosenId);
-    } catch (e) {}
-    if (pulseRadioStatus !== 'idle') {
-      startPulseRadioStation(chosenId);
-    } else {
-      syncPulseRadioUI();
-    }
-  };
+  if (selectEl.tagName === 'SELECT') {
+    selectEl.onchange = () => {
+      const chosenId = selectEl.value;
+      try {
+        localStorage.setItem('pulse_radio_station', chosenId);
+      } catch (e) {}
+      if (pulseRadioStatus !== 'idle') {
+        startPulseRadioStation(chosenId);
+      } else {
+        syncPulseRadioUI();
+      }
+    };
+  } else {
+    selectEl.onclick = (e) => {
+      e.stopPropagation();
+      closePulseYtMenu();
+      const menu = ensurePulseRadioMenu();
+      const willOpen = !menu.classList.contains('is-open');
+      if (willOpen) {
+        menu.classList.add('is-open');
+        positionPulseRadioMenu(menu, selectWrap || selectEl);
+        selectEl.setAttribute('aria-expanded', 'true');
+        const activeOpt = menu.querySelector('.pulse-radio-menu-item.is-active');
+        if (activeOpt && menu.scrollHeight > menu.clientHeight) {
+          activeOpt.scrollIntoView({ block: 'nearest' });
+        }
+      } else {
+        closePulseRadioMenu();
+      }
+    };
+  }
 
   if (ytSelectEl) {
     ytSelectEl.onclick = (e) => {
       e.stopPropagation();
+      closePulseRadioMenu();
       const menu = ensurePulseYtMenu();
       const willOpen = !menu.classList.contains('is-open');
       if (willOpen) {
