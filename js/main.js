@@ -13935,8 +13935,36 @@ function updatePulseNewsLiveBadge(epochMs = Date.now()) {
   }
 }
 
+function cleanPulseNewsText(rawStr, titleToStrip = '') {
+  if (!rawStr) return '';
+  let text = String(rawStr)
+    .replace(/&lt;(\/?(?:p|div|br|li|ul|ol|h[1-6]|blockquote|tr|td|th|section|article|header|footer|hr)\b[^&]*)&gt;/gi, '<$1>')
+    .replace(/<\/h[1-6]>/gi, '. ')
+    .replace(/<\/?(?:p|div|br|li|ul|ol|h[1-6]|blockquote|tr|td|th|section|article|header|footer|hr)\b[^>]*>/gi, ' ')
+    .replace(/<[^>]+>/g, '')
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;|&#x27;|&rsquo;/g, "'")
+    .replace(/&laquo;/g, '«')
+    .replace(/&raquo;/g, '»')
+    .replace(/&mdash;/g, ' - ')
+    .replace(/&ndash;/g, '-')
+    .replace(/&hellip;/g, '...')
+    .replace(/&nbsp;/g, ' ')
+    .replace(/&amp;/g, '&')
+    .replace(/\s+/g, ' ')
+    .replace(/([.!?:;…])\s*\./g, '$1')
+    .replace(/([а-яіїєґa-z0-9"»)])([.!?…])([А-ЯІЇЄҐA-Z«"„])/g, '$1$2 $3')
+    .replace(/([»")])([А-ЯІЇЄҐA-Z])/g, '$1 $2')
+    .replace(/\s+([,.;:!?])/g, '$1')
+    .trim();
+  if (titleToStrip && text.startsWith(titleToStrip)) {
+    text = text.substring(titleToStrip.length).trim();
+  }
+  return text;
+}
+
 async function loadPulseLiveNews(forceRefresh = false) {
-  const cacheKey = 'pulse_live_news_cache_v7';
+  const cacheKey = 'pulse_live_news_cache_v8';
   const now = Date.now();
 
   if (!forceRefresh) {
@@ -13970,6 +13998,7 @@ async function loadPulseLiveNews(forceRefresh = false) {
         if (apiData.status === 'ok' && Array.isArray(apiData.items) && apiData.items.length > 0) {
           fetchedItems = apiData.items.map(it => ({
             ...it,
+            desc: cleanPulseNewsText(it.desc || '', it.title).slice(0, 650),
             cat: detectNewsCategory(it.title),
             priority: detectNewsPriority(it.title)
           }));
@@ -14008,7 +14037,8 @@ async function loadPulseLiveNews(forceRefresh = false) {
             const timestamp = (parsedDate && !isNaN(parsedDate.getTime())) ? parsedDate.getTime() : (now - idx * 20 * 60 * 1000);
 
             const rawDesc = (it.description || it.content || '').trim();
-            const cleanDesc = rawDesc ? rawDesc.replace(/<[^>]+>/g, '').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim().slice(0, 650) : '';
+            const cleanDescFull = cleanPulseNewsText(rawDesc, cleanTitle);
+            const cleanDesc = cleanDescFull.length > 650 ? cleanDescFull.slice(0, 647).trim() + '...' : cleanDescFull;
 
             const itemObj = {
               id: `${feed.src}_${idx}_${timestamp}`,

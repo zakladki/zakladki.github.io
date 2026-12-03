@@ -159,19 +159,39 @@ function parseRssXml(xml, src) {
                    || itemBlock.match(/<description>([\s\S]*?)<\/description>/i)
                    || itemBlock.match(/<content:encoded><!\[CDATA\[([\s\S]*?)\]\]><\/content:encoded>/i);
 
-    const title = (titleMatch ? titleMatch[1].trim() : '').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&');
+    const title = (titleMatch ? titleMatch[1].trim() : '')
+      .replace(/&quot;/g, '"')
+      .replace(/&#39;|&#x27;|&rsquo;/g, "'")
+      .replace(/&laquo;/g, '«')
+      .replace(/&raquo;/g, '»')
+      .replace(/&mdash;/g, '-')
+      .replace(/&ndash;/g, '-')
+      .replace(/&nbsp;/g, ' ')
+      .replace(/&amp;/g, '&');
     const link = linkMatch ? linkMatch[1].trim() : '';
     const pubDate = pubDateMatch ? pubDateMatch[1].trim() : '';
 
     let desc = '';
     if (descMatch) {
       desc = descMatch[1]
-        .replace(/<[^>]+>/g, '') // remove HTML tags
+        .replace(/&lt;(\/?(?:p|div|br|li|ul|ol|h[1-6]|blockquote|tr|td|th|section|article|header|footer|hr)\b[^&]*)&gt;/gi, '<$1>')
+        .replace(/<\/h[1-6]>/gi, '. ')
+        .replace(/<\/?(?:p|div|br|li|ul|ol|h[1-6]|blockquote|tr|td|th|section|article|header|footer|hr)\b[^>]*>/gi, ' ')
+        .replace(/<[^>]+>/g, '') // remove remaining inline HTML tags
         .replace(/&quot;/g, '"')
-        .replace(/&#39;/g, "'")
-        .replace(/&amp;/g, '&')
+        .replace(/&#39;|&#x27;|&rsquo;/g, "'")
+        .replace(/&laquo;/g, '«')
+        .replace(/&raquo;/g, '»')
+        .replace(/&mdash;/g, ' - ')
+        .replace(/&ndash;/g, '-')
+        .replace(/&hellip;/g, '...')
         .replace(/&nbsp;/g, ' ')
+        .replace(/&amp;/g, '&')
         .replace(/\s+/g, ' ')
+        .replace(/([.!?:;…])\s*\./g, '$1')
+        .replace(/([а-яіїєґa-z0-9"»)])([.!?…])([А-ЯІЇЄҐA-Z«"„])/g, '$1$2 $3')
+        .replace(/([»")])([А-ЯІЇЄҐA-Z])/g, '$1 $2')
+        .replace(/\s+([,.;:!?])/g, '$1')
         .trim();
       if (desc.startsWith(title)) {
         desc = desc.substring(title.length).trim();
