@@ -10076,6 +10076,7 @@ window.closePulseDrawer = closePulseDrawer;
 window.initPulseDayDrawer = initPulseDayDrawer;
 
 function closePulseDrawer() {
+  if (typeof closePulseYtMenu === 'function') closePulseYtMenu();
   const drawer = document.getElementById('pulseDayDrawer');
   const backdrop = document.getElementById('pulseDrawerBackdrop');
   const btn = document.getElementById('pulseDayBtn');
@@ -14610,16 +14611,20 @@ function renderPulseDrawerLayout(container, options = {}) {
           <div class="pulse-radio-row">
             <button type="button" class="pulse-radio-play-btn" id="pulseRadioPlayBtn" title="Увімкнути / поставити на паузу радіо" aria-label="Увімкнути або зупинити відтворення">
               <i class="fas fa-play" id="pulseRadioPlayIcon"></i>
+              <span class="pulse-radio-live-dot" id="pulseRadioLiveDot" aria-hidden="true"></span>
             </button>
             <div class="pulse-radio-select-wrap" id="pulseRadioSelectWrap">
-              <span class="pulse-radio-live-dot" id="pulseRadioLiveDot" aria-hidden="true"></span>
               <select id="pulseRadioStationSelect" class="pulse-radio-select" aria-label="Оберіть українську радіостанцію"></select>
+              <span class="pulse-radio-select-sep" aria-hidden="true"></span>
+              <span class="pulse-radio-select-caret" aria-hidden="true">
+                <svg width="10" height="10" viewBox="0 0 10 10" fill="none"><path d="M2.0 3.5 L5 6.5 L8.0 3.5" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              </span>
             </div>
             <div class="pulse-radio-yt-wrap" id="pulseRadioYtWrap" hidden>
-              <span class="pulse-radio-live-dot" id="pulseRadioYtDot" aria-hidden="true"></span>
-              <select id="pulseRadioYtSelect" class="pulse-radio-yt-select" aria-label="Оберіть YouTube плейлист"></select>
+              <button type="button" id="pulseRadioYtSelect" class="pulse-radio-yt-select" aria-haspopup="listbox" aria-expanded="false" aria-label="Оберіть YouTube плейлист">WebSIS · UA-Best</button>
+              <span class="pulse-radio-yt-sep" aria-hidden="true"></span>
               <span class="pulse-radio-yt-caret" aria-hidden="true">
-                <svg width="10" height="10" viewBox="0 0 10 10" fill="none"><path d="M2.2 3.6 L5 6.4 L7.8 3.6" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                <svg width="10" height="10" viewBox="0 0 10 10" fill="none"><path d="M2.0 3.5 L5 6.5 L8.0 3.5" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"/></svg>
               </span>
               <button type="button" class="pulse-radio-yt-next-btn" id="pulseRadioYtNextBtn" title="Наступний трек" aria-label="Наступний трек">
                 <i class="fas fa-step-forward"></i>
@@ -15692,14 +15697,14 @@ const PULSE_RADIO_STATIONS = [
 ];
 
 const PULSE_YT_PLAYLISTS = [
-  { id: 'websis_uabest', name: 'WebSIS · UA-Best', playlistId: 'PLkF1vM_kexQCgisbwlVnGa4zdE4gtMNxD', url: 'https://www.youtube.com/@WebSIS_music' },
-  { id: 'hitok_pop', name: 'HitOK-UA · Популярна', playlistId: 'PLCbt8rNMaiwHl9brI0ggRrnvir9q8kSmA', url: 'https://www.youtube.com/@music-hitok-ua' },
-  { id: 'hitok_patriot', name: 'HitOK-UA · Патріотична', playlistId: 'PLCbt8rNMaiwH0crotsDppzWMkODGmAl2n', url: 'https://www.youtube.com/@music-hitok-ua' },
-  { id: 'yt_top100_ua', name: 'Топ-100 · Україна', playlistId: 'PL4fGSI1pDJn7524WZdmWAIRc6cQ3vUzZK', url: 'https://www.youtube.com/playlist?list=PL4fGSI1pDJn7524WZdmWAIRc6cQ3vUzZK' },
-  { id: 'hitbit_electronic', name: 'Music Hit-Bit · Electronic', playlistId: 'PLGvygULOUCOq8sy0fiTYEa5BI2MZjysex', url: 'https://www.youtube.com/@music-hit-bit' },
-  { id: 'hitbit_dance', name: 'Music Hit-Bit · Dance', playlistId: 'PLGvygULOUCOqVKqeeTU_MTmT6O9ux4yXS', url: 'https://www.youtube.com/@music-hit-bit' },
-  { id: 'hitbit_light', name: 'Music Hit-Bit · Light', playlistId: 'PLGvygULOUCOr15k8v7CRnR6xJYK7af250', url: 'https://www.youtube.com/@music-hit-bit' },
-  { id: 'hitbit_retro', name: 'Music Hit-Bit · Retro', playlistId: 'PLGvygULOUCOoqlRNDEFH0u6nfGLYZLLWt', url: 'https://www.youtube.com/@music-hit-bit' }
+  { id: 'websis_uabest', name: 'WebSIS · UA-Best', channelName: 'WebSIS', playlistId: 'PLkF1vM_kexQCgisbwlVnGa4zdE4gtMNxD', url: 'https://www.youtube.com/@WebSIS_music' },
+  { id: 'hitok_pop', name: 'HitOK-UA · Популярна', channelName: 'HitOK-UA', playlistId: 'PLCbt8rNMaiwHl9brI0ggRrnvir9q8kSmA', url: 'https://www.youtube.com/@music-hitok-ua' },
+  { id: 'hitok_patriot', name: 'HitOK-UA · Патріотична', channelName: 'HitOK-UA', playlistId: 'PLCbt8rNMaiwH0crotsDppzWMkODGmAl2n', url: 'https://www.youtube.com/@music-hitok-ua' },
+  { id: 'yt_top100_ua', name: 'MG Charts · Топ-100-Україна', channelName: 'MG Charts', playlistId: 'PL4fGSI1pDJn7524WZdmWAIRc6cQ3vUzZK', url: 'https://www.youtube.com/playlist?list=PL4fGSI1pDJn7524WZdmWAIRc6cQ3vUzZK' },
+  { id: 'hitbit_electronic', name: 'Music Hit-Bit · Electronic', channelName: 'Music Hit-Bit', playlistId: 'PLGvygULOUCOq8sy0fiTYEa5BI2MZjysex', url: 'https://www.youtube.com/@music-hit-bit' },
+  { id: 'hitbit_dance', name: 'Music Hit-Bit · Dance', channelName: 'Music Hit-Bit', playlistId: 'PLGvygULOUCOqVKqeeTU_MTmT6O9ux4yXS', url: 'https://www.youtube.com/@music-hit-bit' },
+  { id: 'hitbit_light', name: 'Music Hit-Bit · Light', channelName: 'Music Hit-Bit', playlistId: 'PLGvygULOUCOr15k8v7CRnR6xJYK7af250', url: 'https://www.youtube.com/@music-hit-bit' },
+  { id: 'hitbit_retro', name: 'Music Hit-Bit · Retro', channelName: 'Music Hit-Bit', playlistId: 'PLGvygULOUCOoqlRNDEFH0u6nfGLYZLLWt', url: 'https://www.youtube.com/@music-hit-bit' }
 ];
 
 let pulseRadioAudioEl = null;
@@ -15810,8 +15815,12 @@ function syncPulseRadioUI() {
   if (selectEl && selectEl.value !== station.id) {
     selectEl.value = station.id;
   }
-  if (ytSelectEl && ytSelectEl.value !== ytPlaylist.id) {
-    ytSelectEl.value = ytPlaylist.id;
+  if (ytSelectEl) {
+    if (ytSelectEl.tagName === 'SELECT') {
+      if (ytSelectEl.value !== ytPlaylist.id) ytSelectEl.value = ytPlaylist.id;
+    } else {
+      ytSelectEl.innerHTML = formatResourceTitleBracketsHtml(ytPlaylist.name);
+    }
   }
 
   if (selectWrap) {
@@ -15844,6 +15853,9 @@ function syncPulseRadioUI() {
     } else {
       ytSelectEl.title = `Плейлист: ${ytPlaylist.name}`;
     }
+  }
+  if (typeof refreshPulseYtMenuState === 'function') {
+    refreshPulseYtMenuState();
   }
   if (ytNextBtn) {
     ytNextBtn.title = `Наступний трек (${ytPlaylist.name})`;
@@ -16284,7 +16296,112 @@ function startPulseRadioStation(stationId) {
   }
 }
 
+function closePulseYtMenu() {
+  const menu = document.getElementById('pulseRadioYtMenu');
+  if (menu) menu.classList.remove('is-open');
+  const trigger = document.getElementById('pulseRadioYtSelect');
+  if (trigger) trigger.setAttribute('aria-expanded', 'false');
+}
+
+function refreshPulseYtMenuState() {
+  const menu = document.getElementById('pulseRadioYtMenu');
+  if (!menu) return;
+  const activePl = getActivePulseYtPlaylist();
+  menu.querySelectorAll('.pulse-yt-menu-item[data-pl-id]').forEach(btn => {
+    btn.classList.toggle('is-active', btn.getAttribute('data-pl-id') === activePl.id);
+  });
+}
+
+function ensurePulseYtMenu() {
+  let menu = document.getElementById('pulseRadioYtMenu');
+  if (!menu) {
+    menu = document.createElement('div');
+    menu.id = 'pulseRadioYtMenu';
+    menu.className = 'pulse-yt-menu';
+    menu.setAttribute('role', 'listbox');
+    menu.setAttribute('aria-label', 'Оберіть YouTube плейлист або канал');
+
+    const rowsHtml = PULSE_YT_PLAYLISTS.map(pl => `
+      <div class="pulse-yt-menu-row">
+        <button type="button" class="pulse-yt-menu-item" data-pl-id="${pl.id}" role="option" title="${escapeHtml(pl.name)}">${formatResourceTitleBracketsHtml(pl.name)}</button>
+        <a href="${pl.url}" target="_blank" rel="noopener noreferrer" class="pulse-yt-menu-ext" title="Відкрити канал ${pl.channelName || pl.name} на YouTube" aria-label="Відкрити канал ${pl.channelName || pl.name} на YouTube">
+          <i class="fas fa-external-link-alt" aria-hidden="true"></i>
+        </a>
+      </div>
+    `).join('');
+
+    menu.innerHTML = `<div class="pulse-yt-menu-rows">${rowsHtml}</div>`;
+    document.body.appendChild(menu);
+
+    menu.addEventListener('click', (e) => {
+      const itemBtn = e.target.closest('.pulse-yt-menu-item[data-pl-id]');
+      if (itemBtn) {
+        const chosenKey = itemBtn.getAttribute('data-pl-id');
+        closePulseYtMenu();
+        if (!chosenKey) return;
+        try {
+          localStorage.setItem('pulse_yt_playlist', chosenKey);
+        } catch (err) {}
+        pulseYtTrackTitle = '';
+        if (pulseYtStatus !== 'idle') {
+          startPulseYtPlayback();
+        } else {
+          syncPulseRadioUI();
+        }
+        return;
+      }
+      if (e.target.closest('.pulse-yt-menu-ext')) {
+        setTimeout(closePulseYtMenu, 40);
+      }
+    });
+  }
+  refreshPulseYtMenuState();
+  return menu;
+}
+
+function positionPulseYtMenu(menu, anchorEl) {
+  if (!menu || !anchorEl) return;
+  const rect = anchorEl.getBoundingClientRect();
+  const anchorWidth = Math.max(120, Math.round(rect.width));
+  menu.style.setProperty('--yt-menu-anchor-w', `${anchorWidth}px`);
+
+  const vw = window.innerWidth || document.documentElement.clientWidth;
+  const vh = window.innerHeight || document.documentElement.clientHeight;
+  const menuW = menu.offsetWidth || anchorWidth;
+  const menuH = menu.offsetHeight || 220;
+
+  let left = rect.left;
+  if (left + menuW > vw - 8) {
+    left = Math.max(8, vw - menuW - 8);
+  }
+  left = Math.max(8, left);
+
+  let top = rect.bottom + 2;
+  if (top + menuH > vh - 8 && rect.top - menuH - 2 >= 8) {
+    top = rect.top - menuH - 2;
+  }
+  menu.style.left = `${Math.round(left)}px`;
+  menu.style.top = `${Math.round(top)}px`;
+}
+
+if (typeof document !== 'undefined' && !window.__pulseYtMenuListenersBound) {
+  window.__pulseYtMenuListenersBound = true;
+  document.addEventListener('pointerdown', (e) => {
+    const menu = document.getElementById('pulseRadioYtMenu');
+    if (!menu || !menu.classList.contains('is-open')) return;
+    if (menu.contains(e.target)) return;
+    const ytWrap = document.getElementById('pulseRadioYtWrap');
+    if (ytWrap && ytWrap.contains(e.target)) return;
+    closePulseYtMenu();
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') closePulseYtMenu();
+  });
+  window.addEventListener('resize', closePulseYtMenu, { passive: true });
+}
+
 function switchPulsePlayerMode(nextMode) {
+  closePulseYtMenu();
   const targetMode = nextMode === 'websis' ? 'websis' : 'radio';
   const prevMode = getPulsePlayerSavedMode();
   if (prevMode === targetMode) return;
@@ -16314,6 +16431,7 @@ function switchPulsePlayerMode(nextMode) {
 function initPulseRadioPlayer(container) {
   if (!container) return;
   const selectEl = container.querySelector('#pulseRadioStationSelect');
+  const ytWrap = container.querySelector('#pulseRadioYtWrap');
   const ytSelectEl = container.querySelector('#pulseRadioYtSelect');
   const playBtn = container.querySelector('#pulseRadioPlayBtn');
   const muteBtn = container.querySelector('#pulseRadioMuteBtn');
@@ -16328,17 +16446,10 @@ function initPulseRadioPlayer(container) {
   ).join('');
   selectEl.value = savedId;
 
-  if (ytSelectEl) {
-    const savedYtKey = getPulseYtSavedPlaylistKey();
-    ytSelectEl.innerHTML = PULSE_YT_PLAYLISTS.map(pl =>
-      `<option value="${pl.id}">${pl.name}</option>`
-    ).join('');
-    ytSelectEl.value = savedYtKey;
-  }
-
   syncPulseRadioUI();
 
   playBtn.onclick = () => {
+    closePulseYtMenu();
     if (getPulsePlayerSavedMode() === 'websis') {
       if (pulseYtStatus === 'idle') {
         startPulseYtPlayback();
@@ -16361,7 +16472,11 @@ function initPulseRadioPlayer(container) {
     };
   }
   if (ytNextBtn) {
-    ytNextBtn.onclick = () => nextPulseYtTrack();
+    ytNextBtn.onclick = (e) => {
+      e.stopPropagation();
+      closePulseYtMenu();
+      nextPulseYtTrack();
+    };
   }
 
   selectEl.onchange = () => {
@@ -16377,16 +16492,16 @@ function initPulseRadioPlayer(container) {
   };
 
   if (ytSelectEl) {
-    ytSelectEl.onchange = () => {
-      const chosenKey = ytSelectEl.value;
-      try {
-        localStorage.setItem('pulse_yt_playlist', chosenKey);
-      } catch (e) {}
-      pulseYtTrackTitle = '';
-      if (pulseYtStatus !== 'idle') {
-        startPulseYtPlayback();
+    ytSelectEl.onclick = (e) => {
+      e.stopPropagation();
+      const menu = ensurePulseYtMenu();
+      const willOpen = !menu.classList.contains('is-open');
+      if (willOpen) {
+        menu.classList.add('is-open');
+        positionPulseYtMenu(menu, ytWrap || ytSelectEl);
+        ytSelectEl.setAttribute('aria-expanded', 'true');
       } else {
-        syncPulseRadioUI();
+        closePulseYtMenu();
       }
     };
   }
