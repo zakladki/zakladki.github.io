@@ -15492,7 +15492,7 @@ body.dark-mode .pulse-calc-heading {
   width: 100%;
   margin: 0;
   box-sizing: border-box;
-  gap: 5px;
+  gap: 2px;
 }
 
 .pulse-conv-box {
@@ -15501,7 +15501,7 @@ body.dark-mode .pulse-calc-heading {
   background: #f8fafc;
   border: 1px solid #cbd5e1;
   border-radius: 8px;
-  padding: 4px 7px 5px;
+  padding: 4px 6px 5px;
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.03);
   transition: border-color 0.15s ease, background-color 0.15s ease;
   box-sizing: border-box;
@@ -15525,7 +15525,7 @@ body.dark-mode .pulse-conv-box:focus-within {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 4px;
+  gap: 2px;
   margin-bottom: 1px;
   width: 100%;
   box-sizing: border-box;
@@ -15533,11 +15533,14 @@ body.dark-mode .pulse-conv-box:focus-within {
 }
 
 .pulse-conv-label {
-  font-size: 0.60rem;
+  font-size: 0.72rem;
   font-weight: 600;
+  line-height: 1.2;
   color: #64748b;
   margin-bottom: 0;
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
   flex-shrink: 1;
   min-width: 0;
 }
@@ -15546,22 +15549,31 @@ body.dark-mode .pulse-conv-label {
 }
 
 .pulse-conv-select {
+  -webkit-appearance: none;
+  appearance: none;
   border: none;
-  background: transparent;
+  background-color: transparent;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='9' height='9' viewBox='0 0 10 10' fill='none'%3E%3Cpath d='M2 3.5L5 6.5L8 3.5' stroke='%231e293b' stroke-width='1.85' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 0 center;
+  background-size: 9px 9px;
   outline: none;
   cursor: pointer;
   font-size: 0.70rem;
   font-weight: 700;
+  line-height: 1.2;
   color: #1e293b;
-  padding: 0 1px;
+  padding: 0 11px 0 0;
   text-align: right;
+  text-align-last: right;
   flex-shrink: 0;
-  max-width: 58px;
+  max-width: 52px;
   box-sizing: border-box;
 }
 body.dark-mode .pulse-conv-select {
   color: #f8fafc;
-  background: transparent;
+  background-color: transparent;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='9' height='9' viewBox='0 0 10 10' fill='none'%3E%3Cpath d='M2 3.5L5 6.5L8 3.5' stroke='%23f8fafc' stroke-width='1.85' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
 }
 body.dark-mode .pulse-conv-select option {
   background: #1e293b;
@@ -15576,21 +15588,77 @@ body.dark-mode .pulse-conv-select option {
   margin: 1px 0;
 }
 
-.pulse-conv-input {
+.pulse-conv-input-field {
+  position: relative;
   flex: 1;
   width: 100%;
   min-width: 0;
-  border: none;
-  background: transparent;
-  outline: none;
+  overflow: hidden;
+}
+
+.pulse-conv-input-mirror,
+.pulse-conv-input {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  border: 0;
+  margin: 0;
+  padding: 1px 0;
+  font-family: inherit;
   font-size: 0.92rem;
   font-weight: 600;
-  color: #1e293b;
-  padding: 1px 0;
+  line-height: 1.25;
+  letter-spacing: normal;
   font-variant-numeric: tabular-nums;
+  box-sizing: border-box;
+  white-space: pre;
+}
+
+.pulse-conv-input-mirror {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  overflow: hidden;
+  color: #1e293b;
+  background: transparent;
+}
+body.dark-mode .pulse-conv-input-mirror {
+  color: #e2e8f0;
+}
+
+.pulse-conv-dec {
+  color: #64748b;
+}
+body.dark-mode .pulse-conv-dec {
+  color: #94a3b8;
+}
+
+.pulse-conv-input {
+  position: relative;
+  z-index: 2;
+  -webkit-appearance: none;
+  appearance: none;
+  background: transparent;
+  outline: none;
+  color: transparent;
+  -webkit-text-fill-color: transparent;
+  caret-color: #1e293b;
+}
+.pulse-conv-input::selection {
+  background: rgba(14, 165, 233, 0.24);
+  color: transparent;
+  -webkit-text-fill-color: transparent;
 }
 body.dark-mode .pulse-conv-input {
-  color: #e2e8f0;
+  color: transparent;
+  -webkit-text-fill-color: transparent;
+  caret-color: #e2e8f0;
+}
+body.dark-mode .pulse-conv-input::selection {
+  background: rgba(56, 189, 248, 0.28);
+  color: transparent;
+  -webkit-text-fill-color: transparent;
 }
 
 .pulse-conv-copy-btn {
@@ -15665,8 +15733,8 @@ body.dark-mode .pulse-conv-rate-ref {
 }
 
 .pulse-conv-swap-btn {
-  width: 26px;
-  height: 26px;
+  width: 24px;
+  height: 24px;
   border-radius: 50%;
   border: 1px solid #cbd5e1;
   background: #ffffff;
@@ -15679,9 +15747,12 @@ body.dark-mode .pulse-conv-rate-ref {
   margin: 0;
   z-index: 2;
   box-shadow: 0 2px 5px rgba(0, 0, 0, 0.1);
-  font-size: 0.70rem;
   transition: transform 0.25s ease, background 0.15s ease, border-color 0.15s ease;
   padding: 0;
+}
+.pulse-conv-swap-svg {
+  display: block;
+  flex-shrink: 0;
 }
 .pulse-conv-swap-btn:hover {
   transform: rotate(180deg) scale(1.12);

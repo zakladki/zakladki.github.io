@@ -14567,13 +14567,19 @@ function renderPulseDrawerLayout(container, options = {}) {
                 </select>
               </div>
               <div class="pulse-conv-input-row">
-                <input type="text" inputmode="decimal" id="pulseConvAmountFrom" class="pulse-conv-input" value="10">
+                <div class="pulse-conv-input-field">
+                  <div class="pulse-conv-input-mirror" id="pulseConvAmountFromMirror" aria-hidden="true">10</div>
+                  <input type="text" inputmode="decimal" id="pulseConvAmountFrom" class="pulse-conv-input" value="10">
+                </div>
               </div>
               <div class="pulse-conv-rate-ref" id="pulseConvRateFromRef">1 USD = 41.50 UAH</div>
             </div>
 
-            <button type="button" class="pulse-conv-swap-btn" id="pulseConvSwapBtn" title="Поміняти місцями (⇄)">
-              <i class="fas fa-exchange-alt"></i>
+            <button type="button" class="pulse-conv-swap-btn" id="pulseConvSwapBtn" title="Поміняти місцями (⇄)" aria-label="Поміняти валюти місцями">
+              <svg class="pulse-conv-swap-svg" width="14" height="14" viewBox="0 0 14 14" fill="none" aria-hidden="true">
+                <path d="M2.2 4.5H11.5M9.1 2.2L11.6 4.5L9.1 6.8" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+                <path d="M11.8 9.5H2.5M4.9 7.2L2.4 9.5L4.9 11.8" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+              </svg>
             </button>
 
             <div class="pulse-conv-box">
@@ -14592,7 +14598,10 @@ function renderPulseDrawerLayout(container, options = {}) {
                 </select>
               </div>
               <div class="pulse-conv-input-row">
-                <input type="text" inputmode="decimal" id="pulseConvAmountTo" class="pulse-conv-input" value="415.00">
+                <div class="pulse-conv-input-field">
+                  <div class="pulse-conv-input-mirror" id="pulseConvAmountToMirror" aria-hidden="true">415.<span class="pulse-conv-dec">00</span></div>
+                  <input type="text" inputmode="decimal" id="pulseConvAmountTo" class="pulse-conv-input" value="415.00">
+                </div>
                 <button type="button" id="pulseConvCopyBtn" class="pulse-conv-copy-btn" title="Скопіювати суму результату" aria-label="Скопіювати результат">
                   <i class="far fa-copy"></i>
                 </button>
@@ -15267,11 +15276,43 @@ function renderPulseDrawerLayout(container, options = {}) {
   // Двосторонній інтерактивний конвертер валют та криптовалют
   const inpFrom = container.querySelector('#pulseConvAmountFrom');
   const inpTo = container.querySelector('#pulseConvAmountTo');
+  const mirrorFrom = container.querySelector('#pulseConvAmountFromMirror');
+  const mirrorTo = container.querySelector('#pulseConvAmountToMirror');
   const selFrom = container.querySelector('#pulseConvCurrencyFrom');
   const selTo = container.querySelector('#pulseConvCurrencyTo');
   const btnSwap = container.querySelector('#pulseConvSwapBtn');
   const refFrom = container.querySelector('#pulseConvRateFromRef');
   const refTo = container.querySelector('#pulseConvRateToRef');
+
+  function escConvHtml(s) {
+    return String(s ?? '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
+  function formatConverterMirrorHtml(rawVal) {
+    const str = String(rawVal ?? '');
+    if (!str) return '';
+    const dotIdx = str.search(/[.,]/);
+    if (dotIdx === -1) return escConvHtml(str);
+    const head = str.slice(0, dotIdx + 1);
+    const tail = str.slice(dotIdx + 1);
+    if (!tail) return escConvHtml(head);
+    return `${escConvHtml(head)}<span class="pulse-conv-dec">${escConvHtml(tail)}</span>`;
+  }
+
+  function syncConverterInputMirrors() {
+    if (inpFrom && mirrorFrom) {
+      mirrorFrom.innerHTML = formatConverterMirrorHtml(inpFrom.value);
+      mirrorFrom.scrollLeft = inpFrom.scrollLeft;
+    }
+    if (inpTo && mirrorTo) {
+      mirrorTo.innerHTML = formatConverterMirrorHtml(inpTo.value);
+      mirrorTo.scrollLeft = inpTo.scrollLeft;
+    }
+  }
 
   const FIAT_CURRENCIES = ['USD', 'EUR', 'PLN', 'GBP', 'CZK', 'CHF', 'CAD', 'CNY', 'UAH'];
   const CRYPTO_CURRENCIES = ['BTC', 'ETH', 'SOL', 'BNB', 'GRAM', 'XRP', 'LTC', 'DOGE', 'USD', 'UAH'];
@@ -15389,6 +15430,8 @@ function renderPulseDrawerLayout(container, options = {}) {
     inpTo.value = formatConvertedValue(result);
     updateConverterRatesRef();
     syncQuickAmountActiveState();
+    syncConverterInputMirrors();
+    requestAnimationFrame(syncConverterInputMirrors);
   }
 
   function convertToFrom() {
@@ -15403,6 +15446,8 @@ function renderPulseDrawerLayout(container, options = {}) {
     inpFrom.value = formatConvertedValue(result);
     updateConverterRatesRef();
     syncQuickAmountActiveState();
+    syncConverterInputMirrors();
+    requestAnimationFrame(syncConverterInputMirrors);
   }
 
   window.updatePulseConverterLive = convertFromTo;
@@ -15410,6 +15455,12 @@ function renderPulseDrawerLayout(container, options = {}) {
   if (inpFrom && inpTo && selFrom && selTo) {
     inpFrom.oninput = convertFromTo;
     inpTo.oninput = convertToFrom;
+    inpFrom.addEventListener('scroll', () => {
+      if (mirrorFrom) mirrorFrom.scrollLeft = inpFrom.scrollLeft;
+    }, { passive: true });
+    inpTo.addEventListener('scroll', () => {
+      if (mirrorTo) mirrorTo.scrollLeft = inpTo.scrollLeft;
+    }, { passive: true });
     selFrom.onchange = convertFromTo;
     selTo.onchange = convertFromTo;
 
