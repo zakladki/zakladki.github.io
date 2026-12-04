@@ -5189,46 +5189,45 @@ async function initFirebaseAuthAndDb() {
 
       firebaseAuth.onAuthStateChanged(async (user) => {
         currentUser = user;
+        lastRemoteProfileCheckUid = null;
+        let welcomeGranted = false;
         updateUserNavButton();
         syncBookmarksNav();
         if (currentUser) {
           await loadUserBookmarksData();
+          welcomeGranted = claimWelcomeCubesIfEligible(currentUser.uid);
         } else {
           userBookmarksList = [];
           userBookmarkCards = [DEFAULT_CARD_NAME];
+          userProfileSettings = { ...DEFAULT_USER_PROFILE_SETTINGS };
         }
         syncAllCatalogHeartButtons();
         renderBookmarksPage();
         if (currentUser && firebaseDb) {
-          firebaseDb.collection('users').doc(currentUser.uid).get().then(docSnap => {
-            if (docSnap && docSnap.exists) {
-              const uData = docSnap.data();
-              if (uData && uData.dailyActions) {
-                syncDailyActionsFromRemote(uData.dailyActions);
-              }
-              if (uData && uData.fuelRegion) {
-                localStorage.setItem('user_fuel_region', uData.fuelRegion);
-                const regSelect = document.getElementById('pulseFuelRegionSelect');
-                if (regSelect) regSelect.value = uData.fuelRegion;
-                if (typeof renderPulseFuelTable === 'function') {
-                  renderPulseFuelTable(uData.fuelRegion);
-                }
-              }
-            }
-          }).catch(() => {});
-
-          firebaseDb.collection('users').doc(currentUser.uid).set({
+          const loginMetaPayload = {
             uid: currentUser.uid,
             email: currentUser.email || '',
             displayName: currentUser.displayName || '',
             photoURL: currentUser.photoURL || '',
             lastLoginAt: new Date().toISOString()
-          }, { merge: true }).catch(() => {});
+          };
+          if (welcomeGranted) {
+            loginMetaPayload.profile = userProfileSettings;
+          }
+          firebaseDb.collection('users').doc(currentUser.uid).set(loginMetaPayload, { merge: true }).catch(() => {});
+          if (welcomeGranted) {
+            showQuickToast('Вітаємо! Ви отримали +10 стартових кубів за вхід через Google!', 'success');
+          }
         }
         updateDailyActionsCounters();
+        syncAllCubesUI();
         const cabinetBackdrop = document.getElementById('userCabinetBackdrop');
         if (cabinetBackdrop && cabinetBackdrop.classList.contains('show')) {
           renderUserCabinetContent();
+        }
+        const cubesModalBackdrop = document.getElementById('cubesRollModalBackdrop');
+        if (cubesModalBackdrop && cubesModalBackdrop.classList.contains('show')) {
+          renderCubesRollModalBody();
         }
       });
     } catch (err) {
@@ -5329,9 +5328,12 @@ async function logoutUser() {
   if (firebaseAuth) {
     await firebaseAuth.signOut();
     currentUser = null;
+    lastRemoteProfileCheckUid = null;
+    userProfileSettings = { ...DEFAULT_USER_PROFILE_SETTINGS };
     updateUserNavButton();
     syncBookmarksNav();
     renderBookmarksPage();
+    syncAllCubesUI();
     renderUserCabinetContent();
   }
 }
@@ -5503,7 +5505,7 @@ function closeUserCabinetModal() {
   }
 }
 
-let userProfileSettings = {
+const DEFAULT_USER_PROFILE_SETTINGS = {
   phone: '',
   telegram: '',
   displayName: '',
@@ -5514,8 +5516,28 @@ let userProfileSettings = {
   openInNewTab: true,
   noticeBellBadge: true,
   cubesBalance: 0,
-  cubesTotalEarned: 0
+  cubesTotalEarned: 0,
+  cubesWelcomeClaimed: false,
+  cubesLastRollDate: '',
+  cubesStreakStep: 0,
+  cubesLastRollTier: '',
+  cubesLastRollFace: 0,
+  cubesLastRollReward: 0,
+  cubesRollsCount: 0
 };
+
+let userProfileSettings = { ...DEFAULT_USER_PROFILE_SETTINGS };
+let lastRemoteProfileCheckUid = null;
+let isCubeRolling = false;
+let cubesRollAnimTimer = null;
+
+function getLocalDateKey(dateObj) {
+  const d = dateObj || new Date();
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
 
 function getUserCubesBalance() {
   const raw = userProfileSettings && userProfileSettings.cubesBalance;
@@ -5523,17 +5545,415 @@ function getUserCubesBalance() {
   return Number.isFinite(num) && num > 0 ? Math.floor(num) : 0;
 }
 
+function getUserCubesTotalEarned() {
+  const rawTotal = userProfileSettings && userProfileSettings.cubesTotalEarned;
+  const totalNum = Number(rawTotal);
+  const safeTotal = Number.isFinite(totalNum) && totalNum > 0 ? Math.floor(totalNum) : 0;
+  return Math.max(safeTotal, getUserCubesBalance());
+}
+
+function getCubeRollConfigByStep(step) {
+  const safeStep = ((Number(step) || 0) % 7 + 7) % 7;
+  const dayNum = safeStep + 1;
+  if (dayNum <= 3) {
+    return {
+      step: safeStep,
+      dayNum,
+      tier: 'bronze',
+      tierName: 'Бронзовий кубик',
+      tierShort: 'Бронзовий',
+      multiplier: 1,
+      minReward: 1,
+      maxReward: 6
+    };
+  }
+  if (dayNum <= 6) {
+    return {
+      step: safeStep,
+      dayNum,
+      tier: 'silver',
+      tierName: 'Срібний кубик',
+      tierShort: 'Срібний',
+      multiplier: 2,
+      minReward: 2,
+      maxReward: 12
+    };
+  }
+  return {
+    step: safeStep,
+    dayNum,
+    tier: 'gold',
+    tierName: 'Золотий кубик',
+    tierShort: 'Золотий',
+    multiplier: 5,
+    minReward: 5,
+    maxReward: 30
+  };
+}
+
+function canRollCubesToday() {
+  if (!currentUser) return false;
+  const today = getLocalDateKey();
+  return (userProfileSettings && userProfileSettings.cubesLastRollDate) !== today;
+}
+
+function getNextCubeRollInfo() {
+  const step = (userProfileSettings && Number(userProfileSettings.cubesStreakStep)) || 0;
+  return getCubeRollConfigByStep(step);
+}
+
 function loadCachedUserProfile() {
-  if (!currentUser) return;
+  if (!currentUser) {
+    userProfileSettings = { ...DEFAULT_USER_PROFILE_SETTINGS };
+    return;
+  }
   try {
     const raw = localStorage.getItem('user_profile_' + currentUser.uid);
     if (raw) {
       const parsed = JSON.parse(raw);
       if (parsed && typeof parsed === 'object') {
-        userProfileSettings = { ...userProfileSettings, ...parsed };
+        userProfileSettings = { ...DEFAULT_USER_PROFILE_SETTINGS, ...parsed };
+        return;
       }
     }
   } catch (e) {}
+  userProfileSettings = { ...DEFAULT_USER_PROFILE_SETTINGS };
+}
+
+function saveLocalUserProfile() {
+  if (!currentUser) return;
+  try {
+    localStorage.setItem('user_profile_' + currentUser.uid, JSON.stringify(userProfileSettings));
+  } catch (e) {}
+}
+
+function claimWelcomeCubesIfEligible(expectedUid) {
+  if (!currentUser || !expectedUid || currentUser.uid !== expectedUid) return false;
+  if (lastRemoteProfileCheckUid !== expectedUid) return false;
+  if (userProfileSettings.cubesWelcomeClaimed) return false;
+
+  const baseBalance = getUserCubesBalance();
+  const baseTotal = getUserCubesTotalEarned();
+  userProfileSettings = {
+    ...userProfileSettings,
+    cubesWelcomeClaimed: true,
+    cubesBalance: baseBalance + 10,
+    cubesTotalEarned: baseTotal + 10,
+    updatedAt: new Date().toISOString()
+  };
+  saveLocalUserProfile();
+  return true;
+}
+
+function syncAllCubesUI() {
+  const balance = getUserCubesBalance();
+  const ready = canRollCubesToday();
+  const nextInfo = getNextCubeRollInfo();
+
+  document.querySelectorAll('.bm-cubes-counter').forEach(el => {
+    const valEl = el.querySelector('.bm-cubes-counter-val');
+    if (valEl) valEl.textContent = String(balance);
+    el.classList.toggle('is-roll-ready', ready);
+    el.setAttribute(
+      'title',
+      currentUser
+        ? (ready
+          ? `Доступний щоденний кидок: ${nextInfo.tierName} (День ${nextInfo.dayNum}/7). Натисніть!`
+          : `Баланс: ${balance} кубів. Натисніть для перегляду графіка кидків`)
+        : 'Увійдіть через Google, щоб отримати +10 кубів і кидати кубик щодня'
+    );
+  });
+
+  document.querySelectorAll('.cabinet-points-badge').forEach(el => {
+    const numEl = el.querySelector('.cabinet-points-val');
+    if (numEl) numEl.textContent = String(balance);
+    el.classList.toggle('is-roll-ready', ready);
+  });
+}
+
+function buildDiePipsHtml() {
+  return Array.from({ length: 9 }, (_, i) => `<span class="cubes-die-pip pip-slot-${i + 1}"></span>`).join('');
+}
+
+function getCubeTierPrepositionPhrase(tier) {
+  if (tier === 'gold') return 'Золотому кубику';
+  if (tier === 'silver') return 'Срібному кубику';
+  return 'Бронзовому кубику';
+}
+
+function openCubesRollModal() {
+  let backdrop = document.getElementById('cubesRollModalBackdrop');
+  if (!backdrop) {
+    backdrop = document.createElement('div');
+    backdrop.id = 'cubesRollModalBackdrop';
+    backdrop.className = 'cl-modal-backdrop';
+    backdrop.innerHTML = `
+      <div class="cl-modal cubes-roll-modal" role="dialog" aria-modal="true" aria-labelledby="cubesRollModalTitle">
+        <div class="cl-modal-header">
+          <h5 class="cl-modal-title" id="cubesRollModalTitle">
+            <i class="fas fa-cubes text-warning"></i> Куби активності
+          </h5>
+          <button type="button" class="btn btn-sm cl-modal-close" id="cubesRollCloseBtn" aria-label="Закрити">
+            <span>Закрити</span>
+            <span class="cl-modal-close-sep"></span>
+            <span class="cl-modal-close-x">&times;</span>
+          </button>
+        </div>
+        <div class="cl-modal-body cubes-roll-modal-body" id="cubesRollModalBody"></div>
+      </div>
+    `;
+    document.body.appendChild(backdrop);
+
+    backdrop.addEventListener('click', (e) => {
+      if (e.target === backdrop) closeCubesRollModal();
+    });
+    const closeBtn = backdrop.querySelector('#cubesRollCloseBtn');
+    if (closeBtn) closeBtn.addEventListener('click', closeCubesRollModal);
+    document.addEventListener('keydown', (ev) => {
+      if (ev.key === 'Escape' && backdrop.classList.contains('show')) {
+        closeCubesRollModal();
+      }
+    });
+  }
+
+  renderCubesRollModalBody();
+  backdrop.style.display = 'flex';
+  requestAnimationFrame(() => {
+    backdrop.classList.add('show');
+  });
+  document.body.style.overflow = 'hidden';
+}
+
+function closeCubesRollModal() {
+  const backdrop = document.getElementById('cubesRollModalBackdrop');
+  if (!backdrop) return;
+  if (cubesRollAnimTimer) {
+    clearInterval(cubesRollAnimTimer);
+    cubesRollAnimTimer = null;
+  }
+  isCubeRolling = false;
+  backdrop.classList.remove('show');
+  setTimeout(() => {
+    if (!backdrop.classList.contains('show')) {
+      backdrop.style.display = 'none';
+    }
+  }, 220);
+  const cabinetBackdrop = document.getElementById('userCabinetBackdrop');
+  const cabinetOpen = cabinetBackdrop && cabinetBackdrop.classList.contains('show');
+  if (!cabinetOpen && !document.querySelector('.cl-modal-backdrop.show')) {
+    document.body.style.overflow = '';
+  }
+}
+
+function renderCubesRollModalBody(justLanded) {
+  const body = document.getElementById('cubesRollModalBody');
+  if (!body) return;
+
+  if (!currentUser) {
+    body.innerHTML = `
+      <div class="cubes-guest-box">
+        <div class="cubes-die tier-gold is-idle mx-auto" data-face="6">${buildDiePipsHtml()}</div>
+        <h6 class="cubes-guest-title">Отримайте +10 кубів і щоденний кидок</h6>
+        <p class="cubes-guest-desc">
+          Увійдіть через Google, щоб одразу отримати вітальний бонус <strong>+10 кубів</strong> та кидати щасливий кубик щодня у 7-денному циклі без згоряння прогресу.
+        </p>
+        <div class="cubes-tiers-mini-grid">
+          <div class="cubes-tier-mini tier-bronze"><span>Дні 1-3</span><strong>Бронзовий · ×1</strong></div>
+          <div class="cubes-tier-mini tier-silver"><span>Дні 4-6</span><strong>Срібний · ×2</strong></div>
+          <div class="cubes-tier-mini tier-gold"><span>День 7</span><strong>Золотий · ×5</strong></div>
+        </div>
+        <button type="button" class="google-auth-btn mx-auto" id="btnCubesModalLogin">
+          <svg width="18" height="18" viewBox="0 0 48 48"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/><path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></svg>
+          Увійти через Google
+        </button>
+      </div>
+    `;
+    const loginBtn = body.querySelector('#btnCubesModalLogin');
+    if (loginBtn) {
+      loginBtn.onclick = () => {
+        closeCubesRollModal();
+        loginWithGoogle();
+      };
+    }
+    return;
+  }
+
+  loadCachedUserProfile();
+  const balance = getUserCubesBalance();
+  const totalEarned = getUserCubesTotalEarned();
+  const readyToday = canRollCubesToday();
+  const nextInfo = getNextCubeRollInfo();
+  const lastDate = userProfileSettings.cubesLastRollDate || '';
+  const todayKey = getLocalDateKey();
+  const rolledToday = !readyToday && lastDate === todayKey;
+
+  const activeStep = Number(userProfileSettings.cubesStreakStep) || 0;
+  const completedStepsInCycle = readyToday ? activeStep : (activeStep === 0 && rolledToday ? 7 : activeStep);
+
+  const lastFace = Number(userProfileSettings.cubesLastRollFace) || 0;
+  const lastTier = userProfileSettings.cubesLastRollTier || nextInfo.tier;
+  const lastReward = Number(userProfileSettings.cubesLastRollReward) || 0;
+
+  const displayTier = rolledToday ? lastTier : nextInfo.tier;
+  const displayFace = rolledToday ? (lastFace || 6) : 5;
+  const lastMult = lastTier === 'gold' ? 5 : (lastTier === 'silver' ? 2 : 1);
+
+  const stepsHtml = Array.from({ length: 7 }, (_, idx) => {
+    const cfg = getCubeRollConfigByStep(idx);
+    const isDone = idx < completedStepsInCycle;
+    const isCurrent = readyToday && idx === activeStep;
+    const isNextTomorrow = rolledToday && idx === activeStep;
+    let statusClass = 'is-upcoming';
+    if (isDone) statusClass = 'is-done';
+    else if (isCurrent) statusClass = 'is-current';
+    else if (isNextTomorrow) statusClass = 'is-tomorrow';
+
+    return `
+      <div class="cubes-streak-step tier-${cfg.tier} ${statusClass}" title="День ${cfg.dayNum}: ${cfg.tierName} (×${cfg.multiplier})">
+        <span class="cubes-step-day">${cfg.dayNum}</span>
+        <span class="cubes-step-mult">×${cfg.multiplier}</span>
+      </div>
+    `;
+  }).join('');
+
+  body.innerHTML = `
+    <div class="cubes-modal-stats">
+      <div class="cubes-stat-box">
+        <span class="cubes-stat-label">Доступно зараз</span>
+        <span class="cubes-stat-value" id="cubesModalBalanceVal">${balance} <small>кубів</small></span>
+      </div>
+      <div class="cubes-stat-box">
+        <span class="cubes-stat-label">За весь час</span>
+        <span class="cubes-stat-value" id="cubesModalTotalVal">${totalEarned} <small>кубів</small></span>
+      </div>
+      <div class="cubes-stat-box">
+        <span class="cubes-stat-label">${rolledToday ? 'Наступний крок' : 'Сьогоднішній крок'}</span>
+        <span class="cubes-stat-value">День ${nextInfo.dayNum} <small>/ 7</small></span>
+      </div>
+    </div>
+
+    <div class="cubes-streak-section">
+      <div class="cubes-streak-caption">
+        <span>7-денний цикл без згоряння:</span>
+        <span class="cubes-streak-legend">Бронза ×1 · Срібло ×2 · Золото ×5</span>
+      </div>
+      <div class="cubes-streak-track">${stepsHtml}</div>
+    </div>
+
+    <div class="cubes-die-stage tier-${displayTier}">
+      <div class="cubes-tier-pill tier-${displayTier}">
+        ${rolledToday
+          ? (lastTier === 'gold' ? 'Золотий кубик (×5)' : (lastTier === 'silver' ? 'Срібний кубик (×2)' : 'Бронзовий кубик (×1)'))
+          : `${nextInfo.tierName} (×${nextInfo.multiplier})`}
+      </div>
+
+      <div class="cubes-die tier-${displayTier} ${justLanded ? 'is-landed' : ''}" id="cubesModalDie" data-face="${displayFace}">
+        ${buildDiePipsHtml()}
+      </div>
+
+      <div class="cubes-roll-result ${rolledToday ? 'is-success' : ''}" id="cubesRollResultText">
+        ${rolledToday && lastFace > 0
+          ? `Випало <strong>${lastFace}</strong> на ${getCubeTierPrepositionPhrase(lastTier)} (×${lastMult}) - <strong>+${lastReward} кубів!</strong>`
+          : `Натисніть кнопку нижче, щоб кинути <strong>${nextInfo.tierShort.toLowerCase()} кубик</strong>.`}
+      </div>
+
+      <button type="button" class="cubes-roll-action-btn ${readyToday ? `tier-${nextInfo.tier}` : 'is-disabled'}" id="btnPerformCubeRoll" ${readyToday ? '' : 'disabled'}>
+        ${readyToday
+          ? `<i class="fas fa-dice"></i> Кинути кубик (День ${nextInfo.dayNum}/7)`
+          : `<i class="fas fa-check-circle"></i> Сьогодні отримано · Завтра День ${nextInfo.dayNum}/7 (${nextInfo.tierShort})`}
+      </button>
+    </div>
+
+    <div class="cubes-modal-footnote">
+      <i class="fas fa-shield-alt me-1"></i>
+      Пропуски днів не скидають ваш цикл. Нагорода за 7-й день - Золотий кубик із множником ×5!
+    </div>
+  `;
+
+  const rollBtn = body.querySelector('#btnPerformCubeRoll');
+  if (rollBtn && readyToday) {
+    rollBtn.onclick = performDailyCubeRoll;
+  }
+}
+
+async function performDailyCubeRoll() {
+  if (!currentUser || isCubeRolling || !canRollCubesToday()) return;
+
+  const dieEl = document.getElementById('cubesModalDie');
+  const rollBtn = document.getElementById('btnPerformCubeRoll');
+  const resultEl = document.getElementById('cubesRollResultText');
+
+  const rollConfig = getNextCubeRollInfo();
+  const rolledFace = Math.floor(Math.random() * 6) + 1;
+  const reward = rolledFace * rollConfig.multiplier;
+  const todayKey = getLocalDateKey();
+
+  isCubeRolling = true;
+  if (rollBtn) {
+    rollBtn.disabled = true;
+    rollBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Кубик котиться...';
+  }
+  if (resultEl) {
+    resultEl.textContent = 'Кидаємо кубик...';
+  }
+
+  if (dieEl) {
+    dieEl.classList.remove('is-landed');
+    dieEl.classList.add('is-rolling');
+    cubesRollAnimTimer = setInterval(() => {
+      const randPreview = Math.floor(Math.random() * 6) + 1;
+      dieEl.setAttribute('data-face', String(randPreview));
+    }, 95);
+  }
+
+  userProfileSettings = {
+    ...userProfileSettings,
+    cubesBalance: getUserCubesBalance() + reward,
+    cubesTotalEarned: getUserCubesTotalEarned() + reward,
+    cubesLastRollDate: todayKey,
+    cubesStreakStep: (rollConfig.step + 1) % 7,
+    cubesLastRollTier: rollConfig.tier,
+    cubesLastRollFace: rolledFace,
+    cubesLastRollReward: reward,
+    cubesRollsCount: (Number(userProfileSettings.cubesRollsCount) || 0) + 1,
+    updatedAt: new Date().toISOString()
+  };
+  saveLocalUserProfile();
+
+  let cloudWritePromise = Promise.resolve();
+  if (firebaseDb && currentUser) {
+    cloudWritePromise = firebaseDb.collection('users').doc(currentUser.uid).set({
+      profile: userProfileSettings,
+      updatedAt: userProfileSettings.updatedAt
+    }, { merge: true }).catch((err) => {
+      console.warn('Не вдалося синхронізувати куби з хмарою:', err);
+    });
+  }
+
+  setTimeout(async () => {
+    if (cubesRollAnimTimer) {
+      clearInterval(cubesRollAnimTimer);
+      cubesRollAnimTimer = null;
+    }
+    if (dieEl) {
+      dieEl.classList.remove('is-rolling');
+      dieEl.setAttribute('data-face', String(rolledFace));
+    }
+    await cloudWritePromise;
+    isCubeRolling = false;
+
+    syncAllCubesUI();
+    renderBookmarksPage();
+    const cabinetBackdrop = document.getElementById('userCabinetBackdrop');
+    if (cabinetBackdrop && cabinetBackdrop.classList.contains('show')) {
+      renderUserCabinetContent();
+    }
+    const modalBackdrop = document.getElementById('cubesRollModalBackdrop');
+    if (modalBackdrop && modalBackdrop.classList.contains('show')) {
+      renderCubesRollModalBody(true);
+    }
+    showQuickToast(`Випало ${rolledFace} (×${rollConfig.multiplier})! Нараховано +${reward} кубів!`, 'success');
+  }, 760);
 }
 
 // Рендеринг вмісту кабінету
@@ -5611,9 +6031,9 @@ function renderUserCabinetContent() {
               <span class="cabinet-role-badge ${isAdmin ? 'cabinet-role-admin' : 'cabinet-role-user'}">
                 ${isAdmin ? '<i class="fas fa-crown"></i> Адміністратор' : '<i class="fas fa-user-check"></i> Клієнт'}
               </span>
-              <span class="cabinet-points-badge" title="Куби активності (система нарахування незабаром)">
-                <i class="fas fa-cubes text-warning"></i> ${userCubes} кубів
-              </span>
+              <button type="button" class="cabinet-points-badge ${canRollCubesToday() ? 'is-roll-ready' : ''}" id="btnCabinetPointsBadge" title="${canRollCubesToday() ? 'Доступний щоденний кидок кубика! Натисніть' : 'Ваші куби активності. Натисніть для кидка та перегляду циклу'}">
+                <i class="fas fa-cubes text-warning"></i> <span class="cabinet-points-val">${userCubes}</span> кубів
+              </button>
               <span class="cabinet-actions-badge" title="Денний захисний ліміт дій: використано ${dailyActionsCount} із ${DAILY_ACTION_LIMIT} дій на добу">
                 <i class="fas fa-bolt text-warning"></i> Дій: <span class="cabinet-actions-counter-val">${dailyActionsCount}/${DAILY_ACTION_LIMIT}</span>
               </span>
@@ -5631,9 +6051,9 @@ function renderUserCabinetContent() {
               <span class="cabinet-role-badge cabinet-role-user">
                 <i class="fas fa-user-clock"></i> Локальний профіль
               </span>
-              <span class="cabinet-points-badge" title="Куби активності">
-                <i class="fas fa-cubes text-warning"></i> ${userCubes} кубів
-              </span>
+              <button type="button" class="cabinet-points-badge" id="btnCabinetPointsBadge" title="Увійдіть через Google, щоб отримати +10 стартових кубів і кидати кубик щодня">
+                <i class="fas fa-cubes text-warning"></i> <span class="cabinet-points-val">${userCubes}</span> кубів
+              </button>
               <span class="cabinet-actions-badge" title="Денний захисний ліміт дій: використано ${dailyActionsCount} із ${DAILY_ACTION_LIMIT} дій на добу">
                 <i class="fas fa-bolt text-warning"></i> Дій: <span class="cabinet-actions-counter-val">${dailyActionsCount}/${DAILY_ACTION_LIMIT}</span>
               </span>
@@ -5698,6 +6118,9 @@ function renderUserCabinetContent() {
 
   const loginTopBtn = document.getElementById('btnCabinetTopLogin');
   if (loginTopBtn) loginTopBtn.onclick = loginWithGoogle;
+
+  const pointsBadgeBtn = body.querySelector('#btnCabinetPointsBadge');
+  if (pointsBadgeBtn) pointsBadgeBtn.onclick = openCubesRollModal;
 
   const pickerBtn = body.querySelector('#btnCabinetMenuPicker');
   const dropdown = body.querySelector('#cabinetMenuDropdown');
@@ -5766,19 +6189,29 @@ function renderDashboardTab() {
   const bookmarksCount = (userBookmarksList && userBookmarksList.length) ? userBookmarksList.length : 0;
   const dailyActionsCount = getDailyActionsCount();
   const userCubes = getUserCubesBalance();
+  const userCubesTotal = getUserCubesTotalEarned();
+  const readyToday = canRollCubesToday();
+  const nextRollInfo = getNextCubeRollInfo();
+  const welcomeClaimed = Boolean(currentUser && userProfileSettings && userProfileSettings.cubesWelcomeClaimed);
 
   container.innerHTML = `
     <div class="cabinet-dashboard-wrap">
       <!-- Сітка карток показників (Метрики) -->
       <div class="cabinet-dash-metrics-grid">
-        <div class="cabinet-dash-metric-card metric-points">
+        <div class="cabinet-dash-metric-card metric-points is-clickable ${readyToday ? 'is-roll-ready' : ''}" id="btnDashCubesMetric" role="button" tabindex="0" title="${currentUser ? 'Натисніть, щоб відкрити вікно кидка кубика' : 'Увійдіть через Google, щоб отримувати куби'}">
           <div class="dash-metric-top">
             <div class="dash-metric-icon"><i class="fas fa-cubes"></i></div>
             <div class="dash-metric-value">${userCubes} <span class="dash-metric-unit">кубів</span></div>
           </div>
           <div class="dash-metric-data">
             <div class="dash-metric-label">Куби активності</div>
-            <div class="dash-metric-hint text-warning"><i class="fas fa-clock me-1"></i>Система нарахування незабаром</div>
+            <div class="dash-metric-hint ${readyToday ? 'text-warning font-weight-bold' : 'text-muted'}">
+              ${currentUser
+                ? (readyToday
+                  ? `Всього: ${userCubesTotal} · Доступний ${nextRollInfo.tierShort.toLowerCase()} кидок!`
+                  : `Всього за весь час: ${userCubesTotal}`)
+                : 'Натисніть, щоб дізнатися деталі'}
+            </div>
           </div>
         </div>
 
@@ -5879,18 +6312,57 @@ function renderDashboardTab() {
         </div>
       </div>
 
-      <!-- Блок про систему кубів та розвиток -->
-      <div class="cabinet-dash-info-card">
+      <!-- Блок-підказка: Як отримати перші куби -->
+      <div class="cabinet-dash-info-card cabinet-first-cubes-card">
         <div class="dash-info-icon"><i class="fas fa-cubes text-warning"></i></div>
         <div class="dash-info-content">
-          <h6 class="dash-info-title">Система винагород та накопичення кубів</h6>
-          <p class="dash-info-desc">
-            Ми поступово наповнюємо та розвиваємо Особистий кабінет! Незабаром тут з'явиться можливість накопичувати куби за активне користування каталогом, додавання корисних сервісів та участь у спільноті.
-          </p>
+          <h6 class="dash-info-title">Як отримати перші куби</h6>
+          <ul class="cabinet-first-cubes-list">
+            <li>
+              <strong>Вітальний бонус (+10 кубів)</strong> - нараховується разово при першому вході через Google.
+              ${welcomeClaimed ? '<span class="cabinet-cube-status-done">Отримано</span>' : ''}
+            </li>
+            <li>
+              <strong>Щоденний кидок кубика (1 раз на день)</strong> - натисніть на бейдж <strong>КУБІВ</strong> або кнопку нижче:
+              <span class="cabinet-first-cubes-tiers">Дні 1-3: Бронзовий (1-6) · Дні 4-6: Срібний (2-12) · День 7: Золотий (5-30)</span>.
+              Пропуски днів не скидають цикл.
+            </li>
+          </ul>
+          <div class="cabinet-first-cubes-actions">
+            ${currentUser ? `
+              <button type="button" class="cabinet-first-cubes-btn ${readyToday ? `tier-${nextRollInfo.tier}` : 'is-secondary'}" id="btnDashRollCubes">
+                <i class="fas fa-dice"></i>
+                ${readyToday
+                  ? `Кинути ${nextRollInfo.tierShort.toLowerCase()} кубик (День ${nextRollInfo.dayNum}/7)`
+                  : `Графік кубів (наступний кидок завтра - День ${nextRollInfo.dayNum}/7)`}
+              </button>
+            ` : `
+              <button type="button" class="cabinet-first-cubes-btn tier-gold" id="btnDashLoginCubes">
+                <i class="fab fa-google"></i> Увійти та отримати +10 кубів
+              </button>
+            `}
+          </div>
         </div>
       </div>
     </div>
   `;
+
+  const cubesMetricCard = container.querySelector('#btnDashCubesMetric');
+  if (cubesMetricCard) {
+    cubesMetricCard.onclick = openCubesRollModal;
+    cubesMetricCard.onkeydown = (e) => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        openCubesRollModal();
+      }
+    };
+  }
+
+  const dashRollBtn = container.querySelector('#btnDashRollCubes');
+  if (dashRollBtn) dashRollBtn.onclick = openCubesRollModal;
+
+  const dashLoginCubesBtn = container.querySelector('#btnDashLoginCubes');
+  if (dashLoginCubesBtn) dashLoginCubesBtn.onclick = loginWithGoogle;
 
   const addSiteBtn = container.querySelector('#btnDashAddSite');
   if (addSiteBtn) {
@@ -7108,6 +7580,9 @@ function syncColumnsWithCards() {
 
 async function loadUserBookmarksData() {
   const uid = currentUser ? currentUser.uid : null;
+  if (currentUser) {
+    loadCachedUserProfile();
+  }
 
   // 1. Спочатку миттєво зчитуємо локальний кеш (надійне збереження між сторінками)
   try {
@@ -7154,6 +7629,7 @@ async function loadUserBookmarksData() {
     const fetchDocPromise = firebaseDb.collection('users').doc(currentUser.uid).get();
     const timeoutPromise = new Promise((_, reject) => setTimeout(() => reject(new Error('Firestore timeout')), 3500));
     const userDoc = await Promise.race([fetchDocPromise, timeoutPromise]);
+    lastRemoteProfileCheckUid = currentUser.uid;
     if (userDoc && userDoc.exists) {
       const data = userDoc.data();
       const remoteBm = data.bookmarks;
@@ -7217,11 +7693,39 @@ async function loadUserBookmarksData() {
         syncDailyActionsFromRemote(data.dailyActions);
       }
 
-      if (data.profile && typeof data.profile === 'object') {
-        userProfileSettings = { ...userProfileSettings, ...data.profile };
+      if (data.fuelRegion) {
         try {
-          localStorage.setItem('user_profile_' + currentUser.uid, JSON.stringify(userProfileSettings));
+          localStorage.setItem('user_fuel_region', data.fuelRegion);
         } catch (e) {}
+        const regSelect = document.getElementById('pulseFuelRegionSelect');
+        if (regSelect) regSelect.value = data.fuelRegion;
+        if (typeof renderPulseFuelTable === 'function') {
+          renderPulseFuelTable(data.fuelRegion);
+        }
+      }
+
+      if (data.profile && typeof data.profile === 'object') {
+        const remoteProfile = data.profile;
+        const localProfile = { ...userProfileSettings };
+        const mergedProfile = { ...DEFAULT_USER_PROFILE_SETTINGS, ...localProfile, ...remoteProfile };
+        if ((Number(localProfile.cubesRollsCount) || 0) > (Number(remoteProfile.cubesRollsCount) || 0)) {
+          mergedProfile.cubesBalance = localProfile.cubesBalance;
+          mergedProfile.cubesTotalEarned = Math.max(Number(localProfile.cubesTotalEarned) || 0, Number(remoteProfile.cubesTotalEarned) || 0);
+          mergedProfile.cubesLastRollDate = localProfile.cubesLastRollDate;
+          mergedProfile.cubesStreakStep = localProfile.cubesStreakStep;
+          mergedProfile.cubesLastRollTier = localProfile.cubesLastRollTier;
+          mergedProfile.cubesLastRollFace = localProfile.cubesLastRollFace;
+          mergedProfile.cubesLastRollReward = localProfile.cubesLastRollReward;
+          mergedProfile.cubesRollsCount = localProfile.cubesRollsCount;
+          needsSyncBackToCloud = true;
+        }
+        if (localProfile.cubesWelcomeClaimed && !remoteProfile.cubesWelcomeClaimed) {
+          mergedProfile.cubesWelcomeClaimed = true;
+          mergedProfile.cubesBalance = Math.max(Number(localProfile.cubesBalance) || 0, Number(remoteProfile.cubesBalance) || 0);
+          mergedProfile.cubesTotalEarned = Math.max(Number(localProfile.cubesTotalEarned) || 0, Number(remoteProfile.cubesTotalEarned) || 0);
+        }
+        userProfileSettings = mergedProfile;
+        saveLocalUserProfile();
       }
 
       syncColumnsWithCards();
@@ -8571,6 +9075,13 @@ async function renderBookmarksPage() {
 
     const dailyCount = getDailyActionsCount();
     const userCubes = getUserCubesBalance();
+    const cubesRollReady = canRollCubesToday();
+    const nextCubeInfo = getNextCubeRollInfo();
+    const cubesTitle = currentUser
+      ? (cubesRollReady
+        ? `Доступний щоденний кидок: ${nextCubeInfo.tierName} (День ${nextCubeInfo.dayNum}/7). Натисніть!`
+        : `Баланс: ${userCubes} кубів. Натисніть для перегляду графіка кидків`)
+      : 'Увійдіть через Google, щоб отримати +10 кубів і кидати кубик щодня';
 
     pageContainer.innerHTML = `
       <!-- 4 Стовпчика карток (автоматичний розподіл як у каталозі сайту) -->
@@ -8587,7 +9098,7 @@ async function renderBookmarksPage() {
                 <span class="bm-user-strip-name">${escapeHtml(userName)}</span>
               </div>
               <div class="bm-user-strip-right">
-                <div class="bm-cubes-counter" title="Куби активності (система нарахування незабаром)">
+                <div class="bm-cubes-counter ${cubesRollReady ? 'is-roll-ready' : ''}" role="button" tabindex="0" onclick="event.stopPropagation(); openCubesRollModal();" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();event.stopPropagation();openCubesRollModal();}" title="${escapeHtml(cubesTitle)}">
                   <span class="bm-cubes-counter-label">КУБІВ</span>
                   <span class="bm-cubes-counter-val">${userCubes}</span>
                 </div>
