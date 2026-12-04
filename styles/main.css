@@ -14967,11 +14967,26 @@ body.dark-mode .pulse-news-footer-source {
 body.dark-mode .pulse-eco-footer-text {
   color: #94a3b8;
 }
+.pulse-eco-links {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.pulse-eco-links-sep {
+  color: #94a3b8;
+  font-size: 0.65rem;
+  line-height: 1;
+}
+body.dark-mode .pulse-eco-links-sep {
+  color: #64748b;
+}
 .pulse-eco-link {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  font-size: 0.66rem;
+  gap: 3px;
+  font-size: 0.65rem;
   font-weight: 600;
   color: #0284c7;
   text-decoration: none;

@@ -13602,6 +13602,17 @@ function renderPulseEcoUI(data, region) {
     const hasDanger = [radCls, aqiCls, pm25Cls, pm10Cls, no2Cls, o3Cls].includes('red');
     ecoPanel.classList.toggle('has-danger', hasDanger);
   }
+
+  const radMapLink = document.getElementById('pulseEcoRadMapLink');
+  if (radMapLink) {
+    if (region && typeof region.lat === 'number' && typeof region.lon === 'number') {
+      radMapLink.href = `https://www.saveecobot.com/radiation-maps#8/${region.lat.toFixed(3)}/${region.lon.toFixed(3)}/gamma+usv/ara+ari+arg+arc+clua+rugt+crc`;
+      radMapLink.title = `Мапа радіаційного фону (${region.name}, мкЗв/год) на SaveEcoBot`;
+    } else {
+      radMapLink.href = 'https://www.saveecobot.com/radiation-maps#6/48.879/31.113/gamma+usv/ara+ari+arg+arc+clua+rugt+crc';
+      radMapLink.title = 'Мапа радіаційного фону (мкЗв/год) на SaveEcoBot';
+    }
+  }
 }
 
 // ==========================================================================
@@ -13952,19 +13963,24 @@ function cleanPulseNewsText(rawStr, titleToStrip = '') {
     .replace(/&nbsp;/g, ' ')
     .replace(/&amp;/g, '&')
     .replace(/\s+/g, ' ')
-    .replace(/([.!?:;…])\s*\./g, '$1')
+    .replace(/([!?:;…])\s*\.(?!\.)/g, '$1')
+    .replace(/(?<!\.)\.\s+\.(?!\.)/g, '.')
     .replace(/([а-яіїєґa-z0-9"»)])([.!?…])([А-ЯІЇЄҐA-Z«"„])/g, '$1$2 $3')
-    .replace(/([»")])([А-ЯІЇЄҐA-Z])/g, '$1 $2')
+    .replace(/([а-яіїєґa-z0-9.,!?…])([»")])([А-ЯІЇЄҐA-Z«"„])/g, '$1$2 $3')
+    .replace(/(^|[\s(«"–-])([а-яіїєґ]{2,})([А-ЯІЇЄҐ][а-яіїєґ]*)/g, '$1$2. $3')
     .replace(/\s+([,.;:!?])/g, '$1')
     .trim();
   if (titleToStrip && text.startsWith(titleToStrip)) {
     text = text.substring(titleToStrip.length).trim();
   }
+  if (text.length > 650) {
+    text = text.slice(0, 647).replace(/\.+$/, '').trim() + '...';
+  }
   return text;
 }
 
 async function loadPulseLiveNews(forceRefresh = false) {
-  const cacheKey = 'pulse_live_news_cache_v8';
+  const cacheKey = 'pulse_live_news_cache_v9';
   const now = Date.now();
 
   if (!forceRefresh) {
@@ -13998,7 +14014,7 @@ async function loadPulseLiveNews(forceRefresh = false) {
         if (apiData.status === 'ok' && Array.isArray(apiData.items) && apiData.items.length > 0) {
           fetchedItems = apiData.items.map(it => ({
             ...it,
-            desc: cleanPulseNewsText(it.desc || '', it.title).slice(0, 650),
+            desc: cleanPulseNewsText(it.desc || '', it.title),
             cat: detectNewsCategory(it.title),
             priority: detectNewsPriority(it.title)
           }));
@@ -14037,8 +14053,7 @@ async function loadPulseLiveNews(forceRefresh = false) {
             const timestamp = (parsedDate && !isNaN(parsedDate.getTime())) ? parsedDate.getTime() : (now - idx * 20 * 60 * 1000);
 
             const rawDesc = (it.description || it.content || '').trim();
-            const cleanDescFull = cleanPulseNewsText(rawDesc, cleanTitle);
-            const cleanDesc = cleanDescFull.length > 650 ? cleanDescFull.slice(0, 647).trim() + '...' : cleanDescFull;
+            const cleanDesc = cleanPulseNewsText(rawDesc, cleanTitle);
 
             const itemObj = {
               id: `${feed.src}_${idx}_${timestamp}`,
@@ -14322,9 +14337,15 @@ function renderPulseDrawerLayout(container, options = {}) {
             <span class="pulse-eco-footer-text" title="Дані з відкритих датчиків SaveEcoBot, EcoCity та супутників моніторингу">
               <i class="fas fa-broadcast-tower text-success"></i> SaveEcoBot / EcoCity
             </span>
-            <a href="https://www.saveecobot.com/" target="_blank" rel="noopener" class="pulse-eco-link" title="Відкрити мапу радіаційного фону та якості повітря на SaveEcoBot">
-              Мапа датчиків <i class="fas fa-external-link-alt"></i>
-            </a>
+            <span class="pulse-eco-links">
+              <a id="pulseEcoRadMapLink" href="https://www.saveecobot.com/radiation-maps#6/48.879/31.113/gamma+usv/ara+ari+arg+arc+clua+rugt+crc" target="_blank" rel="noopener" class="pulse-eco-link" title="Мапа радіаційного фону (мкЗв/год) на SaveEcoBot">
+                Радіація <i class="fas fa-external-link-alt"></i>
+              </a>
+              <span class="pulse-eco-links-sep" aria-hidden="true">·</span>
+              <a id="pulseEcoAirMapLink" href="https://www.saveecobot.com/maps" target="_blank" rel="noopener" class="pulse-eco-link" title="Мапа якості повітря (AQI) на SaveEcoBot">
+                Повітря <i class="fas fa-external-link-alt"></i>
+              </a>
+            </span>
           </div>
         </div>
 

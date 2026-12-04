@@ -188,16 +188,18 @@ function parseRssXml(xml, src) {
         .replace(/&nbsp;/g, ' ')
         .replace(/&amp;/g, '&')
         .replace(/\s+/g, ' ')
-        .replace(/([.!?:;…])\s*\./g, '$1')
+        .replace(/([!?:;…])\s*\.(?!\.)/g, '$1')
+        .replace(/(?<!\.)\.\s+\.(?!\.)/g, '.')
         .replace(/([а-яіїєґa-z0-9"»)])([.!?…])([А-ЯІЇЄҐA-Z«"„])/g, '$1$2 $3')
-        .replace(/([»")])([А-ЯІЇЄҐA-Z])/g, '$1 $2')
+        .replace(/([а-яіїєґa-z0-9.,!?…])([»")])([А-ЯІЇЄҐA-Z«"„])/g, '$1$2 $3')
+        .replace(/(^|[\s(«"–-])([а-яіїєґ]{2,})([А-ЯІЇЄҐ][а-яіїєґ]*)/g, '$1$2. $3')
         .replace(/\s+([,.;:!?])/g, '$1')
         .trim();
       if (desc.startsWith(title)) {
         desc = desc.substring(title.length).trim();
       }
       if (desc.length > 650) {
-        desc = desc.substring(0, 647).trim() + '...';
+        desc = desc.substring(0, 647).replace(/\.+$/, '').trim() + '...';
       }
     }
 
