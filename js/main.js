@@ -2477,10 +2477,10 @@ function openAboutSiteModal() {
             </div>
             <div class="about-site-card" style="border: 1px solid rgba(245, 158, 11, 0.4); background: linear-gradient(135deg, rgba(245, 158, 11, 0.08), rgba(234, 179, 8, 0.03));">
               <div class="about-site-card-header">
-                <div class="about-site-card-icon" style="color: #f59e0b;"><i class="fas fa-coins"></i></div>
-                <div class="about-site-card-title text-warning">Система балів та винагород</div>
+                <div class="about-site-card-icon" style="color: #f59e0b;"><i class="fas fa-cubes"></i></div>
+                <div class="about-site-card-title text-warning">Система кубів та винагород</div>
               </div>
-              <p class="about-site-card-desc">На сайті передбачена накопичувальна система балів (активність, замовлення, використання сервісів тощо). Наприкінці кожного року 10 користувачів (5 найактивніших ТОП-лідерів та 5 відібраних випадково рандомним методом) отримають грошову частку від рекламних замовлень порталу. Докладні правила накопичення та витрат балів буде представлено в окремому розділі.</p>
+              <p class="about-site-card-desc">На сайті передбачена накопичувальна система кубів (активність, замовлення, використання сервісів тощо). Наприкінці кожного року 10 користувачів (5 найактивніших ТОП-лідерів та 5 відібраних випадково рандомним методом) отримають грошову частку від рекламних замовлень порталу. Докладні правила накопичення та витрат кубів буде представлено в окремому розділі.</p>
             </div>
             <div class="about-site-card">
               <div class="about-site-card-header">
@@ -5512,8 +5512,16 @@ let userProfileSettings = {
   isTelegramPublic: false,
   showInLeaderboard: true,
   openInNewTab: true,
-  noticeBellBadge: true
+  noticeBellBadge: true,
+  cubesBalance: 0,
+  cubesTotalEarned: 0
 };
+
+function getUserCubesBalance() {
+  const raw = userProfileSettings && userProfileSettings.cubesBalance;
+  const num = Number(raw);
+  return Number.isFinite(num) && num > 0 ? Math.floor(num) : 0;
+}
 
 function loadCachedUserProfile() {
   if (!currentUser) return;
@@ -5537,8 +5545,9 @@ function renderUserCabinetContent() {
 
   const isAdmin = isAdminUser();
   const avatarSrc = currentUser ? (currentUser.photoURL || 'https://www.gravatar.com/avatar/?d=mp') : '';
-  const userDisplayName = (userProfileSettings && userProfileSettings.displayName) || (currentUser && currentUser.displayName) || 'Користувач';
+  const userDisplayName = (currentUser && currentUser.displayName) || (userProfileSettings && userProfileSettings.displayName) || 'Користувач';
   const dailyActionsCount = getDailyActionsCount();
+  const userCubes = getUserCubesBalance();
 
   // Перелік розділів кабінету: Дашборд завжди перший та активний за замовчуванням
   const cabinetTabsList = [
@@ -5546,7 +5555,7 @@ function renderUserCabinetContent() {
       id: 'dashboard',
       name: 'Дашборд',
       icon: '<i class="fas fa-tachometer-alt text-primary"></i>',
-      desc: 'Загальний огляд, бали, статистика та швидкі дії'
+      desc: 'Загальний огляд, куби, статистика та швидкі дії'
     },
     {
       id: 'hints',
@@ -5602,8 +5611,8 @@ function renderUserCabinetContent() {
               <span class="cabinet-role-badge ${isAdmin ? 'cabinet-role-admin' : 'cabinet-role-user'}">
                 ${isAdmin ? '<i class="fas fa-crown"></i> Адміністратор' : '<i class="fas fa-user-check"></i> Клієнт'}
               </span>
-              <span class="cabinet-points-badge" title="Бали активності (система нарахування незабаром)">
-                <i class="fas fa-coins text-warning"></i> 0 балів
+              <span class="cabinet-points-badge" title="Куби активності (система нарахування незабаром)">
+                <i class="fas fa-cubes text-warning"></i> ${userCubes} кубів
               </span>
               <span class="cabinet-actions-badge" title="Денний захисний ліміт дій: використано ${dailyActionsCount} із ${DAILY_ACTION_LIMIT} дій на добу">
                 <i class="fas fa-bolt text-warning"></i> Дій: <span class="cabinet-actions-counter-val">${dailyActionsCount}/${DAILY_ACTION_LIMIT}</span>
@@ -5622,8 +5631,8 @@ function renderUserCabinetContent() {
               <span class="cabinet-role-badge cabinet-role-user">
                 <i class="fas fa-user-clock"></i> Локальний профіль
               </span>
-              <span class="cabinet-points-badge" title="Бали активності">
-                <i class="fas fa-coins text-warning"></i> 0 балів
+              <span class="cabinet-points-badge" title="Куби активності">
+                <i class="fas fa-cubes text-warning"></i> ${userCubes} кубів
               </span>
               <span class="cabinet-actions-badge" title="Денний захисний ліміт дій: використано ${dailyActionsCount} із ${DAILY_ACTION_LIMIT} дій на добу">
                 <i class="fas fa-bolt text-warning"></i> Дій: <span class="cabinet-actions-counter-val">${dailyActionsCount}/${DAILY_ACTION_LIMIT}</span>
@@ -5756,6 +5765,7 @@ function renderDashboardTab() {
   const cardsCount = (userBookmarkCards && userBookmarkCards.length) ? userBookmarkCards.length : 1;
   const bookmarksCount = (userBookmarksList && userBookmarksList.length) ? userBookmarksList.length : 0;
   const dailyActionsCount = getDailyActionsCount();
+  const userCubes = getUserCubesBalance();
 
   container.innerHTML = `
     <div class="cabinet-dashboard-wrap">
@@ -5763,11 +5773,11 @@ function renderDashboardTab() {
       <div class="cabinet-dash-metrics-grid">
         <div class="cabinet-dash-metric-card metric-points">
           <div class="dash-metric-top">
-            <div class="dash-metric-icon"><i class="fas fa-coins"></i></div>
-            <div class="dash-metric-value">0 <span class="dash-metric-unit">балів</span></div>
+            <div class="dash-metric-icon"><i class="fas fa-cubes"></i></div>
+            <div class="dash-metric-value">${userCubes} <span class="dash-metric-unit">кубів</span></div>
           </div>
           <div class="dash-metric-data">
-            <div class="dash-metric-label">Бали активності</div>
+            <div class="dash-metric-label">Куби активності</div>
             <div class="dash-metric-hint text-warning"><i class="fas fa-clock me-1"></i>Система нарахування незабаром</div>
           </div>
         </div>
@@ -5869,13 +5879,13 @@ function renderDashboardTab() {
         </div>
       </div>
 
-      <!-- Блок про систему балів та розвиток -->
+      <!-- Блок про систему кубів та розвиток -->
       <div class="cabinet-dash-info-card">
-        <div class="dash-info-icon"><i class="fas fa-gift text-warning"></i></div>
+        <div class="dash-info-icon"><i class="fas fa-cubes text-warning"></i></div>
         <div class="dash-info-content">
-          <h6 class="dash-info-title">Система винагород та накопичення балів</h6>
+          <h6 class="dash-info-title">Система винагород та накопичення кубів</h6>
           <p class="dash-info-desc">
-            Ми поступово наповнюємо та розвиваємо Особистий кабінет! Незабаром тут з'явиться можливість накопичувати бали за активне користування каталогом, додавання корисних сервісів та участь у спільноті.
+            Ми поступово наповнюємо та розвиваємо Особистий кабінет! Незабаром тут з'явиться можливість накопичувати куби за активне користування каталогом, додавання корисних сервісів та участь у спільноті.
           </p>
         </div>
       </div>
@@ -5945,7 +5955,7 @@ function renderSettingsTab() {
 
   loadCachedUserProfile();
 
-  const currentDisplayName = userProfileSettings.displayName || currentUser.displayName || '';
+  const currentDisplayName = currentUser.displayName || userProfileSettings.displayName || '';
   const currentPhone = userProfileSettings.phone || '';
   const currentTg = userProfileSettings.telegram || '';
   const currentNotes = userProfileSettings.customNotes || '';
@@ -6002,10 +6012,10 @@ function renderSettingsTab() {
         <div class="cabinet-setting-field">
           <div class="cabinet-setting-label">
             <label for="settingInputDisplayName" class="m-0">Публічне ім'я / Псевдонім:</label>
-            <div class="cabinet-privacy-badge is-locked" title="Зафіксовано системою: публічне ім'я завжди відкрите для ідентифікації вашого профілю"><i class="fas fa-lock"></i><span>Публічно</span></div>
+            <div class="cabinet-privacy-badge is-locked" title="Зафіксовано системою: автоматично береться з вашого акаунта Google"><i class="fas fa-lock"></i><span>Google · Публічно</span></div>
           </div>
-          <input type="text" class="cabinet-setting-input" id="settingInputDisplayName" value="${escapeHtml(currentDisplayName)}" placeholder="Наприклад: Олександр">
-          <div class="cabinet-setting-hint">Відображається у шапці сайту, привітаннях та ваших персональних діях.</div>
+          <input type="text" class="cabinet-setting-input" id="settingInputDisplayName" value="${escapeHtml(currentDisplayName)}" readonly>
+          <div class="cabinet-setting-hint">Синхронізується напряму з вашим профілем Google (редагування вимкнено) і відображається в шапці сайту та рейтингах.</div>
         </div>
 
         <div class="cabinet-setting-field">
@@ -6150,7 +6160,7 @@ function renderSettingsTab() {
     saveBtn.onclick = async () => {
       if (!checkAndIncrementDailyActionLimit()) return;
 
-      const nameVal = (container.querySelector('#settingInputDisplayName')?.value || '').trim();
+      const googleDisplayName = (currentUser && currentUser.displayName) || '';
       const phoneVal = (container.querySelector('#settingInputPhone')?.value || '').trim();
       const tgVal = (container.querySelector('#settingInputTelegram')?.value || '').trim();
       const notesVal = (container.querySelector('#settingInputNotes')?.value || '').trim();
@@ -6162,7 +6172,8 @@ function renderSettingsTab() {
       saveBtn.innerHTML = '<i class="fas fa-spinner fa-spin me-1"></i> Збереження...';
 
       userProfileSettings = {
-        displayName: nameVal,
+        ...userProfileSettings,
+        displayName: googleDisplayName,
         phone: phoneVal,
         telegram: tgVal,
         customNotes: notesVal,
@@ -6185,7 +6196,7 @@ function renderSettingsTab() {
         if (firebaseDb && currentUser) {
           await firebaseDb.collection('users').doc(currentUser.uid).set({
             profile: userProfileSettings,
-            displayName: nameVal || currentUser.displayName || '',
+            displayName: googleDisplayName,
             dailyActions: {
               date: new Date().toISOString().slice(0, 10),
               count: getDailyActionsCount()
@@ -8413,7 +8424,7 @@ async function renderBookmarksPage() {
 
     loadCachedUserProfile();
     const avatarUrl = currentUser.photoURL || 'https://www.gravatar.com/avatar/?d=mp';
-    const userName = (userProfileSettings && userProfileSettings.displayName) || currentUser.displayName || currentUser.email || 'Користувач';
+    const userName = currentUser.displayName || (userProfileSettings && userProfileSettings.displayName) || currentUser.email || 'Користувач';
 
     if (!userBookmarkCards || userBookmarkCards.length === 0) {
       userBookmarkCards = [DEFAULT_CARD_NAME];
@@ -8559,12 +8570,13 @@ async function renderBookmarksPage() {
     }
 
     const dailyCount = getDailyActionsCount();
+    const userCubes = getUserCubesBalance();
 
     pageContainer.innerHTML = `
       <!-- 4 Стовпчика карток (автоматичний розподіл як у каталозі сайту) -->
       <div class="bm-3columns-grid bm-4columns-grid">
         <div class="bm-column" id="bmCol0">
-          <!-- Єдина об'єднана верхня панель: користувач, бали та кнопки швидких дій -->
+          <!-- Єдина об'єднана верхня панель: користувач, куби та кнопки швидких дій -->
           <div class="bm-top-panel" id="bmTopPanel">
             <div class="bm-top-user-row" onclick="openUserCabinetModal('dashboard')" title="Відкрити Особистий кабінет (Дашборд)">
               <div class="bm-user-strip-left">
@@ -8573,11 +8585,12 @@ async function renderBookmarksPage() {
                   <span class="user-action-status-dot ${dailyCount >= DAILY_ACTION_LIMIT ? 'dot-limit-exceeded' : 'dot-limit-active'}" title="${dailyCount >= DAILY_ACTION_LIMIT ? 'Денний ліміт дій вичерпано (100/100). Відпочиньте до завтра!' : `Дії активні: доступно ${DAILY_ACTION_LIMIT - dailyCount} із ${DAILY_ACTION_LIMIT} дій`}"></span>
                 </div>
                 <span class="bm-user-strip-name">${escapeHtml(userName)}</span>
-                <span class="bm-user-points-badge" title="Бали активності (система нарахування незабаром)">
-                  <i class="fas fa-coins text-warning"></i> <span>0 балів</span>
-                </span>
               </div>
               <div class="bm-user-strip-right">
+                <div class="bm-cubes-counter" title="Куби активності (система нарахування незабаром)">
+                  <span class="bm-cubes-counter-label">КУБІВ</span>
+                  <span class="bm-cubes-counter-val">${userCubes}</span>
+                </div>
                 <div class="bm-daily-actions-counter" title="Денний захисний ліміт операцій: використано ${dailyCount} із ${DAILY_ACTION_LIMIT} дій на добу">
                   <span class="bm-actions-counter-label">ДІЙ</span>
                   <span class="bm-actions-counter-val">${dailyCount}/${DAILY_ACTION_LIMIT}</span>

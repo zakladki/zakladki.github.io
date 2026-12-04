@@ -8692,8 +8692,53 @@ body.dark-mode .bm-top-user-row:hover {
 .bm-user-strip-right {
   display: flex;
   align-items: center;
+  gap: 5px;
   flex-shrink: 0;
   margin-left: auto;
+}
+.bm-cubes-counter {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  line-height: 1.05;
+  padding: 2.5px 7px;
+  border-radius: 6px;
+  background: rgba(245, 158, 11, 0.1);
+  border: 1px solid rgba(245, 158, 11, 0.28);
+  user-select: none;
+  transition: all 0.15s ease;
+}
+.bm-top-user-row:hover .bm-cubes-counter {
+  border-color: rgba(245, 158, 11, 0.45);
+  background: rgba(245, 158, 11, 0.16);
+}
+body.dark-mode .bm-cubes-counter {
+  background: rgba(245, 158, 11, 0.14);
+  border-color: rgba(245, 158, 11, 0.34);
+}
+body.dark-mode .bm-top-user-row:hover .bm-cubes-counter {
+  background: rgba(245, 158, 11, 0.22);
+  border-color: rgba(251, 191, 36, 0.5);
+}
+.bm-cubes-counter-label {
+  font-size: 0.56rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: #b45309;
+  margin-bottom: 1.5px;
+}
+body.dark-mode .bm-cubes-counter-label {
+  color: #fbbf24;
+}
+.bm-cubes-counter-val {
+  font-size: 0.73rem;
+  font-weight: 700;
+  font-family: monospace, system-ui, sans-serif;
+  color: var(--text-main, #0f172a);
+}
+body.dark-mode .bm-cubes-counter-val {
+  color: #f1f5f9;
 }
 .bm-daily-actions-counter {
   display: inline-flex;
