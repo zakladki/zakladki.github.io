@@ -5540,7 +5540,93 @@ const PENDING_REF_STORAGE_KEY = 'topz_pending_ref_uid';
 const SHOW_SECTION_CUBES_PREF_KEY = 'topz_show_section_cubes';
 const SECTION_CUBES_STATE_KEY = 'topz_section_cubes_state';
 const SECTION_CUBE_PAGES = ['social', 'news', 'media', 'games', 'communal', 'bank', 'market', 'shops', 'others', 'city', 'ai', 'programs'];
-const SECTION_CUBE_MAX_SLOTS_PER_DAY = 12;
+const SECTION_CUBE_DAILY_SECTION_COUNT = 3;
+
+const SECTION_CUBE_HOLIDAY_TIERS = {
+  bronze: { multiplier: 1, tierLabel: 'Бронзовий кубик' },
+  silver: { multiplier: 2, tierLabel: 'Срібний кубик' },
+  gold: { multiplier: 5, tierLabel: 'Золотий кубик' }
+};
+
+const SECTION_CUBE_FIXED_HOLIDAYS = {
+  // Золоті свята (×5: 5-30 кубів)
+  '01-01': { id: 'new_year', tier: 'gold', title: 'Новий рік' },
+  '08-24': { id: 'independence', tier: 'gold', title: 'День Незалежності України' },
+  '10-01': { id: 'defenders', tier: 'gold', title: 'День захисників України' },
+  '12-25': { id: 'christmas', tier: 'gold', title: 'Різдво Христове' },
+
+  // Срібні свята (×2: 2-12 кубів)
+  '03-08': { id: 'march8', tier: 'silver', title: '8 Березня' },
+  '05-08': { id: 'remembrance', tier: 'silver', title: 'День пам\'яті та перемоги' },
+  '06-28': { id: 'constitution', tier: 'silver', title: 'День Конституції' },
+  '08-23': { id: 'flag', tier: 'silver', title: 'День Державного Прапора' },
+  '12-06': { id: 'nicholas_zsu', tier: 'silver', title: 'День Миколая та ЗСУ' },
+  '12-31': { id: 'new_year_eve', tier: 'silver', title: 'Переддень Нового року' },
+
+  // Бронзові свята (×1: 1-6 кубів)
+  '01-22': { id: 'sobornist', tier: 'bronze', title: 'День Соборності України' },
+  '02-14': { id: 'valentine', tier: 'bronze', title: 'День святого Валентина' },
+  '06-01': { id: 'children', tier: 'bronze', title: 'День захисту дітей' },
+  '09-01': { id: 'knowledge', tier: 'bronze', title: 'День знань' },
+  '11-21': { id: 'dignity', tier: 'bronze', title: 'День Гідності та Свободи' }
+};
+
+function getOrthodoxEasterKey(year) {
+  const a = year % 4;
+  const b = year % 7;
+  const c = year % 19;
+  const d = (19 * c + 15) % 30;
+  const e = (2 * a + 4 * b - d + 34) % 7;
+  const jMonth = Math.floor((d + e + 114) / 31);
+  const jDay = ((d + e + 114) % 31) + 1;
+  const gregorianOffset = Math.floor(year / 100) - Math.floor(year / 400) - 2;
+  const dt = new Date(year, jMonth - 1, jDay + gregorianOffset);
+  return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
+}
+
+function getVyshyvankaDayKey(year) {
+  const mayFirstDow = new Date(year, 4, 1).getDay();
+  const firstThursday = 1 + ((4 - mayFirstDow + 7) % 7);
+  const thirdThursday = firstThursday + 14;
+  return `${year}-05-${String(thirdThursday).padStart(2, '0')}`;
+}
+
+function getSectionCubeHolidayInfo(dateKey) {
+  const cleanKey = String(dateKey || getLocalDateKey());
+  const parts = cleanKey.split('-');
+  if (parts.length !== 3) return null;
+  const year = parseInt(parts[0], 10);
+  if (!Number.isFinite(year)) return null;
+
+  let holiday = null;
+  if (cleanKey === getOrthodoxEasterKey(year)) {
+    holiday = { id: 'easter', tier: 'gold', title: 'Великдень' };
+  } else if (cleanKey === getVyshyvankaDayKey(year)) {
+    holiday = { id: 'vyshyvanka', tier: 'bronze', title: 'День вишиванки' };
+  } else {
+    const mmdd = `${parts[1]}-${parts[2]}`;
+    holiday = SECTION_CUBE_FIXED_HOLIDAYS[mmdd] || null;
+  }
+
+  if (!holiday) return null;
+  const tierMeta = SECTION_CUBE_HOLIDAY_TIERS[holiday.tier] || SECTION_CUBE_HOLIDAY_TIERS.bronze;
+  return {
+    id: holiday.id,
+    tier: holiday.tier,
+    title: holiday.title,
+    multiplier: tierMeta.multiplier,
+    tierLabel: tierMeta.tierLabel
+  };
+}
+
+function formatSectionCubesWord(count) {
+  const n = Math.abs(Math.floor(Number(count) || 0));
+  const mod10 = n % 10;
+  const mod100 = n % 100;
+  if (mod10 === 1 && mod100 !== 11) return 'куб';
+  if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) return 'куби';
+  return 'кубів';
+}
 
 const DEFAULT_USER_PROFILE_SETTINGS = {
   phone: '',
@@ -5562,10 +5648,8 @@ const DEFAULT_USER_PROFILE_SETTINGS = {
   cubesLastRollFace: 0,
   cubesLastRollReward: 0,
   cubesRollsCount: 0,
-  cubesHomeBonusDate: '',
-  cubesSlotLastClaimKey: '',
-  cubesSlotClaimsDate: '',
-  cubesSlotClaimsCount: 0,
+  cubesDailyFoundDate: '',
+  cubesDailyFoundPages: [],
   invitedByUid: '',
   referralActivated: false,
   referralActivatedAt: '',
@@ -5739,10 +5823,8 @@ function saveLocalUserProfile() {
     localStorage.setItem(SECTION_CUBES_STATE_KEY, JSON.stringify({
       uid: currentUser.uid,
       showSectionCubes: userProfileSettings.showSectionCubes !== false,
-      cubesHomeBonusDate: userProfileSettings.cubesHomeBonusDate || '',
-      cubesSlotLastClaimKey: userProfileSettings.cubesSlotLastClaimKey || '',
-      cubesSlotClaimsDate: userProfileSettings.cubesSlotClaimsDate || '',
-      cubesSlotClaimsCount: Number(userProfileSettings.cubesSlotClaimsCount) || 0
+      cubesDailyFoundDate: userProfileSettings.cubesDailyFoundDate || '',
+      cubesDailyFoundPages: Array.isArray(userProfileSettings.cubesDailyFoundPages) ? userProfileSettings.cubesDailyFoundPages : []
     }));
   } catch (e) {}
 }
@@ -6034,22 +6116,9 @@ function hashSectionCubeSeed(str) {
   return h >>> 0;
 }
 
-function getSectionCubeTimeInfo(dateObj) {
-  const d = dateObj || new Date();
-  const dateKey = getLocalDateKey(d);
-  const slotIdx = Math.floor(d.getHours() / 2);
-  return {
-    dateKey,
-    slotIdx,
-    slotKey: `${dateKey}_s${slotIdx}`
-  };
-}
-
-function getActiveSectionCubePagesForSlot(dateKey, slotIdx) {
-  const quarterIdx = Math.floor(slotIdx / 3);
-  const subSlot = slotIdx % 3;
+function getDailyActiveSectionCubePages(dateKey) {
   const list = SECTION_CUBE_PAGES.slice();
-  let seed = hashSectionCubeSeed(`${dateKey}|q${quarterIdx}|sec`);
+  let seed = hashSectionCubeSeed(`${dateKey}|daily_3_v1`);
   for (let i = list.length - 1; i > 0; i--) {
     seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
     const j = seed % (i + 1);
@@ -6057,7 +6126,14 @@ function getActiveSectionCubePagesForSlot(dateKey, slotIdx) {
     list[i] = list[j];
     list[j] = tmp;
   }
-  return list.slice(subSlot * 4, subSlot * 4 + 4);
+  return list.slice(0, SECTION_CUBE_DAILY_SECTION_COUNT);
+}
+
+function getDailyFoundSectionPages(sourceObj, dateKey) {
+  if (!sourceObj || sourceObj.cubesDailyFoundDate !== dateKey || !Array.isArray(sourceObj.cubesDailyFoundPages)) {
+    return [];
+  }
+  return sourceObj.cubesDailyFoundPages.filter(p => typeof p === 'string' && p.length > 0);
 }
 
 function isSectionCubesEnabled() {
@@ -6074,51 +6150,30 @@ function isSectionCubesEnabled() {
   return true;
 }
 
-function canShowSectionCubeSpotForPage(pageKey, timeInfo) {
+function canShowSectionCubeSpotForPage(pageKey, dateKey) {
   if (!pageKey || !isSectionCubesEnabled()) return false;
-  const info = timeInfo || getSectionCubeTimeInfo();
+  const todayKey = dateKey || getLocalDateKey();
+
+  if (pageKey !== 'index') {
+    if (!SECTION_CUBE_PAGES.includes(pageKey)) return false;
+    const activePages = getDailyActiveSectionCubePages(todayKey);
+    if (!activePages.includes(pageKey)) return false;
+  }
 
   // Поки Firebase Auth ще ініціалізується, перевіряємо миттєвий кеш останнього авторизованого стану,
-  // щоб вже отримана плашка не блимала на 3-5 секунд при переході між сторінками.
+  // щоб вже забрана плашка не блимала на 3-5 секунд при переході між сторінками.
   if (!currentUser) {
     const cached = getCachedSectionCubeState();
     if (cached && cached.uid && !isFirebaseAuthSettled) {
       return false;
     }
-    if (cached) {
-      if (pageKey === 'index' && cached.cubesHomeBonusDate === info.dateKey) return false;
-      if (pageKey !== 'index') {
-        if (cached.cubesSlotLastClaimKey === info.slotKey) return false;
-        if (cached.cubesSlotClaimsDate === info.dateKey && (Number(cached.cubesSlotClaimsCount) || 0) >= SECTION_CUBE_MAX_SLOTS_PER_DAY) {
-          return false;
-        }
-      }
-    }
-  }
-
-  if (pageKey === 'index') {
-    if (currentUser && userProfileSettings && userProfileSettings.cubesHomeBonusDate === info.dateKey) {
+    if (cached && getDailyFoundSectionPages(cached, todayKey).includes(pageKey)) {
       return false;
     }
     return true;
   }
 
-  if (!SECTION_CUBE_PAGES.includes(pageKey)) return false;
-  const activePages = getActiveSectionCubePagesForSlot(info.dateKey, info.slotIdx);
-  if (!activePages.includes(pageKey)) return false;
-
-  if (currentUser && userProfileSettings) {
-    if (userProfileSettings.cubesSlotLastClaimKey === info.slotKey) {
-      return false;
-    }
-    if (
-      userProfileSettings.cubesSlotClaimsDate === info.dateKey &&
-      (Number(userProfileSettings.cubesSlotClaimsCount) || 0) >= SECTION_CUBE_MAX_SLOTS_PER_DAY
-    ) {
-      return false;
-    }
-  }
-  return true;
+  return !getDailyFoundSectionPages(userProfileSettings, todayKey).includes(pageKey);
 }
 
 function removeSectionCubeSpotElement() {
@@ -6135,8 +6190,8 @@ function syncSectionCubeSpot() {
     return;
   }
 
-  const timeInfo = getSectionCubeTimeInfo();
-  if (!canShowSectionCubeSpotForPage(pageKey, timeInfo)) {
+  const todayKey = getLocalDateKey();
+  if (!canShowSectionCubeSpotForPage(pageKey, todayKey)) {
     removeSectionCubeSpotElement();
     return;
   }
@@ -6144,7 +6199,9 @@ function syncSectionCubeSpot() {
   const gridRow = document.querySelector('main .tab-content .row.fixed-columns') || document.querySelector('main .tab-content .row');
   if (!gridRow) return;
 
-  const signature = `${timeInfo.dateKey}|s${timeInfo.slotIdx}|${pageKey}|${currentUser ? 'auth' : 'guest'}`;
+  const holiday = getSectionCubeHolidayInfo(todayKey);
+  const holidaySig = holiday ? `${holiday.tier}_${holiday.id}` : 'std';
+  const signature = `${todayKey}|${pageKey}|${currentUser ? 'auth' : 'guest'}|${holidaySig}`;
   const existing = gridRow.querySelector('.section-cube-spot-card');
   if (existing && existing.getAttribute('data-spot-signature') === signature) {
     return;
@@ -6167,23 +6224,31 @@ function syncSectionCubeSpot() {
 
   if (!validSlots.length) return;
 
-  const pickIdx = hashSectionCubeSeed(`${timeInfo.dateKey}|s${timeInfo.slotIdx}|${pageKey}|spot`) % validSlots.length;
+  const pickIdx = hashSectionCubeSeed(`${todayKey}|${pageKey}|spot_v2`) % validSlots.length;
   const chosen = validSlots[pickIdx];
   const isHome = pageKey === 'index';
+  const isHoliday = Boolean(holiday);
+  const tierClass = holiday ? `is-holiday tier-${holiday.tier}` : '';
+  const titleText = holiday
+    ? escapeHtml(holiday.title)
+    : (isHome ? 'Куб дня на Головній!' : 'Бонусний куб!');
+  const subText = currentUser
+    ? (holiday ? `${holiday.tierLabel} (×${holiday.multiplier})` : 'Подарунок: +1 куб')
+    : 'Увійдіть через Google';
 
   const cardEl = document.createElement('div');
-  cardEl.className = `section-cube-spot-card ${isHome ? 'is-home-spot' : 'is-section-spot'}`;
+  cardEl.className = `section-cube-spot-card ${isHome ? 'is-home-spot' : 'is-section-spot'} ${tierClass}`.trim();
   cardEl.setAttribute('data-spot-signature', signature);
   cardEl.innerHTML = `
     <div class="section-cube-spot-die" aria-hidden="true">
-      <i class="fas fa-dice"></i>
+      <i class="fas ${isHoliday ? 'fa-dice' : 'fa-cube'}"></i>
     </div>
     <div class="section-cube-spot-info">
-      <div class="section-cube-spot-title">${isHome ? 'Шанс на Головній!' : 'Бонусний кубик!'}</div>
-      <div class="section-cube-spot-sub">${currentUser ? 'Кидок на удачу' : 'Увійдіть через Google'}</div>
+      <div class="section-cube-spot-title">${titleText}</div>
+      <div class="section-cube-spot-sub">${subText}</div>
     </div>
     <button type="button" class="section-cube-spot-btn" id="btnSectionCubeRoll">
-      <i class="fas fa-dice-d6"></i><span>Кинути</span>
+      <i class="fas ${isHoliday ? 'fa-dice-d6' : 'fa-gift'}"></i><span>${isHoliday ? 'Кинути' : 'Забрати'}</span>
     </button>
   `;
 
@@ -6193,7 +6258,12 @@ function syncSectionCubeSpot() {
   if (rollBtn) {
     rollBtn.onclick = () => {
       if (!currentUser) {
-        showQuickToast('Увійдіть через Google, щоб кинути бонусний кубик!', 'info');
+        showQuickToast(
+          holiday
+            ? `Увійдіть через Google, щоб кинути ${holiday.tierLabel.toLowerCase()} (${holiday.title})!`
+            : 'Увійдіть через Google, щоб забрати +1 куб!',
+          'info'
+        );
         loginWithGoogle();
         return;
       }
@@ -6204,13 +6274,15 @@ function syncSectionCubeSpot() {
 
 async function performSectionCubeRoll(pageKey, cardEl) {
   if (!currentUser || isSectionCubeRolling) return;
-  const timeInfo = getSectionCubeTimeInfo();
-  if (!canShowSectionCubeSpotForPage(pageKey, timeInfo)) {
+  const todayKey = getLocalDateKey();
+  if (!canShowSectionCubeSpotForPage(pageKey, todayKey)) {
     removeSectionCubeSpotElement();
     return;
   }
 
   isSectionCubeRolling = true;
+  const holiday = getSectionCubeHolidayInfo(todayKey);
+  const isHoliday = Boolean(holiday);
   const dieEl = cardEl ? cardEl.querySelector('.section-cube-spot-die') : null;
   const titleEl = cardEl ? cardEl.querySelector('.section-cube-spot-title') : null;
   const subEl = cardEl ? cardEl.querySelector('.section-cube-spot-sub') : null;
@@ -6218,29 +6290,27 @@ async function performSectionCubeRoll(pageKey, cardEl) {
 
   if (btnEl) {
     btnEl.disabled = true;
-    btnEl.innerHTML = '<i class="fas fa-spinner fa-spin"></i><span>Кидок...</span>';
+    btnEl.innerHTML = `<i class="fas fa-spinner fa-spin"></i><span>${isHoliday ? 'Кидок...' : 'Запис...'}</span>`;
   }
-  if (dieEl) {
+  if (dieEl && isHoliday) {
     dieEl.classList.add('is-rolling');
   }
 
-  const reward = Math.floor(Math.random() * 3) + 1;
+  const face = isHoliday ? (Math.floor(Math.random() * 6) + 1) : 1;
+  const multiplier = holiday ? holiday.multiplier : 1;
+  const reward = face * multiplier;
   const nowIso = new Date().toISOString();
-  const prevClaimsToday = userProfileSettings.cubesSlotClaimsDate === timeInfo.dateKey
-    ? (Number(userProfileSettings.cubesSlotClaimsCount) || 0)
-    : 0;
+  const prevFoundPages = getDailyFoundSectionPages(userProfileSettings, todayKey);
+  const nextFoundPages = prevFoundPages.includes(pageKey) ? prevFoundPages : [...prevFoundPages, pageKey];
+  const totalDailySpots = 1 + SECTION_CUBE_DAILY_SECTION_COUNT;
+  const foundCount = Math.min(totalDailySpots, nextFoundPages.length);
 
   userProfileSettings = {
     ...userProfileSettings,
     cubesBalance: getUserCubesBalance() + reward,
     cubesTotalEarned: getUserCubesTotalEarned() + reward,
-    ...(pageKey === 'index'
-      ? { cubesHomeBonusDate: timeInfo.dateKey }
-      : {
-          cubesSlotLastClaimKey: timeInfo.slotKey,
-          cubesSlotClaimsDate: timeInfo.dateKey,
-          cubesSlotClaimsCount: Math.min(SECTION_CUBE_MAX_SLOTS_PER_DAY, prevClaimsToday + 1)
-        }),
+    cubesDailyFoundDate: todayKey,
+    cubesDailyFoundPages: nextFoundPages,
     updatedAt: nowIso
   };
   saveLocalUserProfile();
@@ -6264,12 +6334,16 @@ async function performSectionCubeRoll(pageKey, cardEl) {
       dieEl.innerHTML = '<i class="fas fa-check"></i>';
     }
     if (cardEl) cardEl.classList.add('is-claimed');
-    if (titleEl) titleEl.textContent = `+${reward} ${reward === 1 ? 'куб' : 'куби'} додано!`;
+    if (titleEl) {
+      titleEl.textContent = holiday
+        ? `Випало ${face} (×${multiplier}): +${reward}!`
+        : `+1 куб додано!`;
+    }
     if (subEl) {
-      subEl.textContent = 'Бонус зараховано';
+      subEl.textContent = `Зібрано ${foundCount} із ${totalDailySpots} сьогодні`;
     }
     if (btnEl) {
-      btnEl.innerHTML = `<i class="fas fa-cubes"></i><span>+${reward}</span>`;
+      btnEl.innerHTML = `<i class="fas fa-check"></i><span>+${reward}</span>`;
     }
 
     syncAllCubesUI();
@@ -6283,8 +6357,11 @@ async function performSectionCubeRoll(pageKey, cardEl) {
       renderCubesRollModalBody();
     }
 
+    const rewardWord = formatSectionCubesWord(reward);
     showQuickToast(
-      `Випало +${reward} ${reward === 1 ? 'куб' : 'куби'}! (${pageKey === 'index' ? 'Бонус на Головній' : 'Знахідка в розділі'})`,
+      holiday
+        ? `${holiday.title}! Випало ${face} (×${multiplier}) - +${reward} ${rewardWord}! (${foundCount}/${totalDailySpots})`
+        : `+1 куб! Знайдено ${foundCount} із ${totalDailySpots} на сьогодні.`,
       'success'
     );
 
@@ -6295,7 +6372,7 @@ async function performSectionCubeRoll(pageKey, cardEl) {
         syncSectionCubeSpot();
       }, 320);
     }, 1400);
-  }, 460);
+  }, isHoliday ? 460 : 140);
 }
 
 function buildDiePipsHtml() {
@@ -7344,7 +7421,7 @@ function renderSettingsTab() {
             <input type="checkbox" class="cabinet-setting-checkbox" id="settingShowSectionCubes" ${showSectionCubesState ? 'checked' : ''}>
             <div class="cabinet-checkbox-body">
               <span class="cabinet-checkbox-title">Показувати бонусні кубики у розділах каталогу</span>
-              <span class="cabinet-checkbox-desc">Відображати вузьку плашку з бонусним кубиком між картками на Головній та в 12 розділах кожні 2 години.</span>
+              <span class="cabinet-checkbox-desc">Відображати вузьку плашку зі знахідкою (+1 куб, а у свята - кидок Бронзового, Срібного або Золотого кубика) між картками на Головній та в 3 випадкових розділах на день.</span>
             </div>
           </label>
         </div>
@@ -7485,6 +7562,12 @@ function renderHintsTab() {
   const container = document.getElementById('cabinetTabContent');
   if (!container) return;
 
+  const currentYear = new Date().getFullYear();
+  const easterParts = getOrthodoxEasterKey(currentYear).split('-');
+  const easterDdMm = easterParts.length === 3 ? `${easterParts[2]}.${easterParts[1]}` : '';
+  const vyshParts = getVyshyvankaDayKey(currentYear).split('-');
+  const vyshDdMm = vyshParts.length === 3 ? `${vyshParts[2]}.${vyshParts[1]}` : '';
+
   container.innerHTML = `
     <div class="cabinet-hints-wrap">
       <div class="cabinet-hints-header mb-3">
@@ -7534,9 +7617,37 @@ function renderHintsTab() {
           <div class="cabinet-tip-body">
             <div class="cabinet-tip-title">Хмарна синхронізація на всіх пристроях</div>
             <p class="cabinet-tip-desc">
-              Увійдіть через акаунт Google в 1 клік — ваші створені тематичні папки та всі збережені закладки будуть надійно збережені у хмарі та доступні на комп'ютері, смартфоні й планшеті одночасно.
+              Увійдіть через акаунт Google в 1 клік - ваші створені тематичні папки та всі збережені закладки будуть надійно збережені у хмарі та доступні на комп'ютері, смартфоні й планшеті одночасно.
             </p>
           </div>
+        </div>
+
+        <!-- Підказка 4 -->
+        <div class="cabinet-tip-card">
+          <div class="cabinet-tip-badge tip-badge-amber">
+            <i class="fas fa-dice"></i>
+          </div>
+          <div class="cabinet-tip-body">
+            <div class="cabinet-tip-title">Бонусні кубики у розділах та календар свят</div>
+            <p class="cabinet-tip-desc">
+              Щодня о 00:00 між картками каталогу з'являються <strong>4 знахідки на весь день</strong> (1 на Головній + 3 у випадкових розділах). У звичайні дні кожна знахідка дає <strong>+1 куб</strong>, а у святкові дати (з 00:00 до 23:59) перетворюється на справжній кидок кубика 1-6:
+            </p>
+            <div class="cabinet-holiday-tiers-list">
+              <div class="cabinet-holiday-tier-row tier-gold">
+                <span class="cabinet-holiday-tier-badge">Золотий ×5 (5-30)</span>
+                <span class="cabinet-holiday-tier-dates">Новий рік (01.01), Великдень (${easterDdMm ? `${easterDdMm}.${currentYear}` : 'авто'}), День Незалежності (24.08), День захисників України (01.10), Різдво (25.12).</span>
+              </div>
+              <div class="cabinet-holiday-tier-row tier-silver">
+                <span class="cabinet-holiday-tier-badge">Срібний ×2 (2-12)</span>
+                <span class="cabinet-holiday-tier-dates">8 Березня (08.03), День пам'яті та перемоги (08.05), День Конституції (28.06), День Прапора (23.08), День Миколая та ЗСУ (06.12), Переддень Нового року (31.12).</span>
+              </div>
+              <div class="cabinet-holiday-tier-row tier-bronze">
+                <span class="cabinet-holiday-tier-badge">Бронзовий ×1 (1-6)</span>
+                <span class="cabinet-holiday-tier-dates">День Соборності (22.01), День Валентина (14.02), День вишиванки (${vyshDdMm ? `${vyshDdMm}.${currentYear}` : '3-й чт травня'}), День захисту дітей (01.06), День знань (01.09), День Гідності (21.11).</span>
+              </div>
+            </div>
+          </div>
+        </div>
       </div>
     </div>
   `;

@@ -11077,6 +11077,104 @@ body.dark-mode .section-cube-spot-sub {
   box-shadow: none;
 }
 
+/* Святкові режими плашки (Бронза ×1, Срібло ×2, Золото ×5) */
+.section-cube-spot-card.is-holiday:not(.is-claimed) {
+  border-style: solid;
+}
+.section-cube-spot-card.is-holiday.tier-bronze:not(.is-claimed) {
+  border-color: rgba(140, 72, 39, 0.52);
+  background: linear-gradient(135deg, rgba(237, 213, 198, 0.72) 0%, rgba(252, 245, 240, 0.96) 100%);
+  box-shadow: 0 3px 9px rgba(92, 43, 20, 0.14);
+}
+.section-cube-spot-card.is-holiday.tier-bronze:not(.is-claimed) .section-cube-spot-die {
+  background: linear-gradient(145deg, #9c5633 0%, #5c2b14 100%);
+  box-shadow: 0 2px 7px rgba(92, 43, 20, 0.34);
+}
+.section-cube-spot-card.is-holiday.tier-bronze:not(.is-claimed) .section-cube-spot-title {
+  color: #5c2b14;
+}
+.section-cube-spot-card.is-holiday.tier-bronze:not(.is-claimed) .section-cube-spot-sub {
+  color: #7c3f23;
+}
+.section-cube-spot-card.is-holiday.tier-bronze:not(.is-claimed) .section-cube-spot-btn {
+  background: linear-gradient(135deg, #8c4827 0%, #5c2b14 100%);
+  color: #ffffff;
+  box-shadow: 0 2px 7px rgba(92, 43, 20, 0.28);
+}
+body.dark-mode .section-cube-spot-card.is-holiday.tier-bronze:not(.is-claimed) {
+  border-color: rgba(217, 160, 126, 0.5);
+  background: linear-gradient(135deg, rgba(92, 43, 20, 0.42) 0%, rgba(30, 41, 59, 0.94) 100%);
+}
+body.dark-mode .section-cube-spot-card.is-holiday.tier-bronze:not(.is-claimed) .section-cube-spot-title {
+  color: #f3cbb2;
+}
+body.dark-mode .section-cube-spot-card.is-holiday.tier-bronze:not(.is-claimed) .section-cube-spot-sub {
+  color: #d9a07e;
+}
+
+.section-cube-spot-card.is-holiday.tier-silver:not(.is-claimed) {
+  border-color: rgba(100, 116, 139, 0.54);
+  background: linear-gradient(135deg, rgba(226, 232, 240, 0.8) 0%, rgba(248, 250, 252, 0.98) 100%);
+  box-shadow: 0 3px 10px rgba(71, 85, 105, 0.16);
+}
+.section-cube-spot-card.is-holiday.tier-silver:not(.is-claimed) .section-cube-spot-die {
+  background: linear-gradient(145deg, #94a3b8 0%, #475569 100%);
+  box-shadow: 0 2px 7px rgba(71, 85, 105, 0.34);
+}
+.section-cube-spot-card.is-holiday.tier-silver:not(.is-claimed) .section-cube-spot-title {
+  color: #1e293b;
+}
+.section-cube-spot-card.is-holiday.tier-silver:not(.is-claimed) .section-cube-spot-sub {
+  color: #475569;
+}
+.section-cube-spot-card.is-holiday.tier-silver:not(.is-claimed) .section-cube-spot-btn {
+  background: linear-gradient(135deg, #64748b 0%, #334155 100%);
+  color: #ffffff;
+  box-shadow: 0 2px 7px rgba(51, 65, 85, 0.28);
+}
+body.dark-mode .section-cube-spot-card.is-holiday.tier-silver:not(.is-claimed) {
+  border-color: rgba(203, 213, 225, 0.46);
+  background: linear-gradient(135deg, rgba(71, 85, 105, 0.45) 0%, rgba(30, 41, 59, 0.94) 100%);
+}
+body.dark-mode .section-cube-spot-card.is-holiday.tier-silver:not(.is-claimed) .section-cube-spot-title {
+  color: #f1f5f9;
+}
+body.dark-mode .section-cube-spot-card.is-holiday.tier-silver:not(.is-claimed) .section-cube-spot-sub {
+  color: #cbd5e1;
+}
+
+.section-cube-spot-card.is-holiday.tier-gold:not(.is-claimed) {
+  border-color: rgba(234, 179, 8, 0.78);
+  background: linear-gradient(135deg, rgba(254, 240, 138, 0.78) 0%, rgba(254, 252, 232, 0.98) 100%);
+  box-shadow: 0 4px 12px rgba(234, 179, 8, 0.24);
+}
+.section-cube-spot-card.is-holiday.tier-gold:not(.is-claimed) .section-cube-spot-die {
+  background: linear-gradient(145deg, #fde047 0%, #eab308 100%);
+  color: #422006;
+  box-shadow: 0 2px 8px rgba(234, 179, 8, 0.4);
+}
+.section-cube-spot-card.is-holiday.tier-gold:not(.is-claimed) .section-cube-spot-title {
+  color: #713f12;
+}
+.section-cube-spot-card.is-holiday.tier-gold:not(.is-claimed) .section-cube-spot-sub {
+  color: #854d0e;
+}
+.section-cube-spot-card.is-holiday.tier-gold:not(.is-claimed) .section-cube-spot-btn {
+  background: linear-gradient(135deg, #fde047 0%, #eab308 100%);
+  color: #422006;
+  box-shadow: 0 2px 8px rgba(234, 179, 8, 0.36);
+}
+body.dark-mode .section-cube-spot-card.is-holiday.tier-gold:not(.is-claimed) {
+  border-color: rgba(250, 204, 21, 0.62);
+  background: linear-gradient(135deg, rgba(161, 98, 7, 0.38) 0%, rgba(30, 41, 59, 0.95) 100%);
+}
+body.dark-mode .section-cube-spot-card.is-holiday.tier-gold:not(.is-claimed) .section-cube-spot-title {
+  color: #fef08a;
+}
+body.dark-mode .section-cube-spot-card.is-holiday.tier-gold:not(.is-claimed) .section-cube-spot-sub {
+  color: #fde047;
+}
+
 /* Hints (Підказки) styles */
 .cabinet-tips-list {
   display: flex;
@@ -11110,6 +11208,8 @@ body.dark-mode .cabinet-tip-card {
 .tip-badge-blue { background: rgba(59, 130, 246, 0.12); color: #2563eb; }
 .tip-badge-red { background: rgba(225, 29, 72, 0.12); color: #e11d48; }
 .tip-badge-green { background: rgba(16, 185, 129, 0.12); color: #059669; }
+.tip-badge-amber { background: rgba(245, 158, 11, 0.14); color: #d97706; }
+body.dark-mode .tip-badge-amber { background: rgba(245, 158, 11, 0.22); color: #fbbf24; }
 
 .cabinet-tip-body {
   flex: 1;
@@ -11132,6 +11232,53 @@ body.dark-mode .cabinet-tip-title {
 }
 body.dark-mode .cabinet-tip-desc {
   color: #cbd5e1;
+}
+
+.cabinet-holiday-tiers-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 9px;
+}
+.cabinet-holiday-tier-row {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 7px 10px;
+  border-radius: 8px;
+  font-size: 0.78rem;
+  line-height: 1.4;
+  border-left: 3px solid transparent;
+}
+.cabinet-holiday-tier-row.tier-gold {
+  background: rgba(250, 204, 21, 0.16);
+  border-left-color: #eab308;
+  color: #713f12;
+}
+.cabinet-holiday-tier-row.tier-silver {
+  background: rgba(148, 163, 184, 0.14);
+  border-left-color: #64748b;
+  color: #334155;
+}
+.cabinet-holiday-tier-row.tier-bronze {
+  background: rgba(140, 72, 39, 0.1);
+  border-left-color: #8c4827;
+  color: #5c2b14;
+}
+.cabinet-holiday-tier-badge {
+  font-weight: 800;
+}
+body.dark-mode .cabinet-holiday-tier-row.tier-gold {
+  background: rgba(250, 204, 21, 0.14);
+  color: #fef08a;
+}
+body.dark-mode .cabinet-holiday-tier-row.tier-silver {
+  background: rgba(148, 163, 184, 0.16);
+  color: #e2e8f0;
+}
+body.dark-mode .cabinet-holiday-tier-row.tier-bronze {
+  background: rgba(140, 72, 39, 0.22);
+  color: #f3cbb2;
 }
 
 /* Випадаючий список вибору сайтів з каталогу в модальному вікні закладок */
