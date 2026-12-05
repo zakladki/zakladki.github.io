@@ -16,6 +16,39 @@ service cloud.firestore {
       allow read, update, delete: if request.auth != null;
     }
 
+    // 3. Реферальна система (заявки на +50 кубів за запрошеного друга)
+    // Запрошений друг може створити 1 заявку лише для свого UID і не може запросити сам себе.
+    // Запрошувач може прочитати свої заявки та один раз підтвердити їх у статусі claimed / limit_reached.
+    match /referral_claims/{friendUid} {
+      allow read: if request.auth != null
+        && (resource.data.inviterUid == request.auth.uid || resource.data.friendUid == request.auth.uid);
+
+      allow create: if request.auth != null
+        && request.auth.uid == friendUid
+        && request.resource.data.keys().hasAll(['inviterUid', 'friendUid', 'reward', 'monthKey', 'status', 'createdAt'])
+        && request.resource.data.keys().hasOnly(['inviterUid', 'friendUid', 'friendName', 'reward', 'monthKey', 'status', 'createdAt'])
+        && request.resource.data.friendUid == request.auth.uid
+        && request.resource.data.inviterUid is string
+        && request.resource.data.inviterUid.size() >= 10
+        && request.resource.data.inviterUid.size() <= 128
+        && request.resource.data.inviterUid != request.auth.uid
+        && (!('friendName' in request.resource.data) || (request.resource.data.friendName is string && request.resource.data.friendName.size() <= 100))
+        && request.resource.data.reward == 50
+        && request.resource.data.status == 'pending'
+        && request.resource.data.monthKey is string
+        && request.resource.data.monthKey.matches('^[0-9]{4}-[0-9]{2}$')
+        && request.resource.data.createdAt is string
+        && exists(/databases/$(database)/documents/users/$(request.resource.data.inviterUid));
+
+      allow update: if request.auth != null
+        && resource.data.inviterUid == request.auth.uid
+        && resource.data.status == 'pending'
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'claimedAt'])
+        && request.resource.data.status in ['claimed', 'limit_reached'];
+
+      allow delete: if false;
+    }
+
     // Заборона доступу до всіх інших неоголошених колекцій
     match /{document=**} {
       allow read, write: if false;

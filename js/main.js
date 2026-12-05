@@ -5190,12 +5190,17 @@ async function initFirebaseAuthAndDb() {
       firebaseAuth.onAuthStateChanged(async (user) => {
         currentUser = user;
         lastRemoteProfileCheckUid = null;
+        isNewCloudAccountSession = false;
+        lastReferralSyncUid = null;
+        referralRulesNoticeNeeded = false;
         let welcomeGranted = false;
+        let refAttached = false;
         updateUserNavButton();
         syncBookmarksNav();
         if (currentUser) {
           await loadUserBookmarksData();
           welcomeGranted = claimWelcomeCubesIfEligible(currentUser.uid);
+          refAttached = attachPendingReferralIfEligible(currentUser.uid);
         } else {
           userBookmarksList = [];
           userBookmarkCards = [DEFAULT_CARD_NAME];
@@ -5211,12 +5216,17 @@ async function initFirebaseAuthAndDb() {
             photoURL: currentUser.photoURL || '',
             lastLoginAt: new Date().toISOString()
           };
-          if (welcomeGranted) {
+          if (welcomeGranted || refAttached) {
             loginMetaPayload.profile = userProfileSettings;
           }
           firebaseDb.collection('users').doc(currentUser.uid).set(loginMetaPayload, { merge: true }).catch(() => {});
-          if (welcomeGranted) {
+          if (welcomeGranted && refAttached) {
+            showQuickToast('Вітаємо! +10 стартових кубів нараховано. Зробіть 1-й кидок кубика, щоб ви та ваш друг отримали ще +50 кубів!', 'success');
+          } else if (welcomeGranted) {
             showQuickToast('Вітаємо! Ви отримали +10 стартових кубів за вхід через Google!', 'success');
+          }
+          if (userProfileSettings.invitedByUid && userProfileSettings.referralActivated && !userProfileSettings.referralClaimSynced) {
+            ensureFriendReferralClaimCreated().catch(() => {});
           }
         }
         updateDailyActionsCounters();
@@ -5224,10 +5234,12 @@ async function initFirebaseAuthAndDb() {
         const cabinetBackdrop = document.getElementById('userCabinetBackdrop');
         if (cabinetBackdrop && cabinetBackdrop.classList.contains('show')) {
           renderUserCabinetContent();
+          if (currentUser) syncInviterReferralClaims(false);
         }
         const cubesModalBackdrop = document.getElementById('cubesRollModalBackdrop');
         if (cubesModalBackdrop && cubesModalBackdrop.classList.contains('show')) {
           renderCubesRollModalBody();
+          if (currentUser) syncInviterReferralClaims(false);
         }
       });
     } catch (err) {
@@ -5329,6 +5341,9 @@ async function logoutUser() {
     await firebaseAuth.signOut();
     currentUser = null;
     lastRemoteProfileCheckUid = null;
+    isNewCloudAccountSession = false;
+    lastReferralSyncUid = null;
+    referralRulesNoticeNeeded = false;
     userProfileSettings = { ...DEFAULT_USER_PROFILE_SETTINGS };
     updateUserNavButton();
     syncBookmarksNav();
@@ -5492,6 +5507,9 @@ function openUserCabinetModal(tab) {
   backdrop.style.display = 'flex';
   backdrop.classList.add('show');
   document.body.style.overflow = 'hidden';
+  if (currentUser) {
+    syncInviterReferralClaims(false);
+  }
 }
 
 function closeUserCabinetModal() {
@@ -5504,6 +5522,10 @@ function closeUserCabinetModal() {
     }
   }
 }
+
+const REFERRAL_REWARD_CUBES = 50;
+const REFERRAL_MONTHLY_LIMIT = 10;
+const PENDING_REF_STORAGE_KEY = 'topz_pending_ref_uid';
 
 const DEFAULT_USER_PROFILE_SETTINGS = {
   phone: '',
@@ -5523,11 +5545,21 @@ const DEFAULT_USER_PROFILE_SETTINGS = {
   cubesLastRollTier: '',
   cubesLastRollFace: 0,
   cubesLastRollReward: 0,
-  cubesRollsCount: 0
+  cubesRollsCount: 0,
+  invitedByUid: '',
+  referralActivated: false,
+  referralActivatedAt: '',
+  referralBonusEarned: 0,
+  referralClaimSynced: false,
+  referralStats: null
 };
 
 let userProfileSettings = { ...DEFAULT_USER_PROFILE_SETTINGS };
 let lastRemoteProfileCheckUid = null;
+let isNewCloudAccountSession = false;
+let lastReferralSyncUid = null;
+let isSyncingReferrals = false;
+let referralRulesNoticeNeeded = false;
 let isCubeRolling = false;
 let cubesRollAnimTimer = null;
 
@@ -5537,6 +5569,61 @@ function getLocalDateKey(dateObj) {
   const m = String(d.getMonth() + 1).padStart(2, '0');
   const day = String(d.getDate()).padStart(2, '0');
   return `${y}-${m}-${day}`;
+}
+
+function getLocalMonthKey(dateObj) {
+  const d = dateObj || new Date();
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  return `${y}-${m}`;
+}
+
+function isValidReferralUid(val) {
+  return typeof val === 'string' && /^[A-Za-z0-9_-]{10,128}$/.test(val.trim());
+}
+
+function getPendingReferralUid() {
+  try {
+    const raw = localStorage.getItem(PENDING_REF_STORAGE_KEY);
+    return isValidReferralUid(raw) ? raw.trim() : '';
+  } catch (e) {
+    return '';
+  }
+}
+
+function capturePendingReferralFromUrl() {
+  try {
+    if (typeof window === 'undefined' || !window.location || typeof URLSearchParams === 'undefined') return;
+    const params = new URLSearchParams(window.location.search);
+    const refVal = (params.get('ref') || '').trim();
+    if (isValidReferralUid(refVal)) {
+      localStorage.setItem(PENDING_REF_STORAGE_KEY, refVal);
+    }
+    if (params.has('ref') && window.history && typeof window.history.replaceState === 'function') {
+      params.delete('ref');
+      const nextSearch = params.toString();
+      const cleanUrl = window.location.pathname + (nextSearch ? '?' + nextSearch : '') + (window.location.hash || '');
+      window.history.replaceState({}, document.title, cleanUrl);
+    }
+  } catch (e) {}
+}
+capturePendingReferralFromUrl();
+
+function getUserReferralLink() {
+  if (!currentUser || !currentUser.uid) return '';
+  const origin = (typeof window !== 'undefined' && window.location && window.location.origin) ? window.location.origin : 'https://top-zakladky.com';
+  return `${origin}/?ref=${encodeURIComponent(currentUser.uid)}`;
+}
+
+function getUserReferralStats() {
+  const curMonth = getLocalMonthKey();
+  const stats = userProfileSettings && userProfileSettings.referralStats;
+  if (!stats || typeof stats !== 'object') {
+    return { monthKey: curMonth, monthCount: 0, totalCount: 0 };
+  }
+  const monthCount = stats.monthKey === curMonth ? (Number(stats.monthCount) || 0) : 0;
+  const totalCount = Number(stats.totalCount) || 0;
+  return { monthKey: curMonth, monthCount, totalCount };
 }
 
 function getUserCubesBalance() {
@@ -5645,6 +5732,212 @@ function claimWelcomeCubesIfEligible(expectedUid) {
   return true;
 }
 
+function attachPendingReferralIfEligible(expectedUid) {
+  if (!currentUser || !expectedUid || currentUser.uid !== expectedUid) return false;
+  if (lastRemoteProfileCheckUid !== expectedUid) return false;
+  if (!isNewCloudAccountSession) return false;
+  if (userProfileSettings.invitedByUid || userProfileSettings.referralActivated) return false;
+
+  const pendingRef = getPendingReferralUid();
+  if (!pendingRef || pendingRef === expectedUid) {
+    try {
+      if (pendingRef === expectedUid) localStorage.removeItem(PENDING_REF_STORAGE_KEY);
+    } catch (e) {}
+    return false;
+  }
+
+  userProfileSettings = {
+    ...userProfileSettings,
+    invitedByUid: pendingRef,
+    referralActivated: false,
+    referralClaimSynced: false,
+    updatedAt: new Date().toISOString()
+  };
+  try {
+    localStorage.removeItem(PENDING_REF_STORAGE_KEY);
+  } catch (e) {}
+  saveLocalUserProfile();
+  return true;
+}
+
+async function ensureFriendReferralClaimCreated() {
+  if (!currentUser || !firebaseDb) return false;
+  const inviterUid = userProfileSettings && userProfileSettings.invitedByUid;
+  if (!isValidReferralUid(inviterUid) || inviterUid === currentUser.uid) return false;
+  if (!userProfileSettings.referralActivated || userProfileSettings.referralClaimSynced) return false;
+
+  const claimPayload = {
+    inviterUid: inviterUid,
+    friendUid: currentUser.uid,
+    friendName: (currentUser.displayName || 'Користувач').slice(0, 80),
+    reward: REFERRAL_REWARD_CUBES,
+    monthKey: getLocalMonthKey(),
+    status: 'pending',
+    createdAt: userProfileSettings.referralActivatedAt || new Date().toISOString()
+  };
+
+  try {
+    await firebaseDb.collection('referral_claims').doc(currentUser.uid).set(claimPayload);
+    userProfileSettings.referralClaimSynced = true;
+    saveLocalUserProfile();
+    await firebaseDb.collection('users').doc(currentUser.uid).set({
+      profile: { referralClaimSynced: true }
+    }, { merge: true }).catch(() => {});
+    return true;
+  } catch (err) {
+    if (err && (err.code === 'permission-denied' || String(err.message || '').includes('permission'))) {
+      // Якщо заявка вже існувала раніше (повторне створення заборонено правилами) або правила ще не оновлені
+      console.info('Статус запису реферальної заявки:', err.code || err.message);
+    } else {
+      console.warn('Помилка створення реферальної заявки:', err);
+    }
+    return false;
+  }
+}
+
+async function syncInviterReferralClaims(forceRefresh = false) {
+  if (!currentUser || !firebaseDb || isSyncingReferrals) return;
+  if (!forceRefresh && lastReferralSyncUid === currentUser.uid) return;
+
+  isSyncingReferrals = true;
+  lastReferralSyncUid = currentUser.uid;
+  try {
+    const snap = await firebaseDb
+      .collection('referral_claims')
+      .where('inviterUid', '==', currentUser.uid)
+      .get();
+
+    referralRulesNoticeNeeded = false;
+    const docs = [];
+    snap.forEach(doc => {
+      docs.push({ id: doc.id, ref: doc.ref, data: doc.data() || {} });
+    });
+
+    const curMonth = getLocalMonthKey();
+    const monthCounts = {};
+    let totalClaimed = 0;
+
+    docs.forEach(item => {
+      if (item.data.status === 'claimed') {
+        const mk = item.data.monthKey || curMonth;
+        monthCounts[mk] = (monthCounts[mk] || 0) + 1;
+        totalClaimed++;
+      }
+    });
+
+    const pendingDocs = docs
+      .filter(item => item.data.status === 'pending')
+      .sort((a, b) => String(a.data.createdAt || '').localeCompare(String(b.data.createdAt || '')));
+
+    let newlyClaimedCount = 0;
+    let creditedTotal = 0;
+    let overflowMarkedCount = 0;
+    const nowIso = new Date().toISOString();
+
+    for (const item of pendingDocs) {
+      const mk = item.data.monthKey || curMonth;
+      const usedInMonth = monthCounts[mk] || 0;
+      if (usedInMonth < REFERRAL_MONTHLY_LIMIT) {
+        try {
+          await item.ref.update({
+            status: 'claimed',
+            claimedAt: nowIso
+          });
+          monthCounts[mk] = usedInMonth + 1;
+          totalClaimed++;
+          newlyClaimedCount++;
+          creditedTotal += REFERRAL_REWARD_CUBES;
+        } catch (uErr) {
+          console.warn('Помилка підтвердження реферальної заявки:', uErr);
+        }
+      } else {
+        try {
+          await item.ref.update({
+            status: 'limit_reached',
+            claimedAt: nowIso
+          });
+          overflowMarkedCount++;
+        } catch (uErr) {}
+      }
+    }
+
+    const nextStats = {
+      monthKey: curMonth,
+      monthCount: monthCounts[curMonth] || 0,
+      totalCount: totalClaimed,
+      syncedAt: nowIso
+    };
+
+    const prevStats = getUserReferralStats();
+    const statsChanged = prevStats.monthCount !== nextStats.monthCount || prevStats.totalCount !== nextStats.totalCount || prevStats.monthKey !== nextStats.monthKey;
+
+    if (newlyClaimedCount > 0) {
+      userProfileSettings = {
+        ...userProfileSettings,
+        cubesBalance: getUserCubesBalance() + creditedTotal,
+        cubesTotalEarned: getUserCubesTotalEarned() + creditedTotal,
+        referralStats: nextStats,
+        updatedAt: nowIso
+      };
+      saveLocalUserProfile();
+      await firebaseDb.collection('users').doc(currentUser.uid).set({
+        profile: userProfileSettings,
+        updatedAt: nowIso
+      }, { merge: true }).catch(() => {});
+
+      syncAllCubesUI();
+      renderBookmarksPage();
+      const cabinetBackdrop = document.getElementById('userCabinetBackdrop');
+      if (cabinetBackdrop && cabinetBackdrop.classList.contains('show')) {
+        renderUserCabinetContent();
+      }
+      const modalBackdrop = document.getElementById('cubesRollModalBackdrop');
+      if (modalBackdrop && modalBackdrop.classList.contains('show')) {
+        renderCubesRollModalBody();
+      }
+      showQuickToast(
+        newlyClaimedCount === 1
+          ? `Друг активував ваше запрошення! Нараховано +${creditedTotal} кубів!`
+          : `Активовано ${newlyClaimedCount} запрошень друзів! Нараховано +${creditedTotal} кубів!`,
+        'success'
+      );
+    } else if (statsChanged || overflowMarkedCount > 0 || forceRefresh) {
+      userProfileSettings = {
+        ...userProfileSettings,
+        referralStats: nextStats
+      };
+      saveLocalUserProfile();
+      const cabinetBackdrop = document.getElementById('userCabinetBackdrop');
+      if (cabinetBackdrop && cabinetBackdrop.classList.contains('show') && currentCabinetTab === 'dashboard') {
+        renderDashboardTab();
+      }
+      if (forceRefresh) {
+        showQuickToast(
+          overflowMarkedCount > 0
+            ? `Досягнуто ліміту ${REFERRAL_MONTHLY_LIMIT} друзів за цей місяць`
+            : 'Нових активованих запрошень поки що немає',
+          'info'
+        );
+      }
+    }
+  } catch (err) {
+    if (err && err.code === 'permission-denied') {
+      referralRulesNoticeNeeded = true;
+      const cabinetBackdrop = document.getElementById('userCabinetBackdrop');
+      if (cabinetBackdrop && cabinetBackdrop.classList.contains('show') && currentCabinetTab === 'dashboard') {
+        renderDashboardTab();
+      }
+      if (forceRefresh) {
+        showQuickToast('Оновіть правила безпеки Firestore (Rules) для перевірки запрошень', 'warning');
+      }
+    } else if (forceRefresh) {
+      showQuickToast('Не вдалося перевірити запрошення. Спробуйте пізніше.', 'warning');
+    }
+  } finally {
+    isSyncingReferrals = false;
+  }
+}
+
 function syncAllCubesUI() {
   const balance = getUserCubesBalance();
   const ready = canRollCubesToday();
@@ -5722,6 +6015,9 @@ function openCubesRollModal() {
     backdrop.classList.add('show');
   });
   document.body.style.overflow = 'hidden';
+  if (currentUser) {
+    syncInviterReferralClaims(false);
+  }
 }
 
 function closeCubesRollModal() {
@@ -5824,6 +6120,8 @@ function renderCubesRollModalBody(justLanded) {
     `;
   }).join('');
 
+  const hasPendingInvitedBonus = Boolean(userProfileSettings && userProfileSettings.invitedByUid && !userProfileSettings.referralActivated && (Number(userProfileSettings.cubesRollsCount) || 0) === 0);
+
   body.innerHTML = `
     <div class="cubes-modal-stats">
       <div class="cubes-stat-box">
@@ -5839,6 +6137,13 @@ function renderCubesRollModalBody(justLanded) {
         <span class="cubes-stat-value">${seriesDayNum} <small>/ 7</small></span>
       </div>
     </div>
+
+    ${hasPendingInvitedBonus ? `
+      <div class="cubes-referral-invite-banner">
+        <i class="fas fa-user-friends"></i>
+        <span>Ви прийшли за запрошенням друга! Після першого кидка ви та ваш друг отримаєте <strong>+${REFERRAL_REWARD_CUBES} кубів</strong>.</span>
+      </div>
+    ` : ''}
 
     <div class="cubes-streak-section">
       <div class="cubes-streak-caption">
@@ -5914,17 +6219,34 @@ async function performDailyCubeRoll() {
     }, 95);
   }
 
+  const prevRollsCount = Number(userProfileSettings.cubesRollsCount) || 0;
+  const shouldActivateReferral = Boolean(
+    userProfileSettings.invitedByUid &&
+    isValidReferralUid(userProfileSettings.invitedByUid) &&
+    userProfileSettings.invitedByUid !== currentUser.uid &&
+    !userProfileSettings.referralActivated &&
+    prevRollsCount === 0
+  );
+  const referralBonus = shouldActivateReferral ? REFERRAL_REWARD_CUBES : 0;
+  const nowIso = new Date().toISOString();
+
   userProfileSettings = {
     ...userProfileSettings,
-    cubesBalance: getUserCubesBalance() + reward,
-    cubesTotalEarned: getUserCubesTotalEarned() + reward,
+    cubesBalance: getUserCubesBalance() + reward + referralBonus,
+    cubesTotalEarned: getUserCubesTotalEarned() + reward + referralBonus,
     cubesLastRollDate: todayKey,
     cubesStreakStep: (rollConfig.step + 1) % 7,
     cubesLastRollTier: rollConfig.tier,
     cubesLastRollFace: rolledFace,
     cubesLastRollReward: reward,
-    cubesRollsCount: (Number(userProfileSettings.cubesRollsCount) || 0) + 1,
-    updatedAt: new Date().toISOString()
+    cubesRollsCount: prevRollsCount + 1,
+    ...(shouldActivateReferral ? {
+      referralActivated: true,
+      referralActivatedAt: nowIso,
+      referralBonusEarned: REFERRAL_REWARD_CUBES,
+      referralClaimSynced: false
+    } : {}),
+    updatedAt: nowIso
   };
   saveLocalUserProfile();
 
@@ -5932,7 +6254,7 @@ async function performDailyCubeRoll() {
   if (firebaseDb && currentUser) {
     cloudWritePromise = firebaseDb.collection('users').doc(currentUser.uid).set({
       profile: userProfileSettings,
-      updatedAt: userProfileSettings.updatedAt
+      updatedAt: nowIso
     }, { merge: true }).catch((err) => {
       console.warn('Не вдалося синхронізувати куби з хмарою:', err);
     });
@@ -5948,6 +6270,9 @@ async function performDailyCubeRoll() {
       dieEl.setAttribute('data-face', String(rolledFace));
     }
     await cloudWritePromise;
+    if (shouldActivateReferral) {
+      await ensureFriendReferralClaimCreated();
+    }
     isCubeRolling = false;
 
     syncAllCubesUI();
@@ -5960,7 +6285,12 @@ async function performDailyCubeRoll() {
     if (modalBackdrop && modalBackdrop.classList.contains('show')) {
       renderCubesRollModalBody(true);
     }
-    showQuickToast(`Випало ${rolledFace} (×${rollConfig.multiplier})! Нараховано +${reward} кубів!`, 'success');
+    showQuickToast(
+      shouldActivateReferral
+        ? `Випало ${rolledFace} (×${rollConfig.multiplier}): +${reward} кубів та +${REFERRAL_REWARD_CUBES} кубів за запрошення (обоє отримали бонус)!`
+        : `Випало ${rolledFace} (×${rollConfig.multiplier})! Нараховано +${reward} кубів!`,
+      'success'
+    );
   }, 760);
 }
 
@@ -6352,6 +6682,73 @@ function renderDashboardTab() {
           </div>
         </div>
       </div>
+
+      <!-- Блок реферальної програми -->
+      ${(() => {
+        const refStats = getUserReferralStats();
+        const refLink = getUserReferralLink();
+        const pendingGuestRef = !currentUser ? getPendingReferralUid() : '';
+        const isInvitedWaitingRoll = Boolean(currentUser && userProfileSettings.invitedByUid && !userProfileSettings.referralActivated && (Number(userProfileSettings.cubesRollsCount) || 0) === 0);
+        const isInvitedActivated = Boolean(currentUser && userProfileSettings.referralActivated);
+
+        return `
+          <div class="cabinet-dash-info-card cabinet-referral-card">
+            <div class="dash-info-icon"><i class="fas fa-user-plus text-primary"></i></div>
+            <div class="dash-info-content">
+              <div class="cabinet-referral-head">
+                <h6 class="dash-info-title mb-0">Запросити друга (+${REFERRAL_REWARD_CUBES} кубів обом)</h6>
+                ${currentUser ? `<span class="cabinet-referral-limit-pill">${refStats.monthCount} / ${REFERRAL_MONTHLY_LIMIT} цього місяця</span>` : ''}
+              </div>
+              <p class="dash-info-desc mt-1 mb-2">
+                Надішліть друзям своє посилання. Коли новий користувач вперше увійде через Google та зробить хоча б <strong>перший кидок кубика</strong> - ви обидва отримаєте <strong>+${REFERRAL_REWARD_CUBES} кубів</strong> (до ${REFERRAL_MONTHLY_LIMIT} друзів на місяць).
+              </p>
+
+              ${isInvitedWaitingRoll ? `
+                <div class="cabinet-referral-status-banner is-pending">
+                  <i class="fas fa-gift"></i>
+                  <span>Ви прийшли за запрошенням! Зробіть свій 1-й кидок кубика, щоб отримати +${REFERRAL_REWARD_CUBES} кубів.</span>
+                </div>
+              ` : (isInvitedActivated ? `
+                <div class="cabinet-referral-status-banner is-done">
+                  <i class="fas fa-check-circle"></i>
+                  <span>Реферальний бонус за запрошення (+${REFERRAL_REWARD_CUBES} кубів) активовано.</span>
+                </div>
+              ` : (pendingGuestRef ? `
+                <div class="cabinet-referral-status-banner is-pending">
+                  <i class="fas fa-user-check"></i>
+                  <span>Запрошення збережено! Увійдіть через Google і киньте 1-й кубик, щоб ви та ваш друг отримали по +${REFERRAL_REWARD_CUBES} кубів.</span>
+                </div>
+              ` : ''))}
+
+              ${currentUser ? `
+                <div class="cabinet-referral-link-row">
+                  <input type="text" class="cabinet-referral-input" id="inputDashReferralLink" value="${escapeHtml(refLink)}" readonly aria-label="Ваше реферальне посилання">
+                  <button type="button" class="cabinet-referral-copy-btn" id="btnDashCopyRefLink">
+                    <i class="far fa-copy"></i> Копіювати
+                  </button>
+                </div>
+                <div class="cabinet-referral-meta-row">
+                  <span>Усього нагороджених друзів: <strong>${refStats.totalCount}</strong></span>
+                  <button type="button" class="cabinet-referral-refresh-btn" id="btnDashRefreshReferrals" title="Перевірити, чи активував хтось із друзів запрошення">
+                    <i class="fas fa-sync-alt"></i> Перевірити
+                  </button>
+                </div>
+                ${referralRulesNoticeNeeded && isAdminUser() ? `
+                  <div class="cabinet-referral-rules-warn">
+                    <i class="fas fa-info-circle"></i> Опублікуйте оновлені правила з <code>firestore.rules</code> у консолі Firebase (Firestore -> Rules), щоб запрацювала синхронізація запрошень.
+                  </div>
+                ` : ''}
+              ` : `
+                <div class="cabinet-first-cubes-actions">
+                  <button type="button" class="cabinet-referral-login-btn" id="btnDashRefLogin">
+                    <i class="fab fa-google"></i> Увійти, щоб отримати посилання
+                  </button>
+                </div>
+              `}
+            </div>
+          </div>
+        `;
+      })()}
     </div>
   `;
 
@@ -6371,6 +6768,48 @@ function renderDashboardTab() {
 
   const dashLoginCubesBtn = container.querySelector('#btnDashLoginCubes');
   if (dashLoginCubesBtn) dashLoginCubesBtn.onclick = loginWithGoogle;
+
+  const dashRefLoginBtn = container.querySelector('#btnDashRefLogin');
+  if (dashRefLoginBtn) dashRefLoginBtn.onclick = loginWithGoogle;
+
+  const dashCopyRefBtn = container.querySelector('#btnDashCopyRefLink');
+  const dashRefInput = container.querySelector('#inputDashReferralLink');
+  if (dashCopyRefBtn && dashRefInput) {
+    dashCopyRefBtn.onclick = () => {
+      const linkVal = dashRefInput.value;
+      const onCopied = () => {
+        dashCopyRefBtn.innerHTML = '<i class="fas fa-check"></i> Скопійовано';
+        showQuickToast('Реферальне посилання скопійовано!', 'success');
+        setTimeout(() => {
+          if (dashCopyRefBtn) dashCopyRefBtn.innerHTML = '<i class="far fa-copy"></i> Копіювати';
+        }, 1800);
+      };
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(linkVal).then(onCopied).catch(() => {
+          dashRefInput.select();
+          document.execCommand('copy');
+          onCopied();
+        });
+      } else {
+        dashRefInput.select();
+        document.execCommand('copy');
+        onCopied();
+      }
+    };
+  }
+
+  const dashRefreshRefBtn = container.querySelector('#btnDashRefreshReferrals');
+  if (dashRefreshRefBtn) {
+    dashRefreshRefBtn.onclick = async () => {
+      dashRefreshRefBtn.disabled = true;
+      dashRefreshRefBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Перевірка...';
+      await syncInviterReferralClaims(true);
+      if (dashRefreshRefBtn && document.body.contains(dashRefreshRefBtn)) {
+        dashRefreshRefBtn.disabled = false;
+        dashRefreshRefBtn.innerHTML = '<i class="fas fa-sync-alt"></i> Перевірити';
+      }
+    };
+  }
 
   const addSiteBtn = container.querySelector('#btnDashAddSite');
   if (addSiteBtn) {
@@ -7638,6 +8077,7 @@ async function loadUserBookmarksData() {
     const timeoutPromise = new Promise((_, reject) => setTimeout(() => reject(new Error('Firestore timeout')), 3500));
     const userDoc = await Promise.race([fetchDocPromise, timeoutPromise]);
     lastRemoteProfileCheckUid = currentUser.uid;
+    isNewCloudAccountSession = Boolean(userDoc && !userDoc.exists);
     if (userDoc && userDoc.exists) {
       const data = userDoc.data();
       const remoteBm = data.bookmarks;
