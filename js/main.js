@@ -5201,11 +5201,14 @@ async function initFirebaseAuthAndDb() {
           await loadUserBookmarksData();
           welcomeGranted = claimWelcomeCubesIfEligible(currentUser.uid);
           refAttached = attachPendingReferralIfEligible(currentUser.uid);
+          saveLocalUserProfile();
         } else {
           userBookmarksList = [];
           userBookmarkCards = [DEFAULT_CARD_NAME];
           userProfileSettings = { ...DEFAULT_USER_PROFILE_SETTINGS };
+          clearCachedSectionCubeState();
         }
+        isFirebaseAuthSettled = true;
         syncAllCatalogHeartButtons();
         renderBookmarksPage();
         if (currentUser && firebaseDb) {
@@ -5231,6 +5234,7 @@ async function initFirebaseAuthAndDb() {
         }
         updateDailyActionsCounters();
         syncAllCubesUI();
+        syncSectionCubeSpot();
         const cabinetBackdrop = document.getElementById('userCabinetBackdrop');
         if (cabinetBackdrop && cabinetBackdrop.classList.contains('show')) {
           renderUserCabinetContent();
@@ -5243,8 +5247,13 @@ async function initFirebaseAuthAndDb() {
         }
       });
     } catch (err) {
+      isFirebaseAuthSettled = true;
+      syncSectionCubeSpot();
       console.warn("Помилка ініціалізації Firebase:", err);
     }
+  } else {
+    isFirebaseAuthSettled = true;
+    syncSectionCubeSpot();
   }
   ensureAuthNavButton();
   syncBookmarksNav();
@@ -5345,10 +5354,12 @@ async function logoutUser() {
     lastReferralSyncUid = null;
     referralRulesNoticeNeeded = false;
     userProfileSettings = { ...DEFAULT_USER_PROFILE_SETTINGS };
+    clearCachedSectionCubeState();
     updateUserNavButton();
     syncBookmarksNav();
     renderBookmarksPage();
     syncAllCubesUI();
+    syncSectionCubeSpot();
     renderUserCabinetContent();
   }
 }
@@ -5526,6 +5537,10 @@ function closeUserCabinetModal() {
 const REFERRAL_REWARD_CUBES = 50;
 const REFERRAL_MONTHLY_LIMIT = 10;
 const PENDING_REF_STORAGE_KEY = 'topz_pending_ref_uid';
+const SHOW_SECTION_CUBES_PREF_KEY = 'topz_show_section_cubes';
+const SECTION_CUBES_STATE_KEY = 'topz_section_cubes_state';
+const SECTION_CUBE_PAGES = ['social', 'news', 'media', 'games', 'communal', 'bank', 'market', 'shops', 'others', 'city', 'ai', 'programs'];
+const SECTION_CUBE_MAX_SLOTS_PER_DAY = 12;
 
 const DEFAULT_USER_PROFILE_SETTINGS = {
   phone: '',
@@ -5537,6 +5552,7 @@ const DEFAULT_USER_PROFILE_SETTINGS = {
   showInLeaderboard: true,
   openInNewTab: true,
   noticeBellBadge: true,
+  showSectionCubes: true,
   cubesBalance: 0,
   cubesTotalEarned: 0,
   cubesWelcomeClaimed: false,
@@ -5546,6 +5562,10 @@ const DEFAULT_USER_PROFILE_SETTINGS = {
   cubesLastRollFace: 0,
   cubesLastRollReward: 0,
   cubesRollsCount: 0,
+  cubesHomeBonusDate: '',
+  cubesSlotLastClaimKey: '',
+  cubesSlotClaimsDate: '',
+  cubesSlotClaimsCount: 0,
   invitedByUid: '',
   referralActivated: false,
   referralActivatedAt: '',
@@ -5562,6 +5582,10 @@ let isSyncingReferrals = false;
 let referralRulesNoticeNeeded = false;
 let isCubeRolling = false;
 let cubesRollAnimTimer = null;
+let isSectionCubeRolling = false;
+let sectionCubeAnimTimer = null;
+let sectionCubeSpotInterval = null;
+let isFirebaseAuthSettled = false;
 
 function getLocalDateKey(dateObj) {
   const d = dateObj || new Date();
@@ -5642,7 +5666,7 @@ function getUserCubesTotalEarned() {
 function getCubeRollConfigByStep(step) {
   const safeStep = ((Number(step) || 0) % 7 + 7) % 7;
   const dayNum = safeStep + 1;
-  if (dayNum <= 3) {
+  if (dayNum <= 4) {
     return {
       step: safeStep,
       dayNum,
@@ -5711,6 +5735,33 @@ function saveLocalUserProfile() {
   if (!currentUser) return;
   try {
     localStorage.setItem('user_profile_' + currentUser.uid, JSON.stringify(userProfileSettings));
+    localStorage.setItem(SHOW_SECTION_CUBES_PREF_KEY, userProfileSettings.showSectionCubes === false ? 'false' : 'true');
+    localStorage.setItem(SECTION_CUBES_STATE_KEY, JSON.stringify({
+      uid: currentUser.uid,
+      showSectionCubes: userProfileSettings.showSectionCubes !== false,
+      cubesHomeBonusDate: userProfileSettings.cubesHomeBonusDate || '',
+      cubesSlotLastClaimKey: userProfileSettings.cubesSlotLastClaimKey || '',
+      cubesSlotClaimsDate: userProfileSettings.cubesSlotClaimsDate || '',
+      cubesSlotClaimsCount: Number(userProfileSettings.cubesSlotClaimsCount) || 0
+    }));
+  } catch (e) {}
+}
+
+function getCachedSectionCubeState() {
+  try {
+    const raw = localStorage.getItem(SECTION_CUBES_STATE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' ? parsed : null;
+  } catch (e) {
+    return null;
+  }
+}
+
+function clearCachedSectionCubeState() {
+  try {
+    localStorage.removeItem(SHOW_SECTION_CUBES_PREF_KEY);
+    localStorage.removeItem(SECTION_CUBES_STATE_KEY);
   } catch (e) {}
 }
 
@@ -5964,6 +6015,289 @@ function syncAllCubesUI() {
   });
 }
 
+function getCurrentSectionCubePageKey() {
+  if (typeof window === 'undefined' || !window.location) return '';
+  const cleanPath = (window.location.pathname || '/').replace(/\/+$/, '');
+  const lastSeg = (cleanPath.split('/').pop() || '').replace(/\.html$/i, '').toLowerCase();
+  if (!lastSeg || lastSeg === 'index') return 'index';
+  if (lastSeg === 'bookmarks' || lastSeg === 'puls') return '';
+  return SECTION_CUBE_PAGES.includes(lastSeg) ? lastSeg : '';
+}
+
+function hashSectionCubeSeed(str) {
+  let h = 2166136261;
+  const s = String(str || '');
+  for (let i = 0; i < s.length; i++) {
+    h ^= s.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return h >>> 0;
+}
+
+function getSectionCubeTimeInfo(dateObj) {
+  const d = dateObj || new Date();
+  const dateKey = getLocalDateKey(d);
+  const slotIdx = Math.floor(d.getHours() / 2);
+  return {
+    dateKey,
+    slotIdx,
+    slotKey: `${dateKey}_s${slotIdx}`
+  };
+}
+
+function getActiveSectionCubePagesForSlot(dateKey, slotIdx) {
+  const quarterIdx = Math.floor(slotIdx / 3);
+  const subSlot = slotIdx % 3;
+  const list = SECTION_CUBE_PAGES.slice();
+  let seed = hashSectionCubeSeed(`${dateKey}|q${quarterIdx}|sec`);
+  for (let i = list.length - 1; i > 0; i--) {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    const j = seed % (i + 1);
+    const tmp = list[i];
+    list[i] = list[j];
+    list[j] = tmp;
+  }
+  return list.slice(subSlot * 4, subSlot * 4 + 4);
+}
+
+function isSectionCubesEnabled() {
+  if (currentUser) {
+    return !(userProfileSettings && userProfileSettings.showSectionCubes === false);
+  }
+  const cached = getCachedSectionCubeState();
+  if (cached && cached.showSectionCubes === false) return false;
+  try {
+    if (localStorage.getItem(SHOW_SECTION_CUBES_PREF_KEY) === 'false') {
+      return false;
+    }
+  } catch (e) {}
+  return true;
+}
+
+function canShowSectionCubeSpotForPage(pageKey, timeInfo) {
+  if (!pageKey || !isSectionCubesEnabled()) return false;
+  const info = timeInfo || getSectionCubeTimeInfo();
+
+  // Поки Firebase Auth ще ініціалізується, перевіряємо миттєвий кеш останнього авторизованого стану,
+  // щоб вже отримана плашка не блимала на 3-5 секунд при переході між сторінками.
+  if (!currentUser) {
+    const cached = getCachedSectionCubeState();
+    if (cached && cached.uid && !isFirebaseAuthSettled) {
+      return false;
+    }
+    if (cached) {
+      if (pageKey === 'index' && cached.cubesHomeBonusDate === info.dateKey) return false;
+      if (pageKey !== 'index') {
+        if (cached.cubesSlotLastClaimKey === info.slotKey) return false;
+        if (cached.cubesSlotClaimsDate === info.dateKey && (Number(cached.cubesSlotClaimsCount) || 0) >= SECTION_CUBE_MAX_SLOTS_PER_DAY) {
+          return false;
+        }
+      }
+    }
+  }
+
+  if (pageKey === 'index') {
+    if (currentUser && userProfileSettings && userProfileSettings.cubesHomeBonusDate === info.dateKey) {
+      return false;
+    }
+    return true;
+  }
+
+  if (!SECTION_CUBE_PAGES.includes(pageKey)) return false;
+  const activePages = getActiveSectionCubePagesForSlot(info.dateKey, info.slotIdx);
+  if (!activePages.includes(pageKey)) return false;
+
+  if (currentUser && userProfileSettings) {
+    if (userProfileSettings.cubesSlotLastClaimKey === info.slotKey) {
+      return false;
+    }
+    if (
+      userProfileSettings.cubesSlotClaimsDate === info.dateKey &&
+      (Number(userProfileSettings.cubesSlotClaimsCount) || 0) >= SECTION_CUBE_MAX_SLOTS_PER_DAY
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function removeSectionCubeSpotElement() {
+  document.querySelectorAll('.section-cube-spot-card').forEach(el => {
+    el.remove();
+  });
+}
+
+function syncSectionCubeSpot() {
+  if (isSectionCubeRolling) return;
+  const pageKey = getCurrentSectionCubePageKey();
+  if (!pageKey) {
+    removeSectionCubeSpotElement();
+    return;
+  }
+
+  const timeInfo = getSectionCubeTimeInfo();
+  if (!canShowSectionCubeSpotForPage(pageKey, timeInfo)) {
+    removeSectionCubeSpotElement();
+    return;
+  }
+
+  const gridRow = document.querySelector('main .tab-content .row.fixed-columns') || document.querySelector('main .tab-content .row');
+  if (!gridRow) return;
+
+  const signature = `${timeInfo.dateKey}|s${timeInfo.slotIdx}|${pageKey}|${currentUser ? 'auth' : 'guest'}`;
+  const existing = gridRow.querySelector('.section-cube-spot-card');
+  if (existing && existing.getAttribute('data-spot-signature') === signature) {
+    return;
+  }
+
+  removeSectionCubeSpotElement();
+
+  const cols = Array.from(gridRow.querySelectorAll(':scope > .col-sm'));
+  if (!cols.length) return;
+
+  const validSlots = [];
+  cols.forEach((colEl, colIdx) => {
+    const groups = Array.from(colEl.querySelectorAll(':scope > .group'));
+    for (let gIdx = 0; gIdx < groups.length - 1; gIdx++) {
+      // Ніколи не ставимо на початку чи одразу після першої картки першої колонки
+      if (colIdx === 0 && gIdx === 0) continue;
+      validSlots.push({ colEl, afterEl: groups[gIdx] });
+    }
+  });
+
+  if (!validSlots.length) return;
+
+  const pickIdx = hashSectionCubeSeed(`${timeInfo.dateKey}|s${timeInfo.slotIdx}|${pageKey}|spot`) % validSlots.length;
+  const chosen = validSlots[pickIdx];
+  const isHome = pageKey === 'index';
+
+  const cardEl = document.createElement('div');
+  cardEl.className = `section-cube-spot-card ${isHome ? 'is-home-spot' : 'is-section-spot'}`;
+  cardEl.setAttribute('data-spot-signature', signature);
+  cardEl.innerHTML = `
+    <div class="section-cube-spot-die" aria-hidden="true">
+      <i class="fas fa-dice"></i>
+    </div>
+    <div class="section-cube-spot-info">
+      <div class="section-cube-spot-title">${isHome ? 'Шанс на Головній!' : 'Бонусний кубик!'}</div>
+      <div class="section-cube-spot-sub">${currentUser ? 'Кидок на удачу' : 'Увійдіть через Google'}</div>
+    </div>
+    <button type="button" class="section-cube-spot-btn" id="btnSectionCubeRoll">
+      <i class="fas fa-dice-d6"></i><span>Кинути</span>
+    </button>
+  `;
+
+  chosen.colEl.insertBefore(cardEl, chosen.afterEl.nextSibling);
+
+  const rollBtn = cardEl.querySelector('#btnSectionCubeRoll');
+  if (rollBtn) {
+    rollBtn.onclick = () => {
+      if (!currentUser) {
+        showQuickToast('Увійдіть через Google, щоб кинути бонусний кубик!', 'info');
+        loginWithGoogle();
+        return;
+      }
+      performSectionCubeRoll(pageKey, cardEl);
+    };
+  }
+}
+
+async function performSectionCubeRoll(pageKey, cardEl) {
+  if (!currentUser || isSectionCubeRolling) return;
+  const timeInfo = getSectionCubeTimeInfo();
+  if (!canShowSectionCubeSpotForPage(pageKey, timeInfo)) {
+    removeSectionCubeSpotElement();
+    return;
+  }
+
+  isSectionCubeRolling = true;
+  const dieEl = cardEl ? cardEl.querySelector('.section-cube-spot-die') : null;
+  const titleEl = cardEl ? cardEl.querySelector('.section-cube-spot-title') : null;
+  const subEl = cardEl ? cardEl.querySelector('.section-cube-spot-sub') : null;
+  const btnEl = cardEl ? cardEl.querySelector('#btnSectionCubeRoll') : null;
+
+  if (btnEl) {
+    btnEl.disabled = true;
+    btnEl.innerHTML = '<i class="fas fa-spinner fa-spin"></i><span>Кидок...</span>';
+  }
+  if (dieEl) {
+    dieEl.classList.add('is-rolling');
+  }
+
+  const reward = Math.floor(Math.random() * 3) + 1;
+  const nowIso = new Date().toISOString();
+  const prevClaimsToday = userProfileSettings.cubesSlotClaimsDate === timeInfo.dateKey
+    ? (Number(userProfileSettings.cubesSlotClaimsCount) || 0)
+    : 0;
+
+  userProfileSettings = {
+    ...userProfileSettings,
+    cubesBalance: getUserCubesBalance() + reward,
+    cubesTotalEarned: getUserCubesTotalEarned() + reward,
+    ...(pageKey === 'index'
+      ? { cubesHomeBonusDate: timeInfo.dateKey }
+      : {
+          cubesSlotLastClaimKey: timeInfo.slotKey,
+          cubesSlotClaimsDate: timeInfo.dateKey,
+          cubesSlotClaimsCount: Math.min(SECTION_CUBE_MAX_SLOTS_PER_DAY, prevClaimsToday + 1)
+        }),
+    updatedAt: nowIso
+  };
+  saveLocalUserProfile();
+
+  let cloudPromise = Promise.resolve();
+  if (firebaseDb && currentUser) {
+    cloudPromise = firebaseDb.collection('users').doc(currentUser.uid).set({
+      profile: userProfileSettings,
+      updatedAt: nowIso
+    }, { merge: true }).catch((err) => {
+      console.warn('Не вдалося синхронізувати бонусний куб з хмарою:', err);
+    });
+  }
+
+  if (sectionCubeAnimTimer) clearTimeout(sectionCubeAnimTimer);
+  sectionCubeAnimTimer = setTimeout(async () => {
+    await cloudPromise;
+
+    if (dieEl) {
+      dieEl.classList.remove('is-rolling');
+      dieEl.innerHTML = '<i class="fas fa-check"></i>';
+    }
+    if (cardEl) cardEl.classList.add('is-claimed');
+    if (titleEl) titleEl.textContent = `+${reward} ${reward === 1 ? 'куб' : 'куби'} додано!`;
+    if (subEl) {
+      subEl.textContent = 'Бонус зараховано';
+    }
+    if (btnEl) {
+      btnEl.innerHTML = `<i class="fas fa-cubes"></i><span>+${reward}</span>`;
+    }
+
+    syncAllCubesUI();
+    renderBookmarksPage();
+    const cabinetBackdrop = document.getElementById('userCabinetBackdrop');
+    if (cabinetBackdrop && cabinetBackdrop.classList.contains('show')) {
+      renderUserCabinetContent();
+    }
+    const modalBackdrop = document.getElementById('cubesRollModalBackdrop');
+    if (modalBackdrop && modalBackdrop.classList.contains('show')) {
+      renderCubesRollModalBody();
+    }
+
+    showQuickToast(
+      `Випало +${reward} ${reward === 1 ? 'куб' : 'куби'}! (${pageKey === 'index' ? 'Бонус на Головній' : 'Знахідка в розділі'})`,
+      'success'
+    );
+
+    setTimeout(() => {
+      if (cardEl) cardEl.classList.add('is-fading-out');
+      setTimeout(() => {
+        isSectionCubeRolling = false;
+        syncSectionCubeSpot();
+      }, 320);
+    }, 1400);
+  }, 460);
+}
+
 function buildDiePipsHtml() {
   return Array.from({ length: 9 }, (_, i) => `<span class="cubes-die-pip pip-slot-${i + 1}"></span>`).join('');
 }
@@ -6054,8 +6388,8 @@ function renderCubesRollModalBody(justLanded) {
           Увійдіть через Google, щоб одразу отримати вітальний бонус <strong>+10 кубів</strong> та кидати щасливий кубик щодня у 7-денному циклі без згоряння прогресу.
         </p>
         <div class="cubes-tiers-mini-grid">
-          <div class="cubes-tier-mini tier-bronze"><span>Дні 1-3</span><strong>Бронзовий · ×1</strong></div>
-          <div class="cubes-tier-mini tier-silver"><span>Дні 4-6</span><strong>Срібний · ×2</strong></div>
+          <div class="cubes-tier-mini tier-bronze"><span>Дні 1-4</span><strong>Бронзовий · ×1</strong></div>
+          <div class="cubes-tier-mini tier-silver"><span>Дні 5-6</span><strong>Срібний · ×2</strong></div>
           <div class="cubes-tier-mini tier-gold"><span>День 7</span><strong>Золотий · ×5</strong></div>
         </div>
         <button type="button" class="google-auth-btn mx-auto" id="btnCubesModalLogin">
@@ -6662,7 +6996,7 @@ function renderDashboardTab() {
             </li>
             <li>
               <strong>Щоденний кидок кубика (1 раз на день)</strong> - натисніть на бейдж <strong>КУБІВ</strong> або кнопку нижче:
-              <span class="cabinet-first-cubes-tiers">Дні 1-3: Бронзовий (1-6) · Дні 4-6: Срібний (2-12) · День 7: Золотий (5-30)</span>.
+              <span class="cabinet-first-cubes-tiers">Дні 1-4: Бронзовий (1-6) · Дні 5-6: Срібний (2-12) · День 7: Золотий (5-30)</span>.
               Пропуски днів не скидають цикл.
             </li>
           </ul>
@@ -6883,6 +7217,7 @@ function renderSettingsTab() {
   const showLeaderboardState = (userProfileSettings.showInLeaderboard !== false);
   const openNewTabState = (userProfileSettings.openInNewTab !== false);
   const noticeBellBadgeState = (userProfileSettings.noticeBellBadge !== false);
+  const showSectionCubesState = (userProfileSettings.showSectionCubes !== false);
   const anonCode = (currentUser.uid || 'USER').slice(0, 5).toUpperCase();
 
   container.innerHTML = `
@@ -6994,12 +7329,22 @@ function renderSettingsTab() {
           </label>
         </div>
 
-        <div class="cabinet-setting-checkbox-row mb-0">
+        <div class="cabinet-setting-checkbox-row">
           <label class="cabinet-checkbox-label" for="settingNoticeBellBadge">
             <input type="checkbox" class="cabinet-setting-checkbox" id="settingNoticeBellBadge" ${noticeBellBadgeState ? 'checked' : ''}>
             <div class="cabinet-checkbox-body">
               <span class="cabinet-checkbox-title">Світловий індикатор нових оголошень на значку дзвіночка (🔔)</span>
               <span class="cabinet-checkbox-desc">Показувати цяточку біля дзвіночка на сайті, коли з'явилися нові повідомлення або корисні ресурси.</span>
+            </div>
+          </label>
+        </div>
+
+        <div class="cabinet-setting-checkbox-row mb-0">
+          <label class="cabinet-checkbox-label" for="settingShowSectionCubes">
+            <input type="checkbox" class="cabinet-setting-checkbox" id="settingShowSectionCubes" ${showSectionCubesState ? 'checked' : ''}>
+            <div class="cabinet-checkbox-body">
+              <span class="cabinet-checkbox-title">Показувати бонусні кубики у розділах каталогу</span>
+              <span class="cabinet-checkbox-desc">Відображати вузьку плашку з бонусним кубиком між картками на Головній та в 12 розділах кожні 2 години.</span>
             </div>
           </label>
         </div>
@@ -7086,6 +7431,7 @@ function renderSettingsTab() {
       const showLeaderboardVal = Boolean(container.querySelector('#settingShowLeaderboard')?.checked);
       const openNewTabVal = Boolean(container.querySelector('#settingOpenNewTab')?.checked);
       const noticeBellBadgeVal = Boolean(container.querySelector('#settingNoticeBellBadge')?.checked);
+      const showSectionCubesVal = Boolean(container.querySelector('#settingShowSectionCubes')?.checked);
 
       saveBtn.disabled = true;
       saveBtn.innerHTML = '<i class="fas fa-spinner fa-spin me-1"></i> Збереження...';
@@ -7101,14 +7447,14 @@ function renderSettingsTab() {
         showInLeaderboard: showLeaderboardVal,
         openInNewTab: openNewTabVal,
         noticeBellBadge: noticeBellBadgeVal,
+        showSectionCubes: showSectionCubesVal,
         updatedAt: new Date().toISOString()
       };
 
-      try {
-        localStorage.setItem('user_profile_' + currentUser.uid, JSON.stringify(userProfileSettings));
-      } catch (e) {}
+      saveLocalUserProfile();
 
       updateNoticeBellState();
+      syncSectionCubeSpot();
 
       try {
         await ensureFirebaseLoaded();
@@ -10034,6 +10380,20 @@ if (typeof initFirebaseAuthAndDb === 'function') {
     initFirebaseAuthAndDb();
   } catch (e) {
     console.warn("Помилка ініціалізації Firebase:", e);
+  }
+}
+
+if (typeof syncSectionCubeSpot === 'function') {
+  const initSectionCubes = () => {
+    syncSectionCubeSpot();
+    if (!sectionCubeSpotInterval) {
+      sectionCubeSpotInterval = setInterval(syncSectionCubeSpot, 60000);
+    }
+  };
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', initSectionCubes);
+  } else {
+    initSectionCubes();
   }
 }
 
