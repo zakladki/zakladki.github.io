@@ -4996,8 +4996,8 @@ let adminStatusFilter = 'all';
 
 // Глобальні змінні персональних закладок
 const DEFAULT_CARD_NAME = 'Основні закладки';
-const MAX_USER_CARDS = 12;        // Максимум 12 папок/карток на акаунт
-const MAX_USER_BOOKMARKS = 120;   // Максимум 120 збережених сайтів на акаунт
+const MAX_USER_CARDS = 10;        // Максимум 10 папок/карток на акаунт (базовий ліміт)
+const MAX_USER_BOOKMARKS = 100;   // Максимум 100 збережених сайтів на акаунт (базовий ліміт)
 const DAILY_ACTION_LIMIT = 100;   // Максимум 100 операцій на добу на акаунт (захист бази від спаму)
 let userBookmarksList = [];
 let userBookmarkCards = [DEFAULT_CARD_NAME];
@@ -7573,7 +7573,7 @@ function renderHintsTab() {
       <div class="cabinet-hints-header mb-3">
         <div class="d-flex align-items-center justify-content-between flex-wrap gap-2">
           <div>
-            <h5 class="font-weight-bold mb-1"><i class="fas fa-lightbulb text-warning me-2"></i>Корисні підказки та інструкції</h5>
+            <h5 class="font-weight-bold mb-1"><i class="fas fa-lightbulb text-warning mr-2" style="margin-right: 8px;"></i>Корисні підказки та інструкції</h5>
             <p class="text-muted small mb-0">Дізнайтеся, як максимально зручно користуватися персональними закладками та каталогом.</p>
           </div>
           <button type="button" class="btn btn-outline-secondary btn-sm" id="btnHintsBackDash">
@@ -7585,65 +7585,94 @@ function renderHintsTab() {
       <div class="cabinet-tips-list">
         <!-- Підказка 1 -->
         <div class="cabinet-tip-card">
-          <div class="cabinet-tip-badge tip-badge-blue">
-            <svg width="10" height="15" viewBox="0 0 10 15" fill="currentColor" style="display:inline-block; vertical-align:middle;"><circle cx="2.5" cy="2.5" r="1.6"/><circle cx="7.5" cy="2.5" r="1.6"/><circle cx="2.5" cy="7.5" r="1.6"/><circle cx="7.5" cy="7.5" r="1.6"/><circle cx="2.5" cy="12.5" r="1.6"/><circle cx="7.5" cy="12.5" r="1.6"/></svg>
-          </div>
-          <div class="cabinet-tip-body">
+          <div class="cabinet-tip-head">
+            <div class="cabinet-tip-badge tip-badge-blue">
+              <svg width="10" height="15" viewBox="0 0 10 15" fill="currentColor" style="display:inline-block; vertical-align:middle;"><circle cx="2.5" cy="2.5" r="1.6"/><circle cx="7.5" cy="2.5" r="1.6"/><circle cx="2.5" cy="7.5" r="1.6"/><circle cx="7.5" cy="7.5" r="1.6"/><circle cx="2.5" cy="12.5" r="1.6"/><circle cx="7.5" cy="12.5" r="1.6"/></svg>
+            </div>
             <div class="cabinet-tip-title">Сортування та зміна порядку карток</div>
-            <p class="cabinet-tip-desc">
-              Ви можете легко змінювати розташування карток перетягуванням. Затисніть квадратний значок із точками <strong><span class="d-inline-flex align-items-center justify-content-center px-1 rounded bg-secondary text-white" style="width:20px;height:20px;vertical-align:middle;"><svg width="8" height="12" viewBox="0 0 10 15" fill="currentColor"><circle cx="2.5" cy="2.5" r="1.6"/><circle cx="7.5" cy="2.5" r="1.6"/><circle cx="2.5" cy="7.5" r="1.6"/><circle cx="7.5" cy="7.5" r="1.6"/><circle cx="2.5" cy="12.5" r="1.6"/><circle cx="7.5" cy="12.5" r="1.6"/></svg></span></strong> ліворуч у шапці будь-якої картки та перетягніть її на бажане місце (працює мишкою на комп'ютері або дотиком на смартфоні). Новий порядок карток зберігається автоматично!
-            </p>
           </div>
+          <p class="cabinet-tip-desc">
+            Ви можете легко змінювати розташування карток перетягуванням. Затисніть квадратний значок із точками <strong><span class="d-inline-flex align-items-center justify-content-center px-1 rounded bg-secondary text-white" style="width:20px;height:20px;vertical-align:middle;"><svg width="8" height="12" viewBox="0 0 10 15" fill="currentColor"><circle cx="2.5" cy="2.5" r="1.6"/><circle cx="7.5" cy="2.5" r="1.6"/><circle cx="2.5" cy="7.5" r="1.6"/><circle cx="7.5" cy="7.5" r="1.6"/><circle cx="2.5" cy="12.5" r="1.6"/><circle cx="7.5" cy="12.5" r="1.6"/></svg></span></strong> ліворуч у шапці будь-якої картки та перетягніть її на бажане місце (працює мишкою на комп'ютері або дотиком на смартфоні). Новий порядок карток зберігається автоматично!
+          </p>
         </div>
 
         <!-- Підказка 2 -->
         <div class="cabinet-tip-card">
-          <div class="cabinet-tip-badge tip-badge-red">
-            <i class="fas fa-heart"></i>
-          </div>
-          <div class="cabinet-tip-body">
+          <div class="cabinet-tip-head">
+            <div class="cabinet-tip-badge tip-badge-red">
+              <i class="fas fa-heart"></i>
+            </div>
             <div class="cabinet-tip-title">Швидке додавання з каталогу «ТОП ЗАКЛАДКИ»</div>
-            <p class="cabinet-tip-desc">
-              Розгорніть опис будь-якого сайту на будь-якій сторінці нашого каталогу та натисніть на значок <strong>❤️</strong> ліворуч - обраний сайт миттєво збережеться у ваші закладки без необхідності копіювати посилання чи вводити назву вручну!
-            </p>
           </div>
+          <p class="cabinet-tip-desc">
+            Розгорніть опис будь-якого сайту на будь-якій сторінці нашого каталогу та натисніть на значок <strong>❤️</strong> ліворуч - обраний сайт миттєво збережеться у ваші закладки без необхідності копіювати посилання чи вводити назву вручну!
+          </p>
         </div>
 
         <!-- Підказка 3 -->
         <div class="cabinet-tip-card">
-          <div class="cabinet-tip-badge tip-badge-green">
-            <i class="fas fa-cloud-upload-alt"></i>
-          </div>
-          <div class="cabinet-tip-body">
+          <div class="cabinet-tip-head">
+            <div class="cabinet-tip-badge tip-badge-green">
+              <i class="fas fa-cloud-upload-alt"></i>
+            </div>
             <div class="cabinet-tip-title">Хмарна синхронізація на всіх пристроях</div>
-            <p class="cabinet-tip-desc">
-              Увійдіть через акаунт Google в 1 клік - ваші створені тематичні папки та всі збережені закладки будуть надійно збережені у хмарі та доступні на комп'ютері, смартфоні й планшеті одночасно.
-            </p>
           </div>
+          <p class="cabinet-tip-desc">
+            Увійдіть через акаунт Google в 1 клік - ваші створені тематичні папки та всі збережені закладки будуть надійно збережені у хмарі та доступні на комп'ютері, смартфоні й планшеті одночасно.
+          </p>
         </div>
 
         <!-- Підказка 4 -->
         <div class="cabinet-tip-card">
-          <div class="cabinet-tip-badge tip-badge-amber">
-            <i class="fas fa-dice"></i>
-          </div>
-          <div class="cabinet-tip-body">
+          <div class="cabinet-tip-head">
+            <div class="cabinet-tip-badge tip-badge-amber">
+              <i class="fas fa-dice"></i>
+            </div>
             <div class="cabinet-tip-title">Бонусні кубики у розділах та календар свят</div>
-            <p class="cabinet-tip-desc">
-              Щодня о 00:00 між картками каталогу з'являються <strong>4 знахідки на весь день</strong> (1 на Головній + 3 у випадкових розділах). У звичайні дні кожна знахідка дає <strong>+1 куб</strong>, а у святкові дати (з 00:00 до 23:59) перетворюється на справжній кидок кубика 1-6:
-            </p>
-            <div class="cabinet-holiday-tiers-list">
-              <div class="cabinet-holiday-tier-row tier-gold">
-                <span class="cabinet-holiday-tier-badge">Золотий ×5 (5-30)</span>
-                <span class="cabinet-holiday-tier-dates">Новий рік (01.01), Великдень (${easterDdMm ? `${easterDdMm}.${currentYear}` : 'авто'}), День Незалежності (24.08), День захисників України (01.10), Різдво (25.12).</span>
+          </div>
+          <p class="cabinet-tip-desc">
+            Щодня о 00:00 між картками каталогу з'являються <strong>4 знахідки на весь день</strong> (1 на Головній + 3 у випадкових розділах). У звичайні дні кожна знахідка дає <strong>+1 куб</strong>, а у святкові дати (з 00:00 до 23:59) перетворюється на справжній кидок кубика 1-6:
+          </p>
+          <div class="cabinet-holiday-tiers-list">
+            <div class="cabinet-holiday-tier-row tier-gold">
+              <div class="cabinet-holiday-tier-badge">
+                <div>Золотий КУБИК ×5</div>
+                <div class="cabinet-holiday-tier-range">(від 5 до 30 кубів)</div>
               </div>
-              <div class="cabinet-holiday-tier-row tier-silver">
-                <span class="cabinet-holiday-tier-badge">Срібний ×2 (2-12)</span>
-                <span class="cabinet-holiday-tier-dates">8 Березня (08.03), День пам'яті та перемоги (08.05), День Конституції (28.06), День Прапора (23.08), День Миколая та ЗСУ (06.12), Переддень Нового року (31.12).</span>
+              <div class="cabinet-holiday-tier-dates">
+                <div>• Новий рік (01.01)</div>
+                <div>• Великдень (${easterDdMm ? `${easterDdMm}.${currentYear}` : 'авто'})</div>
+                <div>• День Незалежності (24.08)</div>
+                <div>• День захисників України (01.10)</div>
+                <div>• Різдво (25.12)</div>
               </div>
-              <div class="cabinet-holiday-tier-row tier-bronze">
-                <span class="cabinet-holiday-tier-badge">Бронзовий ×1 (1-6)</span>
-                <span class="cabinet-holiday-tier-dates">День Соборності (22.01), День Валентина (14.02), День вишиванки (${vyshDdMm ? `${vyshDdMm}.${currentYear}` : '3-й чт травня'}), День захисту дітей (01.06), День знань (01.09), День Гідності (21.11).</span>
+            </div>
+            <div class="cabinet-holiday-tier-row tier-silver">
+              <div class="cabinet-holiday-tier-badge">
+                <div>Срібний КУБИК ×2</div>
+                <div class="cabinet-holiday-tier-range">(від 2 до 12 кубів)</div>
+              </div>
+              <div class="cabinet-holiday-tier-dates">
+                <div>• 8 Березня (08.03)</div>
+                <div>• День пам'яті та перемоги (08.05)</div>
+                <div>• День Конституції (28.06)</div>
+                <div>• День Прапора (23.08)</div>
+                <div>• День Миколая та ЗСУ (06.12)</div>
+                <div>• Переддень Нового року (31.12)</div>
+              </div>
+            </div>
+            <div class="cabinet-holiday-tier-row tier-bronze">
+              <div class="cabinet-holiday-tier-badge">
+                <div>Бронзовий КУБИК ×1</div>
+                <div class="cabinet-holiday-tier-range">(від 1 до 6 кубів)</div>
+              </div>
+              <div class="cabinet-holiday-tier-dates">
+                <div>• День Соборності (22.01)</div>
+                <div>• День Валентина (14.02)</div>
+                <div>• День вишиванки (${vyshDdMm ? `${vyshDdMm}.${currentYear}` : '3-й чт травня'})</div>
+                <div>• День захисту дітей (01.06)</div>
+                <div>• День знань (01.09)</div>
+                <div>• День Гідності (21.11)</div>
               </div>
             </div>
           </div>

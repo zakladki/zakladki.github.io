@@ -55,7 +55,7 @@ body {
   column-count: auto !important;
   column-gap: 0 !important;
   gap: 0 !important;
-  padding: 10px 1rem 1rem !important;
+  padding: 10px 1rem 0 !important;
 }
 
 .row.animated.fadeIn > .col-sm {
@@ -1739,14 +1739,29 @@ body.dark-mode .seo-category-guide.seo-guide-spoiler .seo-guide-text a {
 }
 @media (max-width: 767.98px) {
   .seo-category-guide.seo-guide-spoiler {
-    margin: 2px auto 12px;
-    padding: 7px 11px;
+    margin: 0 auto 12px;
+    padding: 8px 12px;
   }
   .seo-category-guide.seo-guide-spoiler[open] {
     padding: 9px 12px 11px;
   }
+  .seo-category-guide.seo-guide-spoiler .seo-guide-summary {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 5px;
+  }
+  .seo-category-guide.seo-guide-spoiler .seo-guide-summary-left {
+    width: 100%;
+    align-items: flex-start;
+  }
+  .seo-category-guide.seo-guide-spoiler .seo-guide-summary-left > i {
+    margin-top: 2px;
+  }
   .seo-category-guide.seo-guide-spoiler .seo-guide-title {
     white-space: normal;
+  }
+  .seo-category-guide.seo-guide-spoiler .seo-guide-summary-hint {
+    align-self: flex-end;
   }
 }
 
@@ -10954,7 +10969,8 @@ body.dark-mode .cubes-tier-mini.tier-gold { color: #fef08a; }
 ============================================================================ */
 .section-cube-spot-card {
   width: 100%;
-  margin-bottom: 20px;
+  margin-top: -10px;
+  margin-bottom: 10px;
   padding: 6px 8px;
   border-radius: 10px;
   border: 1px dashed rgba(245, 158, 11, 0.55);
@@ -10968,7 +10984,8 @@ body.dark-mode .cubes-tier-mini.tier-gold { color: #fef08a; }
 }
 @media (min-width: 768px) {
   .section-cube-spot-card {
-    margin-bottom: 10px;
+    margin-top: -4px;
+    margin-bottom: 6px;
   }
 }
 .section-cube-spot-card:hover {
@@ -11185,24 +11202,29 @@ body.dark-mode .section-cube-spot-card.is-holiday.tier-gold:not(.is-claimed) .se
   background: var(--card-bg, #ffffff);
   border: 1px solid var(--border-color, #e2e8f0);
   border-radius: 10px;
-  padding: 14px 16px;
+  padding: 13px 16px;
   display: flex;
-  align-items: flex-start;
-  gap: 14px;
+  flex-direction: column;
+  gap: 8px;
   box-shadow: 0 2px 6px -1px rgba(0, 0, 0, 0.05), 0 1px 3px -1px rgba(0, 0, 0, 0.03);
 }
 body.dark-mode .cabinet-tip-card {
   background: var(--card-bg, #1e293b);
   border-color: var(--border-color, #334155);
 }
+.cabinet-tip-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
 .cabinet-tip-badge {
-  width: 38px;
-  height: 38px;
-  border-radius: 10px;
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 1.1rem;
+  font-size: 0.98rem;
   flex-shrink: 0;
 }
 .tip-badge-blue { background: rgba(59, 130, 246, 0.12); color: #2563eb; }
@@ -11211,15 +11233,12 @@ body.dark-mode .cabinet-tip-card {
 .tip-badge-amber { background: rgba(245, 158, 11, 0.14); color: #d97706; }
 body.dark-mode .tip-badge-amber { background: rgba(245, 158, 11, 0.22); color: #fbbf24; }
 
-.cabinet-tip-body {
-  flex: 1;
-  min-width: 0;
-}
 .cabinet-tip-title {
   font-size: 0.92rem;
   font-weight: 800;
   color: var(--text-main, #0f172a);
-  margin-bottom: 4px;
+  line-height: 1.3;
+  margin-bottom: 0;
 }
 body.dark-mode .cabinet-tip-title {
   color: #f8fafc;
@@ -11235,38 +11254,61 @@ body.dark-mode .cabinet-tip-desc {
 }
 
 .cabinet-holiday-tiers-list {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  margin-top: 9px;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin-top: 4px;
+}
+@media (max-width: 767px) {
+  .cabinet-holiday-tiers-list {
+    grid-template-columns: 1fr;
+  }
 }
 .cabinet-holiday-tier-row {
   display: flex;
   flex-direction: column;
-  gap: 2px;
-  padding: 7px 10px;
+  gap: 6px;
+  padding: 9px 11px;
   border-radius: 8px;
-  font-size: 0.78rem;
-  line-height: 1.4;
-  border-left: 3px solid transparent;
+  font-size: 0.76rem;
+  line-height: 1.42;
+  border-top: 3px solid transparent;
 }
 .cabinet-holiday-tier-row.tier-gold {
   background: rgba(250, 204, 21, 0.16);
-  border-left-color: #eab308;
+  border-top-color: #eab308;
   color: #713f12;
 }
 .cabinet-holiday-tier-row.tier-silver {
   background: rgba(148, 163, 184, 0.14);
-  border-left-color: #64748b;
+  border-top-color: #64748b;
   color: #334155;
 }
 .cabinet-holiday-tier-row.tier-bronze {
   background: rgba(140, 72, 39, 0.1);
-  border-left-color: #8c4827;
+  border-top-color: #8c4827;
   color: #5c2b14;
 }
 .cabinet-holiday-tier-badge {
   font-weight: 800;
+  font-size: 0.76rem;
+  line-height: 1.3;
+  padding-bottom: 6px;
+  border-bottom: 1px solid rgba(15, 23, 42, 0.08);
+}
+.cabinet-holiday-tier-range {
+  font-size: 0.71rem;
+  font-weight: 700;
+  opacity: 0.88;
+  margin-top: 1px;
+}
+body.dark-mode .cabinet-holiday-tier-badge {
+  border-bottom-color: rgba(255, 255, 255, 0.1);
+}
+.cabinet-holiday-tier-dates {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
 }
 body.dark-mode .cabinet-holiday-tier-row.tier-gold {
   background: rgba(250, 204, 21, 0.14);
