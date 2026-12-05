@@ -5797,6 +5797,7 @@ function renderCubesRollModalBody(justLanded) {
   const displayTier = rolledToday ? lastTier : nextInfo.tier;
   const displayFace = rolledToday ? (lastFace || 6) : 5;
   const lastMult = lastTier === 'gold' ? 5 : (lastTier === 'silver' ? 2 : 1);
+  const seriesDayNum = rolledToday ? (((nextInfo.step - 1 + 7) % 7) + 1) : nextInfo.dayNum;
 
   const stepsHtml = Array.from({ length: 7 }, (_, idx) => {
     const cfg = getCubeRollConfigByStep(idx);
@@ -5808,9 +5809,16 @@ function renderCubesRollModalBody(justLanded) {
     else if (isCurrent) statusClass = 'is-current';
     else if (isNextTomorrow) statusClass = 'is-tomorrow';
 
+    const centerIconHtml = isDone
+      ? '<i class="fas fa-check" aria-hidden="true"></i>'
+      : (cfg.tier === 'gold'
+        ? '<i class="fas fa-crown" aria-hidden="true"></i>'
+        : '<i class="fas fa-cube" aria-hidden="true"></i>');
+
     return `
       <div class="cubes-streak-step tier-${cfg.tier} ${statusClass}" title="День ${cfg.dayNum}: ${cfg.tierName} (×${cfg.multiplier})">
         <span class="cubes-step-day">${cfg.dayNum}</span>
+        <span class="cubes-step-icon">${centerIconHtml}</span>
         <span class="cubes-step-mult">×${cfg.multiplier}</span>
       </div>
     `;
@@ -5827,8 +5835,8 @@ function renderCubesRollModalBody(justLanded) {
         <span class="cubes-stat-value" id="cubesModalTotalVal">${totalEarned} <small>кубів</small></span>
       </div>
       <div class="cubes-stat-box">
-        <span class="cubes-stat-label">${rolledToday ? 'Наступний крок' : 'Сьогоднішній крок'}</span>
-        <span class="cubes-stat-value">День ${nextInfo.dayNum} <small>/ 7</small></span>
+        <span class="cubes-stat-label">Крок серії</span>
+        <span class="cubes-stat-value">${seriesDayNum} <small>/ 7</small></span>
       </div>
     </div>
 
@@ -5853,14 +5861,14 @@ function renderCubesRollModalBody(justLanded) {
 
       <div class="cubes-roll-result ${rolledToday ? 'is-success' : ''}" id="cubesRollResultText">
         ${rolledToday && lastFace > 0
-          ? `Випало <strong>${lastFace}</strong> на ${getCubeTierPrepositionPhrase(lastTier)} (×${lastMult}) - <strong>+${lastReward} кубів!</strong>`
+          ? `Випало <strong>${lastFace}</strong> на ${getCubeTierPrepositionPhrase(lastTier)} (×${lastMult}): <strong>+${lastReward} кубів!</strong>`
           : `Натисніть кнопку нижче, щоб кинути <strong>${nextInfo.tierShort.toLowerCase()} кубик</strong>.`}
       </div>
 
       <button type="button" class="cubes-roll-action-btn ${readyToday ? `tier-${nextInfo.tier}` : 'is-disabled'}" id="btnPerformCubeRoll" ${readyToday ? '' : 'disabled'}>
         ${readyToday
           ? `<i class="fas fa-dice"></i> Кинути кубик (День ${nextInfo.dayNum}/7)`
-          : `<i class="fas fa-check-circle"></i> Сьогодні отримано · Завтра День ${nextInfo.dayNum}/7 (${nextInfo.tierShort})`}
+          : `<i class="fas fa-check-circle"></i> Сьогодні вже отримано`}
       </button>
     </div>
 
