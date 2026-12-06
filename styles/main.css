@@ -8840,6 +8840,101 @@ body.dark-mode .bm-top-divider {
   justify-content: space-between;
   gap: 6px;
 }
+.bm-top-limits-row {
+  padding: 4px 10px 5px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 0.71rem;
+  color: var(--text-muted, #64748b);
+  cursor: pointer;
+  transition: background-color 0.15s ease;
+}
+.bm-top-limits-row:hover {
+  background: rgba(59, 130, 246, 0.04);
+}
+body.dark-mode .bm-top-limits-row {
+  color: #94a3b8;
+}
+body.dark-mode .bm-top-limits-row:hover {
+  background: rgba(59, 130, 246, 0.08);
+}
+.bm-limit-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.bm-limit-chip strong {
+  color: var(--text-main, #334155);
+  font-family: monospace, system-ui, sans-serif;
+}
+body.dark-mode .bm-limit-chip strong {
+  color: #e2e8f0;
+}
+.bm-limit-chip.is-limit-full,
+.bm-limit-chip.is-limit-full strong {
+  color: #dc2626;
+}
+body.dark-mode .bm-limit-chip.is-limit-full,
+body.dark-mode .bm-limit-chip.is-limit-full strong {
+  color: #f87171;
+}
+.bm-modal-limit-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.bm-modal-limit-pill,
+.bm-modal-limit-bar {
+  font-size: 0.76rem;
+  color: var(--text-muted, #475569);
+  background: rgba(100, 116, 139, 0.08);
+  border: 1px solid rgba(100, 116, 139, 0.2);
+  border-radius: 7px;
+  padding: 3px 8px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+}
+.bm-modal-limit-bar {
+  display: flex;
+  justify-content: space-between;
+  padding: 6px 10px;
+  margin-bottom: 10px;
+}
+.bm-modal-limit-pill strong,
+.bm-modal-limit-bar strong {
+  color: var(--text-main, #0f172a);
+  font-family: monospace, system-ui, sans-serif;
+}
+body.dark-mode .bm-modal-limit-pill,
+body.dark-mode .bm-modal-limit-bar {
+  background: rgba(148, 163, 184, 0.12);
+  border-color: rgba(148, 163, 184, 0.24);
+  color: #cbd5e1;
+}
+body.dark-mode .bm-modal-limit-pill strong,
+body.dark-mode .bm-modal-limit-bar strong {
+  color: #f8fafc;
+}
+.bm-modal-limit-pill.is-limit-full,
+.bm-modal-limit-pill.is-limit-full strong,
+.bm-modal-limit-bar.is-limit-full,
+.bm-modal-limit-bar.is-limit-full strong {
+  color: #dc2626;
+  border-color: rgba(220, 38, 38, 0.35);
+  background: rgba(220, 38, 38, 0.08);
+}
+body.dark-mode .bm-modal-limit-pill.is-limit-full,
+body.dark-mode .bm-modal-limit-pill.is-limit-full strong,
+body.dark-mode .bm-modal-limit-bar.is-limit-full,
+body.dark-mode .bm-modal-limit-bar.is-limit-full strong {
+  color: #fca5a5;
+}
 
 /* Кнопки дій у панелі */
 .bm-cards-cap-actions {
@@ -10062,9 +10157,6 @@ body.dark-mode .dash-metric-label {
     padding: 9px 10px;
     gap: 5px;
   }
-  .cabinet-dash-metric-card.metric-cloud {
-    grid-column: 1 / -1;
-  }
 }
 
 .cabinet-dash-section {
@@ -10134,6 +10226,7 @@ body.dark-mode .cabinet-dash-action-btn:hover {
 .action-add .action-btn-icon { background: rgba(59, 130, 246, 0.12); color: #2563eb; }
 .action-cubes .action-btn-icon { background: rgba(245, 158, 11, 0.14); color: #d97706; }
 .cabinet-dash-action-btn.action-cubes.is-roll-ready {
+  position: relative;
   border-color: rgba(245, 158, 11, 0.48);
   background: linear-gradient(135deg, rgba(245, 158, 11, 0.08) 0%, rgba(255, 255, 255, 0) 75%);
 }
@@ -10166,6 +10259,113 @@ body.dark-mode .action-btn-title {
 }
 body.dark-mode .action-btn-sub {
   color: #94a3b8;
+}
+
+.metric-section-finds .dash-metric-icon {
+  background: rgba(59, 130, 246, 0.12);
+  color: #2563eb;
+}
+body.dark-mode .metric-section-finds .dash-metric-icon {
+  background: rgba(59, 130, 246, 0.2);
+  color: #60a5fa;
+}
+
+.cabinet-ready-corner-dot {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: #10b981;
+  box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.7);
+  animation: userDotPulseGreen 2s infinite cubic-bezier(0.4, 0, 0.6, 1);
+}
+
+.cabinet-daily-roll-alert {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  border: 1px solid rgba(16, 185, 129, 0.42);
+  background: linear-gradient(135deg, rgba(16, 185, 129, 0.1) 0%, rgba(245, 158, 11, 0.08) 100%);
+  cursor: pointer;
+  transition: transform 0.15s ease, box-shadow 0.15s ease;
+}
+.cabinet-daily-roll-alert:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 4px 12px rgba(16, 185, 129, 0.16);
+}
+body.dark-mode .cabinet-daily-roll-alert {
+  background: linear-gradient(135deg, rgba(16, 185, 129, 0.16) 0%, rgba(245, 158, 11, 0.12) 100%);
+  border-color: rgba(52, 211, 153, 0.4);
+}
+.cabinet-daily-roll-alert-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.cabinet-daily-roll-pulse {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: #10b981;
+  flex-shrink: 0;
+  animation: userDotPulseGreen 2s infinite cubic-bezier(0.4, 0, 0.6, 1);
+}
+.cabinet-daily-roll-icon {
+  font-size: 1.15rem;
+  color: #d97706;
+  flex-shrink: 0;
+}
+body.dark-mode .cabinet-daily-roll-icon {
+  color: #fbbf24;
+}
+.cabinet-daily-roll-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.cabinet-daily-roll-title {
+  font-size: 0.85rem;
+  font-weight: 800;
+  color: #065f46;
+  line-height: 1.25;
+}
+body.dark-mode .cabinet-daily-roll-title {
+  color: #a7f3d0;
+}
+.cabinet-daily-roll-sub {
+  font-size: 0.74rem;
+  font-weight: 600;
+  color: var(--text-muted, #475569);
+  line-height: 1.25;
+}
+body.dark-mode .cabinet-daily-roll-sub {
+  color: #cbd5e1;
+}
+.cabinet-daily-roll-cta {
+  flex-shrink: 0;
+  padding: 6px 12px;
+  border-radius: 8px;
+  background: linear-gradient(135deg, #10b981 0%, #059669 100%);
+  color: #ffffff;
+  font-size: 0.78rem;
+  font-weight: 800;
+  box-shadow: 0 2px 7px rgba(16, 185, 129, 0.28);
+}
+@media (max-width: 576px) {
+  .cabinet-daily-roll-alert {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+  }
+  .cabinet-daily-roll-cta {
+    text-align: center;
+  }
 }
 
 .cabinet-dash-metric-card.metric-points.is-clickable {

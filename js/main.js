@@ -6945,12 +6945,33 @@ function renderDashboardTab() {
   const userCubesTotal = getUserCubesTotalEarned();
   const readyToday = canRollCubesToday();
   const nextRollInfo = getNextCubeRollInfo();
+  const todayKey = getLocalDateKey();
+  const sectionTotalSpots = 1 + SECTION_CUBE_DAILY_SECTION_COUNT;
+  const sectionFoundCount = currentUser
+    ? Math.min(sectionTotalSpots, getDailyFoundSectionPages(userProfileSettings, todayKey).length)
+    : 0;
+  const sectionHoliday = getSectionCubeHolidayInfo(todayKey);
 
   container.innerHTML = `
     <div class="cabinet-dashboard-wrap">
+      ${currentUser && readyToday ? `
+        <div class="cabinet-daily-roll-alert tier-${nextRollInfo.tier}" id="btnDashBannerRollCubes" role="button" tabindex="0">
+          <div class="cabinet-daily-roll-alert-left">
+            <span class="cabinet-daily-roll-pulse" aria-hidden="true"></span>
+            <i class="fas fa-dice cabinet-daily-roll-icon" aria-hidden="true"></i>
+            <div class="cabinet-daily-roll-text">
+              <span class="cabinet-daily-roll-title">Ви ще не забрали щоденний кидок кубика!</span>
+              <span class="cabinet-daily-roll-sub">Доступний ${nextRollInfo.tierName.toLowerCase()} · День ${nextRollInfo.dayNum} із 7</span>
+            </div>
+          </div>
+          <span class="cabinet-daily-roll-cta">Кинути кубик</span>
+        </div>
+      ` : ''}
+
       <!-- Сітка карток показників (Метрики) -->
       <div class="cabinet-dash-metrics-grid">
         <div class="cabinet-dash-metric-card metric-points is-clickable ${readyToday ? 'is-roll-ready' : ''}" id="btnDashCubesMetric" role="button" tabindex="0" title="${currentUser ? 'Натисніть, щоб відкрити вікно кидка кубика' : 'Увійдіть через Google, щоб отримувати куби'}">
+          ${readyToday ? '<span class="cabinet-ready-corner-dot" aria-hidden="true" title="Доступний щоденний кидок"></span>' : ''}
           <div class="dash-metric-top">
             <div class="dash-metric-icon"><i class="fas fa-cubes"></i></div>
             <div class="dash-metric-value">${userCubes} <span class="dash-metric-unit">кубів</span></div>
@@ -7016,6 +7037,23 @@ function renderDashboardTab() {
             </div>
           </div>
         </div>
+
+        <div class="cabinet-dash-metric-card metric-section-finds">
+          <div class="dash-metric-top">
+            <div class="dash-metric-icon"><i class="fas fa-search-plus"></i></div>
+            <div class="dash-metric-value">${sectionFoundCount} <span class="dash-metric-unit">/ ${sectionTotalSpots}</span></div>
+          </div>
+          <div class="dash-metric-data">
+            <div class="dash-metric-label">Знахідки у розділах</div>
+            <div class="dash-metric-hint ${sectionFoundCount < sectionTotalSpots ? 'text-primary' : 'text-success'}">
+              ${!currentUser
+                ? '1 на Головній + 3 у розділах'
+                : (sectionFoundCount >= sectionTotalSpots
+                  ? 'Усі 4 на сьогодні зібрано!'
+                  : `Залишилось ${sectionTotalSpots - sectionFoundCount} · ${sectionHoliday ? `${sectionHoliday.tierLabel} (×${sectionHoliday.multiplier})` : '+1 куб'}`)}
+            </div>
+          </div>
+        </div>
       </div>
 
       <!-- Швидкі дії -->
@@ -7040,6 +7078,7 @@ function renderDashboardTab() {
 
           ${currentUser ? `
             <button type="button" class="cabinet-dash-action-btn action-cubes ${readyToday ? 'is-roll-ready' : ''}" id="btnDashRollCubes">
+              ${readyToday ? '<span class="cabinet-ready-corner-dot" aria-hidden="true"></span>' : ''}
               <div class="action-btn-icon"><i class="fas fa-dice"></i></div>
               <div class="action-btn-text">
                 <span class="action-btn-title">${readyToday ? 'Кинути кубик дня' : 'Куби активності'}</span>
@@ -7155,6 +7194,17 @@ function renderDashboardTab() {
   if (cubesMetricCard) {
     cubesMetricCard.onclick = openCubesRollModal;
     cubesMetricCard.onkeydown = (e) => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        openCubesRollModal();
+      }
+    };
+  }
+
+  const dashBannerRoll = container.querySelector('#btnDashBannerRollCubes');
+  if (dashBannerRoll) {
+    dashBannerRoll.onclick = openCubesRollModal;
+    dashBannerRoll.onkeydown = (e) => {
       if (e.key === 'Enter' || e.key === ' ') {
         e.preventDefault();
         openCubesRollModal();
@@ -8981,10 +9031,16 @@ function openChooseCardForBookmarkModal(linkName, cleanUrl, description) {
 }
 
 function openCreateCardModal() {
+  const cardsCountNow = (userBookmarkCards && userBookmarkCards.length) ? userBookmarkCards.length : 1;
   showCustomModal({
     title: '➕ Створити нову картку',
     bodyHtml: `
-      <p class="small text-muted mb-2">Введіть назву для вашої нової тематичної картки закладок:</p>
+      <div class="bm-modal-limit-header">
+        <span class="small text-muted">Введіть назву нової тематичної картки:</span>
+        <span class="bm-modal-limit-pill ${cardsCountNow >= MAX_USER_CARDS ? 'is-limit-full' : ''}">
+          Папки: <strong>${cardsCountNow}/${MAX_USER_CARDS}</strong>
+        </span>
+      </div>
       <input type="text" id="newCardNameInput" class="form-control" placeholder="Наприклад: 💼 Робота, 🛒 Покупки, 🎵 Музика, 📰 Новини" autofocus>
       <div id="createCardModalAlert" style="display: none;" class="alert py-2 px-3 mt-2 mb-0 small font-weight-bold" role="alert"></div>
     `,
@@ -9095,9 +9151,14 @@ function openAddBookmarkModal(defaultCard = '') {
     <option value="${escapeHtml(c)}" ${c === targetCard ? 'selected' : ''}>${escapeHtml(c)}</option>
   `).join('');
 
+  const bookmarksCountNow = (userBookmarksList && userBookmarksList.length) ? userBookmarksList.length : 0;
   showCustomModal({
     title: '❤️ Додати сайт у закладки',
     bodyHtml: `
+      <div class="bm-modal-limit-bar ${bookmarksCountNow >= MAX_USER_BOOKMARKS ? 'is-limit-full' : ''}">
+        <span><i class="fas fa-globe"></i> Ліміт збережених сайтів</span>
+        <span><strong>${bookmarksCountNow}/${MAX_USER_BOOKMARKS}</strong></span>
+      </div>
       <div id="addBmModalAlert" style="display: none;" class="alert py-2 px-3 mb-2 small font-weight-bold" role="alert"></div>
       <!-- Пропозиція 1 (вгорі): Додати сайт власноруч -->
       <div class="bm-add-choice-card" id="bmChoiceManualCard">
@@ -10044,6 +10105,8 @@ async function renderBookmarksPage() {
     }
 
     const dailyCount = getDailyActionsCount();
+    const cardsCount = (userBookmarkCards && userBookmarkCards.length) ? userBookmarkCards.length : 1;
+    const bookmarksCount = (userBookmarksList && userBookmarksList.length) ? userBookmarksList.length : 0;
     const userCubes = getUserCubesBalance();
     const cubesRollReady = canRollCubesToday();
     const nextCubeInfo = getNextCubeRollInfo();
@@ -10084,13 +10147,22 @@ async function renderBookmarksPage() {
                 <button type="button" class="btn btn-danger btn-sm font-weight-bold bm-cap-btn bm-cap-btn-card" onclick="openCreateCardModal()" title="Створити нову тематичну папку / картку">
                   Створити папку
                 </button>
+                <button type="button" class="bm-cap-hints-btn" onclick="openUserCabinetModal('hints')" title="Корисні підказки (відкрити в Особистому кабінеті)" aria-label="Підказки">
+                  <i class="fas fa-question"></i>
+                </button>
                 <button type="button" class="btn btn-primary btn-sm font-weight-bold bm-cap-btn bm-cap-btn-add" onclick="openAddBookmarkModal()" title="Додати новий сайт у закладки">
                   Додати сайт
                 </button>
               </div>
-              <button type="button" class="bm-cap-hints-btn" onclick="openUserCabinetModal('hints')" title="Корисні підказки (відкрити в Особистому кабінеті)" aria-label="Підказки">
-                <i class="fas fa-question"></i>
-              </button>
+            </div>
+            <div class="bm-top-divider"></div>
+            <div class="bm-top-limits-row" onclick="openUserCabinetModal('dashboard')" title="Використання лімітів закладок. Натисніть, щоб відкрити Дашборд">
+              <span class="bm-limit-chip ${cardsCount >= MAX_USER_CARDS ? 'is-limit-full' : ''}">
+                <i class="fas fa-folder"></i> Папки: <strong>${cardsCount}/${MAX_USER_CARDS}</strong>
+              </span>
+              <span class="bm-limit-chip ${bookmarksCount >= MAX_USER_BOOKMARKS ? 'is-limit-full' : ''}">
+                <i class="fas fa-globe"></i> Сайти: <strong>${bookmarksCount}/${MAX_USER_BOOKMARKS}</strong>
+              </span>
             </div>
           </div>
           ${renderColumnHtml(colCards[0])}
