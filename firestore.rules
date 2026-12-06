@@ -2,23 +2,27 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
 
+    function isAdmin() {
+      return request.auth != null
+        && request.auth.token.email == 'weber515sis@gmail.com'
+        && request.auth.token.email_verified == true;
+    }
+
     // 1. Користувачі та їхні збережені закладки
-    // Кожен авторизований користувач має доступ виключно до свого документа
+    // Кожен авторизований користувач має доступ виключно до свого документа;
+    // Адміністратор може переглядати профільні метадані користувачів для нарахування нагород.
     match /users/{userId} {
-      allow read, write: if request.auth != null && request.auth.uid == userId;
+      allow read: if request.auth != null && (request.auth.uid == userId || isAdmin());
+      allow write: if request.auth != null && request.auth.uid == userId;
     }
 
     // 2. Замовлення на додавання сайтів / рекламу
-    // Створити заявку може будь-який відвідувач сайту
-    // Читати та редагувати статус може адміністратор (або авторизований автор заявки)
     match /orders/{orderId} {
       allow create: if true;
       allow read, update, delete: if request.auth != null;
     }
 
     // 3. Реферальна система (заявки на +50 кубів за запрошеного друга)
-    // Запрошений друг може створити 1 заявку лише для свого UID і не може запросити сам себе.
-    // Запрошувач може прочитати свої заявки та один раз підтвердити їх у статусі claimed / limit_reached.
     match /referral_claims/{friendUid} {
       allow read: if request.auth != null
         && (resource.data.inviterUid == request.auth.uid || resource.data.friendUid == request.auth.uid);
@@ -47,6 +51,66 @@ service cloud.firestore {
         && request.resource.data.status in ['claimed', 'limit_reached'];
 
       allow delete: if false;
+    }
+
+    // 4. Прозора річна скарбниця кубів (10 000 кубів на рік)
+    match /treasury_stats/{yearId} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+
+    match /treasury_ledger/{entryId} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+
+    // 5. Персональні нагороди від адміністратора (за баги, допомогу проєкту, призи)
+    match /cube_grants/{grantId} {
+      allow read: if request.auth != null && (
+        isAdmin()
+        || resource.data.targetUid == request.auth.uid
+        || (resource.data.targetEmail != null && resource.data.targetEmail == request.auth.token.email)
+      );
+      allow create, delete: if isAdmin();
+      allow update: if isAdmin() || (
+        request.auth != null
+        && resource.data.status == 'pending'
+        && (resource.data.targetUid == request.auth.uid || (resource.data.targetEmail != null && resource.data.targetEmail == request.auth.token.email))
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'claimedAt', 'claimedByUid'])
+        && request.resource.data.status == 'claimed'
+        && request.resource.data.claimedByUid == request.auth.uid
+      );
+    }
+
+    // 6. Промокоди зі скарбниці (для Telegram-чату та швидких дропів на сайті)
+    match /cube_promocodes/{codeId} {
+      allow get: if true;
+      allow list: if isAdmin()
+        || (resource.data.isSiteDrop == true && resource.data.active == true);
+      allow create, delete: if isAdmin();
+      allow update: if isAdmin() || (
+        request.auth != null
+        && resource.data.active == true
+        && resource.data.usedCount < resource.data.maxUses
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['usedCount', 'lastClaimedAt'])
+        && request.resource.data.usedCount == resource.data.usedCount + 1
+      );
+    }
+
+    // 7. Прозорий реєстр активацій промокодів (1 активація на користувача на код)
+    match /cube_promocode_claims/{claimId} {
+      allow read: if true;
+      allow create: if request.auth != null
+        && claimId == (request.resource.data.code + '_' + request.auth.uid)
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.keys().hasAll(['code', 'uid', 'userName', 'amount', 'reason', 'year', 'claimedAt'])
+        && request.resource.data.keys().hasOnly(['code', 'uid', 'userName', 'amount', 'reason', 'year', 'claimedAt'])
+        && request.resource.data.amount is int
+        && request.resource.data.amount > 0
+        && request.resource.data.amount <= 1000
+        && exists(/databases/$(database)/documents/cube_promocodes/$(request.resource.data.code))
+        && get(/databases/$(database)/documents/cube_promocodes/$(request.resource.data.code)).data.amount == request.resource.data.amount;
+      allow update, delete: if false;
     }
 
     // Заборона доступу до всіх інших неоголошених колекцій

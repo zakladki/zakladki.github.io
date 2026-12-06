@@ -5235,6 +5235,10 @@ async function initFirebaseAuthAndDb() {
         updateDailyActionsCounters();
         syncAllCubesUI();
         syncSectionCubeSpot();
+        if (currentUser) {
+          syncPendingAdminCubeGrants();
+        }
+        syncSitePromoDropSpot();
         const cabinetBackdrop = document.getElementById('userCabinetBackdrop');
         if (cabinetBackdrop && cabinetBackdrop.classList.contains('show')) {
           renderUserCabinetContent();
@@ -5249,11 +5253,13 @@ async function initFirebaseAuthAndDb() {
     } catch (err) {
       isFirebaseAuthSettled = true;
       syncSectionCubeSpot();
+      syncSitePromoDropSpot();
       console.warn("Помилка ініціалізації Firebase:", err);
     }
   } else {
     isFirebaseAuthSettled = true;
     syncSectionCubeSpot();
+    syncSitePromoDropSpot();
   }
   ensureAuthNavButton();
   syncBookmarksNav();
@@ -5520,6 +5526,7 @@ function openUserCabinetModal(tab) {
   document.body.style.overflow = 'hidden';
   if (currentUser) {
     syncInviterReferralClaims(false);
+    syncPendingAdminCubeGrants();
   }
 }
 
@@ -5536,11 +5543,18 @@ function closeUserCabinetModal() {
 
 const REFERRAL_REWARD_CUBES = 50;
 const REFERRAL_MONTHLY_LIMIT = 10;
+const TREASURY_ANNUAL_LIMIT = 10000;
+const TREASURY_SINGLE_GRANT_MAX = 500;
+const TREASURY_PROMO_MAX_TOTAL = 2000;
 const PENDING_REF_STORAGE_KEY = 'topz_pending_ref_uid';
 const SHOW_SECTION_CUBES_PREF_KEY = 'topz_show_section_cubes';
 const SECTION_CUBES_STATE_KEY = 'topz_section_cubes_state';
 const SECTION_CUBE_PAGES = ['social', 'news', 'media', 'games', 'communal', 'bank', 'market', 'shops', 'others', 'city', 'ai', 'programs'];
 const SECTION_CUBE_DAILY_SECTION_COUNT = 3;
+
+let treasuryRulesNoticeNeeded = false;
+let currentAdminSubTab = 'orders';
+let isSyncingAdminGrants = false;
 
 const SECTION_CUBE_HOLIDAY_TIERS = {
   bronze: { multiplier: 1, tierLabel: 'Бронзовий кубик' },
@@ -6071,6 +6085,630 @@ async function syncInviterReferralClaims(forceRefresh = false) {
   }
 }
 
+function getTreasuryYearKey() {
+  return String(new Date().getFullYear());
+}
+
+function maskEmailForPublicLedger(email) {
+  const clean = String(email || '').trim();
+  const atIdx = clean.indexOf('@');
+  if (atIdx <= 0) return clean ? '***' : '';
+  const local = clean.slice(0, atIdx);
+  const domain = clean.slice(atIdx);
+  if (local.length <= 2) return `${local[0] || '*'}***${domain}`;
+  return `${local.slice(0, 3)}***${domain}`;
+}
+
+function formatTreasuryRecipientLabel(name, email) {
+  const cleanName = String(name || '').trim();
+  if (cleanName) return cleanName;
+  const masked = maskEmailForPublicLedger(email);
+  return masked || 'Користувач';
+}
+
+function getClaimedPromoCodesLocal(uid) {
+  if (!uid) return [];
+  try {
+    const raw = localStorage.getItem(`topz_claimed_promos_${uid}`);
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed : [];
+  } catch (e) {
+    return [];
+  }
+}
+
+function markPromoCodeClaimedLocal(uid, code) {
+  if (!uid || !code) return;
+  const normalized = String(code).trim().toUpperCase();
+  const list = getClaimedPromoCodesLocal(uid);
+  if (!list.includes(normalized)) {
+    list.push(normalized);
+    try {
+      localStorage.setItem(`topz_claimed_promos_${uid}`, JSON.stringify(list.slice(-80)));
+    } catch (e) {}
+  }
+}
+
+async function syncPendingAdminCubeGrants() {
+  if (!firebaseDb || !currentUser || isSyncingAdminGrants) return;
+  isSyncingAdminGrants = true;
+  try {
+    const queries = [
+      firebaseDb.collection('cube_grants').where('targetUid', '==', currentUser.uid).get()
+    ];
+    if (currentUser.email) {
+      queries.push(
+        firebaseDb.collection('cube_grants').where('targetEmail', '==', currentUser.email.toLowerCase().trim()).get()
+      );
+    }
+    const snaps = await Promise.all(queries.map(p => p.catch(() => null)));
+    const docsMap = new Map();
+    snaps.forEach(snap => {
+      if (!snap) return;
+      snap.forEach(doc => {
+        if (!docsMap.has(doc.id)) {
+          docsMap.set(doc.id, { ref: doc.ref, data: doc.data() || {} });
+        }
+      });
+    });
+
+    const pendingGrants = Array.from(docsMap.values()).filter(item => item.data.status === 'pending' && (Number(item.data.amount) || 0) > 0);
+    if (pendingGrants.length === 0) return;
+
+    let addedTotal = 0;
+    const reasons = [];
+    const nowIso = new Date().toISOString();
+
+    for (const item of pendingGrants) {
+      try {
+        await item.ref.update({
+          status: 'claimed',
+          claimedAt: nowIso,
+          claimedByUid: currentUser.uid
+        });
+        const amt = Math.max(0, Math.floor(Number(item.data.amount) || 0));
+        addedTotal += amt;
+        if (item.data.reason) reasons.push(String(item.data.reason));
+      } catch (uErr) {
+        console.warn('Помилка зарахування нагороди адміністратора:', uErr);
+      }
+    }
+
+    if (addedTotal > 0) {
+      loadCachedUserProfile();
+      userProfileSettings = {
+        ...userProfileSettings,
+        cubesBalance: getUserCubesBalance() + addedTotal,
+        cubesTotalEarned: getUserCubesTotalEarned() + addedTotal,
+        updatedAt: nowIso
+      };
+      saveLocalUserProfile();
+      await firebaseDb.collection('users').doc(currentUser.uid).set({
+        profile: userProfileSettings,
+        updatedAt: nowIso
+      }, { merge: true }).catch(() => {});
+
+      syncAllCubesUI();
+      renderBookmarksPage();
+      const cabinetBackdrop = document.getElementById('userCabinetBackdrop');
+      if (cabinetBackdrop && cabinetBackdrop.classList.contains('show')) {
+        renderUserCabinetContent();
+      }
+      const cubesModalBackdrop = document.getElementById('cubesRollModalBackdrop');
+      if (cubesModalBackdrop && cubesModalBackdrop.classList.contains('show')) {
+        renderCubesRollModalBody();
+      }
+
+      const reasonHint = reasons.length > 0 ? reasons[0] : 'Нагорода зі скарбниці проєкту';
+      const toastHtml = `<div class="custom-toast-title">Нагорода від адміністратора: +${addedTotal} ${formatSectionCubesWord(addedTotal)}!</div><div class="custom-toast-sub">${escapeHtml(reasonHint)}</div>`;
+      showQuickToast(toastHtml, 'success', {
+        duration: 15000,
+        closeable: true,
+        showProgress: true
+      });
+    }
+  } catch (err) {
+    if (err && err.code === 'permission-denied') {
+      treasuryRulesNoticeNeeded = true;
+    }
+  } finally {
+    isSyncingAdminGrants = false;
+  }
+}
+
+async function redeemTreasuryPromocode(rawCode, source = 'manual') {
+  const code = String(rawCode || '').trim().toUpperCase();
+  if (!code || !/^[A-Z0-9_-]{3,28}$/.test(code)) {
+    showQuickToast('Введіть коректний промокод (латинські літери, цифри або дефіс).', 'warning');
+    return false;
+  }
+  if (!currentUser) {
+    showQuickToast(`Увійдіть через Google, щоб активувати промокод ${code}!`, 'info');
+    loginWithGoogle();
+    return false;
+  }
+  if (!firebaseDb) {
+    showQuickToast('База даних ще завантажується. Спробуйте за секунду.', 'warning');
+    return false;
+  }
+
+  const promoRef = firebaseDb.collection('cube_promocodes').doc(code);
+  const claimId = `${code}_${currentUser.uid}`;
+  const claimRef = firebaseDb.collection('cube_promocode_claims').doc(claimId);
+  const nowIso = new Date().toISOString();
+  const userName = (currentUser.displayName || '').trim() || maskEmailForPublicLedger(currentUser.email || '') || 'Користувач';
+
+  try {
+    const result = await firebaseDb.runTransaction(async (tx) => {
+      const promoSnap = await tx.get(promoRef);
+      if (!promoSnap.exists) {
+        throw new Error('PROMO_NOT_FOUND');
+      }
+      const promo = promoSnap.data() || {};
+      if (!promo.active) {
+        throw new Error('PROMO_INACTIVE');
+      }
+      if (promo.expiresAt && new Date(promo.expiresAt).getTime() <= Date.now()) {
+        throw new Error('PROMO_EXPIRED');
+      }
+      const claimSnap = await tx.get(claimRef);
+      if (claimSnap.exists) {
+        throw new Error('PROMO_ALREADY_CLAIMED');
+      }
+      const usedCount = Number(promo.usedCount) || 0;
+      const maxUses = Number(promo.maxUses) || 1;
+      if (usedCount >= maxUses) {
+        throw new Error('PROMO_EXHAUSTED');
+      }
+
+      const amount = Math.max(1, Math.floor(Number(promo.amount) || 0));
+      tx.update(promoRef, {
+        usedCount: usedCount + 1,
+        lastClaimedAt: nowIso
+      });
+      tx.set(claimRef, {
+        code,
+        uid: currentUser.uid,
+        userName: userName.slice(0, 80),
+        amount,
+        reason: String(promo.reason || 'Промокод зі скарбниці').slice(0, 140),
+        year: String(promo.year || getTreasuryYearKey()),
+        claimedAt: nowIso
+      });
+
+      return {
+        amount,
+        reason: String(promo.reason || 'Промокод зі скарбниці'),
+        remainingAfter: Math.max(0, maxUses - (usedCount + 1)),
+        maxUses
+      };
+    });
+
+    markPromoCodeClaimedLocal(currentUser.uid, code);
+    loadCachedUserProfile();
+    userProfileSettings = {
+      ...userProfileSettings,
+      cubesBalance: getUserCubesBalance() + result.amount,
+      cubesTotalEarned: getUserCubesTotalEarned() + result.amount,
+      updatedAt: nowIso
+    };
+    saveLocalUserProfile();
+    await firebaseDb.collection('users').doc(currentUser.uid).set({
+      profile: userProfileSettings,
+      updatedAt: nowIso
+    }, { merge: true }).catch(() => {});
+
+    removeSitePromoDropElement();
+    syncAllCubesUI();
+    renderBookmarksPage();
+    const cabinetBackdrop = document.getElementById('userCabinetBackdrop');
+    if (cabinetBackdrop && cabinetBackdrop.classList.contains('show')) {
+      renderUserCabinetContent();
+    }
+    const modalBackdrop = document.getElementById('cubesRollModalBackdrop');
+    if (modalBackdrop && modalBackdrop.classList.contains('show')) {
+      renderCubesRollModalBody();
+    }
+    const treasuryBackdrop = document.getElementById('treasuryModalBackdrop');
+    if (treasuryBackdrop && treasuryBackdrop.classList.contains('show')) {
+      renderTreasuryModalBody();
+    }
+
+    const rewardWord = formatSectionCubesWord(result.amount);
+    const toastMsg = `<div class="custom-toast-title">Промокод ${escapeHtml(code)} активовано!</div><div class="custom-toast-sub">Нараховано +${result.amount} ${rewardWord} зі скарбниці · ${escapeHtml(result.reason)}</div>`;
+    showQuickToast(toastMsg, 'success', {
+      duration: 15000,
+      closeable: true,
+      showProgress: true
+    });
+    return true;
+  } catch (err) {
+    const codeMsg = err && err.message ? err.message : '';
+    if (codeMsg === 'PROMO_NOT_FOUND') {
+      showQuickToast(`Промокод «${code}» не знайдено.`, 'warning');
+    } else if (codeMsg === 'PROMO_INACTIVE') {
+      showQuickToast(`Промокод «${code}» уже завершено або закрито.`, 'warning');
+    } else if (codeMsg === 'PROMO_EXPIRED') {
+      showQuickToast(`Термін дії промокоду «${code}» завершився.`, 'warning');
+    } else if (codeMsg === 'PROMO_ALREADY_CLAIMED') {
+      markPromoCodeClaimedLocal(currentUser.uid, code);
+      if (source === 'site_drop') removeSitePromoDropElement();
+      showQuickToast('Ви вже активували цей промокод раніше!', 'info');
+    } else if (codeMsg === 'PROMO_EXHAUSTED') {
+      if (source === 'site_drop') removeSitePromoDropElement();
+      showQuickToast('На жаль, усі місця за цим промокодом вже розібрали!', 'warning');
+    } else if (err && err.code === 'permission-denied') {
+      treasuryRulesNoticeNeeded = true;
+      showQuickToast('Оновіть правила безпеки Firestore (firestore.rules) для активації промокодів.', 'warning');
+    } else {
+      console.warn('Помилка активації промокоду:', err);
+      showQuickToast('Не вдалося активувати промокод. Спробуйте ще раз.', 'warning');
+    }
+    return false;
+  }
+}
+
+function removeSitePromoDropElement() {
+  const existing = document.getElementById('sitePromoDropBanner');
+  if (existing) existing.remove();
+}
+
+async function syncSitePromoDropSpot() {
+  if (!firebaseDb || !isFirebaseAuthSettled) return;
+  try {
+    const snap = await firebaseDb.collection('cube_promocodes')
+      .where('isSiteDrop', '==', true)
+      .where('active', '==', true)
+      .get();
+
+    if (snap.empty) {
+      removeSitePromoDropElement();
+      return;
+    }
+
+    const nowMs = Date.now();
+    const localClaimed = currentUser ? getClaimedPromoCodesLocal(currentUser.uid) : [];
+    const candidates = [];
+
+    snap.forEach(doc => {
+      const data = doc.data() || {};
+      const code = doc.id;
+      const usedCount = Number(data.usedCount) || 0;
+      const maxUses = Number(data.maxUses) || 1;
+      if (usedCount >= maxUses) return;
+      if (data.expiresAt && new Date(data.expiresAt).getTime() <= nowMs) return;
+      if (localClaimed.includes(code)) return;
+      try {
+        if (sessionStorage.getItem(`topz_dismissed_drop_${code}`) === '1') return;
+      } catch (e) {}
+      candidates.push({ code, ...data, remaining: maxUses - usedCount });
+    });
+
+    if (candidates.length === 0) {
+      removeSitePromoDropElement();
+      return;
+    }
+
+    candidates.sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
+    let chosen = null;
+
+    if (currentUser) {
+      for (const item of candidates) {
+        try {
+          const claimSnap = await firebaseDb.collection('cube_promocode_claims').doc(`${item.code}_${currentUser.uid}`).get();
+          if (claimSnap.exists) {
+            markPromoCodeClaimedLocal(currentUser.uid, item.code);
+            continue;
+          }
+          chosen = item;
+          break;
+        } catch (e) {
+          chosen = item;
+          break;
+        }
+      }
+    } else {
+      chosen = candidates[0];
+    }
+
+    if (!chosen) {
+      removeSitePromoDropElement();
+      return;
+    }
+
+    let banner = document.getElementById('sitePromoDropBanner');
+    if (!banner) {
+      banner = document.createElement('div');
+      banner.id = 'sitePromoDropBanner';
+      banner.className = 'site-promo-drop-banner';
+      document.body.appendChild(banner);
+    }
+
+    const rewardWord = formatSectionCubesWord(chosen.amount);
+    banner.innerHTML = `
+      <button type="button" class="site-promo-drop-close" aria-label="Сховати" title="Сховати на цю сесію"><i class="fas fa-times"></i></button>
+      <div class="site-promo-drop-head">
+        <span class="site-promo-drop-badge"><i class="fas fa-bolt"></i> Хто швидше!</span>
+        <span class="site-promo-drop-left">Залишилось: <strong>${chosen.remaining}/${chosen.maxUses}</strong></span>
+      </div>
+      <div class="site-promo-drop-title">${escapeHtml(chosen.reason || 'Сюрприз зі скарбниці проєкту')}</div>
+      <button type="button" class="site-promo-drop-btn" id="btnClaimSitePromoDrop">
+        <i class="fas fa-cubes"></i> Забрати +${chosen.amount} ${rewardWord}!
+      </button>
+    `;
+
+    const closeBtn = banner.querySelector('.site-promo-drop-close');
+    if (closeBtn) {
+      closeBtn.onclick = () => {
+        try {
+          sessionStorage.setItem(`topz_dismissed_drop_${chosen.code}`, '1');
+        } catch (e) {}
+        removeSitePromoDropElement();
+      };
+    }
+
+    const claimBtn = banner.querySelector('#btnClaimSitePromoDrop');
+    if (claimBtn) {
+      claimBtn.onclick = async () => {
+        if (!currentUser) {
+          showQuickToast(`Увійдіть через Google, щоб забрати +${chosen.amount} ${rewardWord}!`, 'info');
+          loginWithGoogle();
+          return;
+        }
+        claimBtn.disabled = true;
+        claimBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Перевірка...';
+        const ok = await redeemTreasuryPromocode(chosen.code, 'site_drop');
+        if (!ok && document.body.contains(claimBtn)) {
+          claimBtn.disabled = false;
+          claimBtn.innerHTML = `<i class="fas fa-cubes"></i> Забрати +${chosen.amount} ${rewardWord}!`;
+          syncSitePromoDropSpot();
+        }
+      };
+    }
+  } catch (err) {
+    // Тихо ігноруємо, якщо правила Firestore ще не оновлені
+  }
+}
+
+function openTreasuryModal() {
+  let backdrop = document.getElementById('treasuryModalBackdrop');
+  if (!backdrop) {
+    backdrop = document.createElement('div');
+    backdrop.id = 'treasuryModalBackdrop';
+    backdrop.className = 'cl-modal-backdrop';
+    backdrop.innerHTML = `
+      <div class="cl-modal treasury-public-modal" role="dialog" aria-modal="true" aria-labelledby="treasuryModalTitle">
+        <div class="cl-modal-header">
+          <h5 class="cl-modal-title" id="treasuryModalTitle">
+            <i class="fas fa-landmark text-warning"></i> Скарбниця кубів і промокоди
+          </h5>
+          <button type="button" class="btn btn-sm cl-modal-close" id="treasuryModalCloseBtn" aria-label="Закрити">
+            <span>Закрити</span>
+            <span class="cl-modal-close-sep"></span>
+            <span class="cl-modal-close-x">&times;</span>
+          </button>
+        </div>
+        <div class="cl-modal-body treasury-modal-body" id="treasuryModalBody"></div>
+      </div>
+    `;
+    document.body.appendChild(backdrop);
+
+    backdrop.addEventListener('click', (e) => {
+      if (e.target === backdrop) closeTreasuryModal();
+    });
+    const closeBtn = backdrop.querySelector('#treasuryModalCloseBtn');
+    if (closeBtn) closeBtn.addEventListener('click', closeTreasuryModal);
+    document.addEventListener('keydown', (ev) => {
+      if (ev.key === 'Escape' && backdrop.classList.contains('show')) {
+        closeTreasuryModal();
+      }
+    });
+  }
+
+  backdrop.style.display = 'flex';
+  backdrop.classList.add('show');
+  document.body.style.overflow = 'hidden';
+  renderTreasuryModalBody();
+}
+window.openTreasuryModal = openTreasuryModal;
+
+function closeTreasuryModal() {
+  const backdrop = document.getElementById('treasuryModalBackdrop');
+  if (backdrop) {
+    backdrop.style.display = 'none';
+    backdrop.classList.remove('show');
+  }
+  const cabinetBackdrop = document.getElementById('userCabinetBackdrop');
+  const cabinetOpen = cabinetBackdrop && cabinetBackdrop.classList.contains('show');
+  if (!cabinetOpen && !document.querySelector('.cl-modal-backdrop.show')) {
+    document.body.style.overflow = '';
+  }
+}
+
+async function renderTreasuryModalBody() {
+  const body = document.getElementById('treasuryModalBody');
+  if (!body) return;
+
+  const yearKey = getTreasuryYearKey();
+  body.innerHTML = `<div class="text-center py-4 text-muted"><i class="fas fa-spinner fa-spin fa-2x"></i></div>`;
+
+  let stats = {
+    year: Number(yearKey),
+    annualLimit: TREASURY_ANNUAL_LIMIT,
+    issuedTotal: 0,
+    directTotal: 0,
+    promoReserved: 0
+  };
+  let feedItems = [];
+  let loadWarning = '';
+
+  if (firebaseDb) {
+    try {
+      const [statsSnap, ledgerSnap, claimsSnap] = await Promise.all([
+        firebaseDb.collection('treasury_stats').doc(yearKey).get(),
+        firebaseDb.collection('treasury_ledger').limit(30).get(),
+        firebaseDb.collection('cube_promocode_claims').limit(30).get()
+      ]);
+
+      if (statsSnap.exists) {
+        const d = statsSnap.data() || {};
+        stats = {
+          year: Number(d.year) || Number(yearKey),
+          annualLimit: Number(d.annualLimit) || TREASURY_ANNUAL_LIMIT,
+          issuedTotal: Math.max(0, Number(d.issuedTotal) || 0),
+          directTotal: Math.max(0, Number(d.directTotal) || 0),
+          promoReserved: Math.max(0, Number(d.promoReserved) || 0)
+        };
+      }
+
+      ledgerSnap.forEach(doc => {
+        const d = doc.data() || {};
+        feedItems.push({
+          kind: d.type || 'grant',
+          who: d.recipientDisplay || 'Учасники',
+          reason: d.reason || 'Нагорода зі скарбниці',
+          amount: Number(d.amount) || 0,
+          code: d.code || '',
+          date: d.createdAt || ''
+        });
+      });
+
+      claimsSnap.forEach(doc => {
+        const d = doc.data() || {};
+        feedItems.push({
+          kind: 'promo_claim',
+          who: d.userName || 'Користувач',
+          reason: `${d.reason || 'Активація промокоду'} (${d.code || ''})`,
+          amount: Number(d.amount) || 0,
+          code: d.code || '',
+          date: d.claimedAt || ''
+        });
+      });
+
+      feedItems.sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')));
+      feedItems = feedItems.slice(0, 30);
+    } catch (err) {
+      if (err && err.code === 'permission-denied') {
+        loadWarning = 'Правила доступу до скарбниці (firestore.rules) ще очікують публікації адміністратором.';
+      } else {
+        loadWarning = 'Тимчасово не вдалося завантажити дані скарбниці.';
+      }
+    }
+  }
+
+  const remaining = Math.max(0, stats.annualLimit - stats.issuedTotal);
+  const usedPct = stats.annualLimit > 0 ? Math.min(100, Math.round((stats.issuedTotal / stats.annualLimit) * 100)) : 0;
+
+  const feedHtml = feedItems.length === 0
+    ? `<div class="treasury-empty-feed">У ${yearKey} році видач зі скарбниці ще не було.</div>`
+    : feedItems.map(item => {
+      const dateStr = item.date
+        ? new Date(item.date).toLocaleDateString('uk-UA', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })
+        : '';
+      let badgeLabel = 'Нагорода';
+      let badgeCls = 'is-grant';
+      let amountText = `+${item.amount}`;
+      if (item.kind === 'promo_pool') {
+        badgeLabel = 'Пул промокоду';
+        badgeCls = 'is-promo-pool';
+        amountText = `Резерв ${item.amount}`;
+      } else if (item.kind === 'promo_refund') {
+        badgeLabel = 'Повернення';
+        badgeCls = 'is-refund';
+        amountText = `+${Math.abs(item.amount)} у скарбницю`;
+      } else if (item.kind === 'promo_claim') {
+        badgeLabel = 'Промокод';
+        badgeCls = 'is-promo-claim';
+        amountText = `+${item.amount}`;
+      }
+      return `
+        <div class="treasury-feed-item">
+          <div class="treasury-feed-main">
+            <div class="treasury-feed-top">
+              <span class="treasury-feed-badge ${badgeCls}">${badgeLabel}</span>
+              <strong class="treasury-feed-who">${escapeHtml(item.who)}</strong>
+              <span class="treasury-feed-date">${escapeHtml(dateStr)}</span>
+            </div>
+            <div class="treasury-feed-reason">${escapeHtml(item.reason)}</div>
+          </div>
+          <div class="treasury-feed-amount ${item.kind === 'promo_refund' ? 'is-refund' : ''}">${escapeHtml(amountText)}</div>
+        </div>
+      `;
+    }).join('');
+
+  body.innerHTML = `
+    <div class="treasury-promo-box">
+      <div class="treasury-promo-box-title"><i class="fas fa-ticket-alt"></i> Активувати промокод</div>
+      <div class="treasury-promo-input-row">
+        <input type="text" id="treasuryPromoInput" class="treasury-promo-input" placeholder="Введіть код (наприклад, TOP-A7K9M2P4)" maxlength="28" autocomplete="off">
+        <button type="button" class="treasury-promo-submit" id="btnRedeemTreasuryPromo">
+          <i class="fas fa-check"></i> Отримати
+        </button>
+      </div>
+      <div class="treasury-promo-hint">Промокоди публікуються у Telegram-чаті або з'являються на сайті для найшустріших.</div>
+    </div>
+
+    <div class="treasury-budget-card">
+      <div class="treasury-budget-head">
+        <div>
+          <div class="treasury-budget-title">Прозора скарбниця на ${stats.year} рік</div>
+          <div class="treasury-budget-sub">Річний антиінфляційний ліміт адміністратора: <strong>${stats.annualLimit.toLocaleString('uk-UA')} кубів</strong></div>
+        </div>
+        <div class="treasury-budget-remain">
+          <span>Залишок:</span>
+          <strong>${remaining.toLocaleString('uk-UA')}</strong>
+        </div>
+      </div>
+      <div class="treasury-progress-track">
+        <div class="treasury-progress-fill" style="width: ${usedPct}%;"></div>
+      </div>
+      <div class="treasury-budget-stats-row">
+        <span>Видано / зарезервовано: <strong>${stats.issuedTotal.toLocaleString('uk-UA')}</strong> (${usedPct}%)</span>
+        <span>Нагороди: <strong>${stats.directTotal.toLocaleString('uk-UA')}</strong> · Пул промо: <strong>${stats.promoReserved.toLocaleString('uk-UA')}</strong></span>
+      </div>
+      <div class="treasury-policy-note">
+        <i class="fas fa-shield-alt"></i> Масових роздач не проводиться. Скарбниця використовується лише за знайдені баги, допомогу проєкту, конкурси та лімітовані промокоди.
+      </div>
+    </div>
+
+    ${loadWarning ? `<div class="alert alert-warning py-2 px-3 small mb-0">${escapeHtml(loadWarning)}</div>` : ''}
+
+    <div class="treasury-feed-section">
+      <div class="treasury-feed-header">
+        <span><i class="fas fa-list-ul"></i> Прозорий реєстр видач та активацій</span>
+        <button type="button" class="treasury-refresh-btn" id="btnRefreshTreasuryModal" title="Оновити">
+          <i class="fas fa-sync-alt"></i>
+        </button>
+      </div>
+      <div class="treasury-feed-list">${feedHtml}</div>
+    </div>
+  `;
+
+  const promoInput = body.querySelector('#treasuryPromoInput');
+  const redeemBtn = body.querySelector('#btnRedeemTreasuryPromo');
+  if (redeemBtn && promoInput) {
+    const doRedeem = async () => {
+      redeemBtn.disabled = true;
+      await redeemTreasuryPromocode(promoInput.value, 'manual');
+      if (document.body.contains(redeemBtn)) {
+        redeemBtn.disabled = false;
+      }
+    };
+    redeemBtn.onclick = doRedeem;
+    promoInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        doRedeem();
+      }
+    });
+  }
+
+  const refreshBtn = body.querySelector('#btnRefreshTreasuryModal');
+  if (refreshBtn) {
+    refreshBtn.onclick = () => renderTreasuryModalBody();
+  }
+}
+
 function syncAllCubesUI() {
   const balance = getUserCubesBalance();
   const ready = canRollCubesToday();
@@ -6339,8 +6977,11 @@ async function performSectionCubeRoll(pageKey, cardEl) {
         ? `Випало ${face} (×${multiplier}): +${reward}!`
         : `+1 куб додано!`;
     }
+    const isAllDailyFindsDone = foundCount >= totalDailySpots;
     if (subEl) {
-      subEl.textContent = `Зібрано ${foundCount} із ${totalDailySpots} сьогодні`;
+      subEl.textContent = isAllDailyFindsDone
+        ? `Усі ${totalDailySpots} знахідки дня зібрано!`
+        : `Зібрано ${foundCount} із ${totalDailySpots} сьогодні`;
     }
     if (btnEl) {
       btnEl.innerHTML = `<i class="fas fa-check"></i><span>+${reward}</span>`;
@@ -6358,9 +6999,12 @@ async function performSectionCubeRoll(pageKey, cardEl) {
     }
 
     const rewardWord = formatSectionCubesWord(reward);
+    const completeLineHtml = isAllDailyFindsDone
+      ? `<div class="custom-toast-complete"><i class="fas fa-trophy" aria-hidden="true"></i> План дня виконано (${foundCount}/${totalDailySpots})! Нові - о 00:00</div>`
+      : '';
     const toastMsgHtml = holiday
-      ? `<div class="custom-toast-title">${escapeHtml(holiday.title)}!</div><div class="custom-toast-sub">Випало ${face} (×${multiplier}) = +${reward} ${rewardWord}!</div>`
-      : `<div class="custom-toast-title">${pageKey === 'index' ? 'Куб дня на Головній!' : 'Бонусний куб!'}</div><div class="custom-toast-sub">Додано +1 куб до вашого балансу!</div>`;
+      ? `<div class="custom-toast-title">${escapeHtml(holiday.title)}!</div><div class="custom-toast-sub">Випало ${face} (×${multiplier}) = +${reward} ${rewardWord}!</div>${completeLineHtml}`
+      : `<div class="custom-toast-title">${pageKey === 'index' ? 'Куб дня на Головній!' : 'Бонусний куб!'}</div><div class="custom-toast-sub">Додано +1 куб до вашого балансу!</div>${completeLineHtml}`;
 
     showQuickToast(toastMsgHtml, 'success', {
       duration: 30000,
@@ -6536,6 +7180,9 @@ function renderCubesRollModalBody(justLanded) {
   }).join('');
 
   const hasPendingInvitedBonus = Boolean(userProfileSettings && userProfileSettings.invitedByUid && !userProfileSettings.referralActivated && (Number(userProfileSettings.cubesRollsCount) || 0) === 0);
+  const sectionSpotsTotal = 1 + SECTION_CUBE_DAILY_SECTION_COUNT;
+  const sectionFoundToday = Math.min(sectionSpotsTotal, getDailyFoundSectionPages(userProfileSettings, todayKey).length);
+  const isSectionFindsComplete = sectionFoundToday >= sectionSpotsTotal;
 
   body.innerHTML = `
     <div class="cubes-modal-stats">
@@ -6592,6 +7239,19 @@ function renderCubesRollModalBody(justLanded) {
       </button>
     </div>
 
+    <div class="cubes-modal-finds-strip ${isSectionFindsComplete ? 'is-complete' : ''}">
+      <i class="fas ${isSectionFindsComplete ? 'fa-trophy' : 'fa-search-plus'}" aria-hidden="true"></i>
+      <span>
+        ${isSectionFindsComplete
+          ? `Знахідки у розділах: <strong>${sectionFoundToday}/${sectionSpotsTotal}</strong> - денний план зібрано!`
+          : `Знахідки у розділах сьогодні: <strong>${sectionFoundToday}/${sectionSpotsTotal}</strong> (шукайте між картками)`}
+      </span>
+    </div>
+
+    <button type="button" class="cubes-treasury-link-btn" id="btnCubesOpenTreasury">
+      <i class="fas fa-landmark"></i> Скарбниця (10 000/рік) і промокоди
+    </button>
+
     <div class="cubes-modal-footnote">
       <i class="fas fa-shield-alt me-1"></i>
       Пропуски днів не скидають ваш цикл. Нагорода за 7-й день - Золотий кубик із множником ×5!
@@ -6601,6 +7261,11 @@ function renderCubesRollModalBody(justLanded) {
   const rollBtn = body.querySelector('#btnPerformCubeRoll');
   if (rollBtn && readyToday) {
     rollBtn.onclick = performDailyCubeRoll;
+  }
+
+  const treasuryBtn = body.querySelector('#btnCubesOpenTreasury');
+  if (treasuryBtn) {
+    treasuryBtn.onclick = () => openTreasuryModal();
   }
 }
 
@@ -6756,9 +7421,9 @@ function renderUserCabinetContent() {
     },
     ...(isAdmin ? [{
       id: 'admin',
-      name: 'Всі замовлення (Адмін)',
+      name: 'Адмін-панель',
       icon: '<i class="fas fa-crown text-warning"></i>',
-      desc: 'Панель модерації та управління замовленнями'
+      desc: 'Замовлення реклами, скарбниця 10 000 кубів та промокоди'
     }] : [])
   ];
 
@@ -6952,6 +7617,8 @@ function renderDashboardTab() {
     : 0;
   const sectionHoliday = getSectionCubeHolidayInfo(todayKey);
 
+  const isDailyPlanComplete = Boolean(currentUser && !readyToday && sectionFoundCount >= sectionTotalSpots);
+
   container.innerHTML = `
     <div class="cabinet-dashboard-wrap">
       ${currentUser && readyToday ? `
@@ -6966,7 +7633,18 @@ function renderDashboardTab() {
           </div>
           <span class="cabinet-daily-roll-cta">Кинути кубик</span>
         </div>
-      ` : ''}
+      ` : (isDailyPlanComplete ? `
+        <div class="cabinet-daily-plan-done">
+          <div class="cabinet-daily-roll-alert-left">
+            <i class="fas fa-trophy cabinet-daily-plan-icon" aria-hidden="true"></i>
+            <div class="cabinet-daily-roll-text">
+              <span class="cabinet-daily-plan-title">Денний план збору кубів виконано на 100%!</span>
+              <span class="cabinet-daily-roll-sub">Щоденний кидок + ${sectionFoundCount}/${sectionTotalSpots} знахідок у розділах зібрано</span>
+            </div>
+          </div>
+          <span class="cabinet-daily-plan-pill"><i class="fas fa-check-circle" aria-hidden="true"></i> До 00:00</span>
+        </div>
+      ` : '')}
 
       <!-- Сітка карток показників (Метрики) -->
       <div class="cabinet-dash-metrics-grid">
@@ -6977,13 +7655,30 @@ function renderDashboardTab() {
             <div class="dash-metric-value">${userCubes} <span class="dash-metric-unit">кубів</span></div>
           </div>
           <div class="dash-metric-data">
-            <div class="dash-metric-label">Куби активності</div>
+            <div class="dash-metric-label">Куби активності${currentUser ? ` (День ${nextRollInfo.dayNum}/7)` : ''}</div>
             <div class="dash-metric-hint ${readyToday ? 'text-warning font-weight-bold' : 'text-muted'}">
               ${currentUser
                 ? (readyToday
                   ? `Всього: ${userCubesTotal} · Доступний ${nextRollInfo.tierShort.toLowerCase()} кидок!`
                   : `Всього за весь час: ${userCubesTotal}`)
                 : 'Натисніть, щоб дізнатися деталі'}
+            </div>
+          </div>
+        </div>
+
+        <div class="cabinet-dash-metric-card metric-section-finds ${currentUser && sectionFoundCount >= sectionTotalSpots ? 'is-complete' : ''}">
+          <div class="dash-metric-top">
+            <div class="dash-metric-icon"><i class="fas ${currentUser && sectionFoundCount >= sectionTotalSpots ? 'fa-check-double' : 'fa-search-plus'}"></i></div>
+            <div class="dash-metric-value ${currentUser && sectionFoundCount >= sectionTotalSpots ? 'text-success' : ''}">${sectionFoundCount} <span class="dash-metric-unit">/ ${sectionTotalSpots}</span></div>
+          </div>
+          <div class="dash-metric-data">
+            <div class="dash-metric-label">Знахідки у розділах</div>
+            <div class="dash-metric-hint ${currentUser && sectionFoundCount >= sectionTotalSpots ? 'text-success font-weight-bold' : (sectionFoundCount < sectionTotalSpots ? 'text-primary' : 'text-success')}">
+              ${!currentUser
+                ? '1 на Головній + 3 у розділах'
+                : (sectionFoundCount >= sectionTotalSpots
+                  ? 'План дня виконано! Нові - о 00:00'
+                  : `Залишилось ${sectionTotalSpots - sectionFoundCount} · ${sectionHoliday ? `${sectionHoliday.tierLabel} (×${sectionHoliday.multiplier})` : '+1 куб'}`)}
             </div>
           </div>
         </div>
@@ -7037,23 +7732,6 @@ function renderDashboardTab() {
             </div>
           </div>
         </div>
-
-        <div class="cabinet-dash-metric-card metric-section-finds">
-          <div class="dash-metric-top">
-            <div class="dash-metric-icon"><i class="fas fa-search-plus"></i></div>
-            <div class="dash-metric-value">${sectionFoundCount} <span class="dash-metric-unit">/ ${sectionTotalSpots}</span></div>
-          </div>
-          <div class="dash-metric-data">
-            <div class="dash-metric-label">Знахідки у розділах</div>
-            <div class="dash-metric-hint ${sectionFoundCount < sectionTotalSpots ? 'text-primary' : 'text-success'}">
-              ${!currentUser
-                ? '1 на Головній + 3 у розділах'
-                : (sectionFoundCount >= sectionTotalSpots
-                  ? 'Усі 4 на сьогодні зібрано!'
-                  : `Залишилось ${sectionTotalSpots - sectionFoundCount} · ${sectionHoliday ? `${sectionHoliday.tierLabel} (×${sectionHoliday.multiplier})` : '+1 куб'}`)}
-            </div>
-          </div>
-        </div>
       </div>
 
       <!-- Швидкі дії -->
@@ -7068,6 +7746,14 @@ function renderDashboardTab() {
             </div>
           </a>
 
+          <button type="button" class="cabinet-dash-action-btn action-create-folder" id="btnDashCreateCard">
+            <div class="action-btn-icon"><i class="fas fa-folder-plus"></i></div>
+            <div class="action-btn-text">
+              <span class="action-btn-title">Створити папку</span>
+              <span class="action-btn-sub">Нова тематична картка</span>
+            </div>
+          </button>
+
           <button type="button" class="cabinet-dash-action-btn action-add" id="btnDashAddSite">
             <div class="action-btn-icon"><i class="fas fa-plus"></i></div>
             <div class="action-btn-text">
@@ -7076,16 +7762,7 @@ function renderDashboardTab() {
             </div>
           </button>
 
-          ${currentUser ? `
-            <button type="button" class="cabinet-dash-action-btn action-cubes ${readyToday ? 'is-roll-ready' : ''}" id="btnDashRollCubes">
-              ${readyToday ? '<span class="cabinet-ready-corner-dot" aria-hidden="true"></span>' : ''}
-              <div class="action-btn-icon"><i class="fas fa-dice"></i></div>
-              <div class="action-btn-text">
-                <span class="action-btn-title">${readyToday ? 'Кинути кубик дня' : 'Куби активності'}</span>
-                <span class="action-btn-sub">${readyToday ? `${nextRollInfo.tierShort} (День ${nextRollInfo.dayNum}/7) доступний` : `Графік кидків (День ${nextRollInfo.dayNum}/7)`}</span>
-              </div>
-            </button>
-          ` : `
+          ${currentUser ? '' : `
             <button type="button" class="cabinet-dash-action-btn action-cubes is-roll-ready" id="btnDashLoginCubes">
               <div class="action-btn-icon"><i class="fas fa-cubes"></i></div>
               <div class="action-btn-text">
@@ -7187,6 +7864,24 @@ function renderDashboardTab() {
           </div>
         `;
       })()}
+
+      <!-- Прозора скарбниця проєкту та активація промокодів -->
+      <div class="cabinet-dash-info-card cabinet-treasury-entry-card">
+        <div class="dash-info-icon"><i class="fas fa-landmark text-warning"></i></div>
+        <div class="dash-info-content">
+          <div class="cabinet-treasury-entry-head">
+            <div>
+              <h6 class="dash-info-title mb-1">Прозора скарбниця (10 000 кубів/рік) та промокоди</h6>
+              <p class="dash-info-desc mb-0">
+                Масових роздач немає - перегляньте відкритий реєстр нагород за баги й допомогу проєкту або активуйте промокод із Telegram-чату.
+              </p>
+            </div>
+            <button type="button" class="cabinet-treasury-open-btn" id="btnDashOpenTreasury">
+              <i class="fas fa-ticket-alt"></i> Промокод / Реєстр
+            </button>
+          </div>
+        </div>
+      </div>
     </div>
   `;
 
@@ -7260,12 +7955,25 @@ function renderDashboardTab() {
     };
   }
 
+  const createCardBtn = container.querySelector('#btnDashCreateCard');
+  if (createCardBtn) {
+    createCardBtn.onclick = () => {
+      closeUserCabinetModal();
+      openCreateCardModal();
+    };
+  }
+
   const addSiteBtn = container.querySelector('#btnDashAddSite');
   if (addSiteBtn) {
     addSiteBtn.onclick = () => {
       closeUserCabinetModal();
       openAddBookmarkModal();
     };
+  }
+
+  const dashTreasuryBtn = container.querySelector('#btnDashOpenTreasury');
+  if (dashTreasuryBtn) {
+    dashTreasuryBtn.onclick = () => openTreasuryModal();
   }
 
   const settingsBtn = container.querySelector('#btnDashOpenSettings');
@@ -7642,7 +8350,15 @@ function renderHintsTab() {
             <li>
               <strong>Запросити друга (+${REFERRAL_REWARD_CUBES} кубів обом)</strong> - поділіться реферальним посиланням із Дашборду (бонус нараховується після першого входу й першого кидка нового друга, до ${REFERRAL_MONTHLY_LIMIT} друзів на місяць).
             </li>
+            <li>
+              <strong>Скарбниця проєкту (ліміт ${TREASURY_ANNUAL_LIMIT.toLocaleString('uk-UA')}/рік) та промокоди</strong> - нагороди за знайдені баги, допомогу сайту, конкурси в Telegram та швидкі дропи на сайті.
+            </li>
           </ul>
+          <div class="mt-2">
+            <button type="button" class="btn btn-sm btn-outline-warning font-weight-bold cabinet-hints-treasury-btn" id="btnHintsOpenTreasury">
+              <i class="fas fa-landmark mr-1"></i> Відкрити скарбницю і промокоди
+            </button>
+          </div>
         </div>
 
         <!-- Підказка 2: Бонуси у розділах та свята -->
@@ -7758,6 +8474,11 @@ function renderHintsTab() {
       currentCabinetTab = 'dashboard';
       renderUserCabinetContent();
     };
+  }
+
+  const hintsTreasuryBtn = container.querySelector('#btnHintsOpenTreasury');
+  if (hintsTreasuryBtn) {
+    hintsTreasuryBtn.onclick = () => openTreasuryModal();
   }
 }
 
@@ -10287,12 +11008,42 @@ function toggleHeroPanelCollapse() {}
 window.toggleHeroPanelCollapse = toggleHeroPanelCollapse;
 
 // 3. Вкладка: 👑 Панель Адміністратора (для weber515sis@gmail.com)
+function getAdminSubNavHtml(activeSubTab) {
+  return `
+    <div class="cabinet-admin-subnav">
+      <button type="button" class="cabinet-admin-subtab-btn ${activeSubTab === 'orders' ? 'active' : ''}" data-admin-sub="orders">
+        <i class="fas fa-box-open"></i> Замовлення реклами
+      </button>
+      <button type="button" class="cabinet-admin-subtab-btn ${activeSubTab === 'treasury' ? 'active' : ''}" data-admin-sub="treasury">
+        <i class="fas fa-landmark"></i> Скарбниця і Куби (${TREASURY_ANNUAL_LIMIT.toLocaleString('uk-UA')}/рік)
+      </button>
+    </div>
+  `;
+}
+
+function bindAdminSubNavEvents(container) {
+  container.querySelectorAll('.cabinet-admin-subtab-btn').forEach(btn => {
+    btn.onclick = () => {
+      const sub = btn.getAttribute('data-admin-sub');
+      if (sub && sub !== currentAdminSubTab) {
+        currentAdminSubTab = sub;
+        renderAdminOrdersTab();
+      }
+    };
+  });
+}
+
 async function renderAdminOrdersTab() {
   const container = document.getElementById('cabinetTabContent');
   if (!container || !isAdminUser()) return;
 
   if (!firebaseDb) {
     container.innerHTML = `<div class="alert alert-warning">База даних завантажується...</div>`;
+    return;
+  }
+
+  if (currentAdminSubTab === 'treasury') {
+    await renderAdminTreasuryPanel(container);
     return;
   }
 
@@ -10395,6 +11146,7 @@ async function renderAdminOrdersTab() {
     }
 
     container.innerHTML = `
+      ${getAdminSubNavHtml('orders')}
       <!-- Статистичні блоки -->
       <div class="cabinet-admin-stats-grid">
         <div class="cabinet-admin-stat-card">
@@ -10440,6 +11192,7 @@ async function renderAdminOrdersTab() {
       </div>
     `;
 
+    bindAdminSubNavEvents(container);
     document.getElementById('adminSearchInput').oninput = (e) => {
       adminSearchQuery = e.target.value;
       renderAdminOrdersTab();
@@ -10450,8 +11203,645 @@ async function renderAdminOrdersTab() {
     };
     document.getElementById('adminRefreshBtn').onclick = () => renderAdminOrdersTab();
   } catch (err) {
-    container.innerHTML = `<div class="alert alert-danger">Помилка завантаження адмін-панелі: ${err.message}</div>`;
+    container.innerHTML = `${getAdminSubNavHtml('orders')}<div class="alert alert-danger">Помилка завантаження адмін-панелі: ${err.message}</div>`;
+    bindAdminSubNavEvents(container);
   }
+}
+
+async function renderAdminTreasuryPanel(container) {
+  if (!container || !firebaseDb || !isAdminUser()) return;
+  const yearKey = getTreasuryYearKey();
+  container.innerHTML = `${getAdminSubNavHtml('treasury')}<div class="text-center py-4 text-muted"><i class="fas fa-spinner fa-spin fa-2x"></i></div>`;
+  bindAdminSubNavEvents(container);
+
+  let stats = {
+    year: Number(yearKey),
+    annualLimit: TREASURY_ANNUAL_LIMIT,
+    issuedTotal: 0,
+    directTotal: 0,
+    promoReserved: 0
+  };
+  const usersList = [];
+  const promosList = [];
+  const grantsList = [];
+  let rulesWarning = false;
+
+  try {
+    const [statsSnap, usersSnap, promosSnap, grantsSnap] = await Promise.all([
+      firebaseDb.collection('treasury_stats').doc(yearKey).get(),
+      firebaseDb.collection('users').get().catch(err => {
+        if (err && err.code === 'permission-denied') rulesWarning = true;
+        return null;
+      }),
+      firebaseDb.collection('cube_promocodes').get().catch(err => {
+        if (err && err.code === 'permission-denied') rulesWarning = true;
+        return null;
+      }),
+      firebaseDb.collection('cube_grants').get().catch(err => {
+        if (err && err.code === 'permission-denied') rulesWarning = true;
+        return null;
+      })
+    ]);
+
+    if (statsSnap && statsSnap.exists) {
+      const d = statsSnap.data() || {};
+      stats = {
+        year: Number(d.year) || Number(yearKey),
+        annualLimit: Number(d.annualLimit) || TREASURY_ANNUAL_LIMIT,
+        issuedTotal: Math.max(0, Number(d.issuedTotal) || 0),
+        directTotal: Math.max(0, Number(d.directTotal) || 0),
+        promoReserved: Math.max(0, Number(d.promoReserved) || 0)
+      };
+    }
+
+    if (usersSnap) {
+      usersSnap.forEach(doc => {
+        const d = doc.data() || {};
+        const prof = d.profile || {};
+        usersList.push({
+          uid: doc.id,
+          email: d.email || '',
+          displayName: d.displayName || prof.displayName || '',
+          cubesBalance: Number(prof.cubesBalance) || 0,
+          lastLoginAt: d.lastLoginAt || ''
+        });
+      });
+      usersList.sort((a, b) => String(b.lastLoginAt || '').localeCompare(String(a.lastLoginAt || '')));
+    }
+
+    if (promosSnap) {
+      promosSnap.forEach(doc => {
+        promosList.push({ code: doc.id, ...(doc.data() || {}) });
+      });
+      promosList.sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
+    }
+
+    if (grantsSnap) {
+      grantsSnap.forEach(doc => {
+        grantsList.push({ id: doc.id, ...(doc.data() || {}) });
+      });
+      grantsList.sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
+    }
+  } catch (err) {
+    if (err && err.code === 'permission-denied') {
+      rulesWarning = true;
+    }
+  }
+
+  const remaining = Math.max(0, stats.annualLimit - stats.issuedTotal);
+  const usedPct = stats.annualLimit > 0 ? Math.min(100, Math.round((stats.issuedTotal / stats.annualLimit) * 100)) : 0;
+
+  const userOptionsHtml = usersList.map(u => {
+    const label = `${u.displayName || 'Без імені'} (${u.email || u.uid}) · ${u.cubesBalance} кубів`;
+    return `<option value="${escapeHtml(u.uid)}" data-email="${escapeHtml(u.email)}" data-name="${escapeHtml(u.displayName || '')}">${escapeHtml(label)}</option>`;
+  }).join('');
+
+  const promosHtml = promosList.length === 0
+    ? `<div class="text-muted small py-2">Промокоди ще не створювалися.</div>`
+    : promosList.slice(0, 20).map(p => {
+      const used = Number(p.usedCount) || 0;
+      const maxU = Number(p.maxUses) || 1;
+      const amt = Number(p.amount) || 0;
+      const leftSlots = Math.max(0, maxU - used);
+      const isExhausted = leftSlots === 0;
+      const isActive = Boolean(p.active) && !isExhausted;
+      return `
+        <div class="admin-promo-row ${isActive ? 'is-active' : 'is-closed'}">
+          <div class="admin-promo-main">
+            <div class="admin-promo-top">
+              <code class="admin-promo-code">${escapeHtml(p.code)}</code>
+              <span class="admin-promo-type-pill ${p.isSiteDrop ? 'is-drop' : 'is-tg'}">
+                ${p.isSiteDrop ? '⚡ Дроп на сайті' : '💬 Telegram / ручний'}
+              </span>
+              <span class="admin-promo-status-pill ${isActive ? 'is-active' : 'is-closed'}">
+                ${isActive ? 'Активний' : (isExhausted ? 'Розібрано' : 'Закрито')}
+              </span>
+            </div>
+            <div class="admin-promo-meta">
+              <span>Номінал: <strong>+${amt}</strong></span> ·
+              <span>Активовано: <strong>${used}/${maxU}</strong></span> ·
+              <span>Причина: ${escapeHtml(p.reason || '')}</span>
+            </div>
+          </div>
+          <div class="admin-promo-actions">
+            <button type="button" class="btn btn-sm btn-outline-secondary admin-copy-promo-btn" data-code="${escapeHtml(p.code)}" title="Копіювати код">
+              <i class="far fa-copy"></i>
+            </button>
+            ${p.active ? `
+              <button type="button" class="btn btn-sm btn-outline-danger admin-close-promo-btn" data-code="${escapeHtml(p.code)}" title="${leftSlots > 0 ? `Закрити та повернути ${leftSlots * amt} кубів у скарбницю` : 'Перенести в архів'}">
+                ${leftSlots > 0 ? `Закрити (+${leftSlots * amt})` : 'Завершити'}
+              </button>
+            ` : ''}
+          </div>
+        </div>
+      `;
+    }).join('');
+
+  const grantsHtml = grantsList.length === 0
+    ? `<div class="text-muted small py-2">Персональні нагороди ще не видавалися.</div>`
+    : grantsList.slice(0, 15).map(g => {
+      const dateStr = g.createdAt ? new Date(g.createdAt).toLocaleDateString('uk-UA', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '';
+      return `
+        <div class="admin-grant-row">
+          <div class="admin-grant-info">
+            <div class="admin-grant-top">
+              <strong>${escapeHtml(g.recipientDisplay || g.targetEmail || g.targetUid || 'Користувач')}</strong>
+              <span class="admin-grant-status ${g.status === 'claimed' ? 'is-claimed' : 'is-pending'}">
+                ${g.status === 'claimed' ? '✅ Зараховано' : '⏳ Очікує входу'}
+              </span>
+              <span class="text-muted small">${escapeHtml(dateStr)}</span>
+            </div>
+            <div class="small text-muted">${escapeHtml(g.reason || '')}</div>
+          </div>
+          <div class="admin-grant-amount">+${Number(g.amount) || 0}</div>
+        </div>
+      `;
+    }).join('');
+
+  container.innerHTML = `
+    ${getAdminSubNavHtml('treasury')}
+
+    ${rulesWarning ? `
+      <div class="alert alert-warning small mb-3">
+        <i class="fas fa-exclamation-triangle mr-1"></i>
+        Опублікуйте оновлені правила з <code>firestore.rules</code> у консолі Firebase (Firestore -> Rules), щоб запрацювали скарбниця, перегляд користувачів, промокоди та нагороди.
+      </div>
+    ` : ''}
+
+    <div class="treasury-budget-card mb-3">
+      <div class="treasury-budget-head">
+        <div>
+          <div class="treasury-budget-title">Річна скарбниця адміністратора (${stats.year})</div>
+          <div class="treasury-budget-sub">Запас на рік проти інфляції: <strong>${stats.annualLimit.toLocaleString('uk-UA')} кубів</strong></div>
+        </div>
+        <div class="treasury-budget-remain">
+          <span>Доступно:</span>
+          <strong>${remaining.toLocaleString('uk-UA')}</strong>
+        </div>
+      </div>
+      <div class="treasury-progress-track">
+        <div class="treasury-progress-fill" style="width: ${usedPct}%;"></div>
+      </div>
+      <div class="treasury-budget-stats-row">
+        <span>Використано/резерв: <strong>${stats.issuedTotal.toLocaleString('uk-UA')} / ${stats.annualLimit.toLocaleString('uk-UA')}</strong> (${usedPct}%)</span>
+        <button type="button" class="btn btn-sm btn-outline-primary py-0 px-2" id="btnAdminPreviewPublicTreasury">
+          <i class="fas fa-eye"></i> Як бачать користувачі
+        </button>
+      </div>
+    </div>
+
+    <div class="admin-treasury-forms-grid">
+      <!-- Форма 1: Пряма нагорода користувачу -->
+      <div class="admin-treasury-card">
+        <h6 class="admin-treasury-card-title"><i class="fas fa-award text-primary"></i> Нагородити користувача</h6>
+        <div class="admin-treasury-field">
+          <label>Пошук або вибір користувача (${usersList.length})</label>
+          <input type="text" id="adminGrantUserFilter" class="form-control form-control-sm mb-1" placeholder="Фільтр за ім'ям чи email...">
+          <select id="adminGrantUserSelect" class="form-control form-control-sm">
+            <option value="">-- Оберіть зі списку або введіть email нижче --</option>
+            ${userOptionsHtml}
+          </select>
+        </div>
+        <div class="admin-treasury-field">
+          <label>Або Email отримувача (якщо ще не входив або вручну)</label>
+          <input type="email" id="adminGrantManualEmail" class="form-control form-control-sm" placeholder="user@gmail.com">
+        </div>
+        <div class="admin-treasury-field">
+          <label>Кількість кубів (макс. ${TREASURY_SINGLE_GRANT_MAX} за 1 раз)</label>
+          <div class="d-flex align-items-center gap-2 flex-wrap">
+            <input type="number" id="adminGrantAmount" class="form-control form-control-sm" style="width: 100px;" min="1" max="${TREASURY_SINGLE_GRANT_MAX}" value="25">
+            <div class="admin-preset-chips">
+              <button type="button" class="admin-preset-chip" data-grant-amt="10">+10</button>
+              <button type="button" class="admin-preset-chip" data-grant-amt="25">+25</button>
+              <button type="button" class="admin-preset-chip" data-grant-amt="50">+50</button>
+              <button type="button" class="admin-preset-chip" data-grant-amt="100">+100</button>
+            </div>
+          </div>
+        </div>
+        <div class="admin-treasury-field">
+          <label>Причина (бачать усі в прозорому реєстрі)</label>
+          <select id="adminGrantReasonPreset" class="form-control form-control-sm mb-1">
+            <option value="Знайдений баг">🐛 Знайдений баг</option>
+            <option value="Допомога проєкту">🤝 Допомога проєкту</option>
+            <option value="Перемога в конкурсі">🏆 Перемога в конкурсі</option>
+            <option value="Технічна компенсація">🛠️ Технічна компенсація</option>
+            <option value="">✍️ Своя причина</option>
+          </select>
+          <input type="text" id="adminGrantReasonText" class="form-control form-control-sm" placeholder="Коротке уточнення (напр., баг у мобільному меню)">
+        </div>
+        <button type="button" class="btn btn-primary btn-sm font-weight-bold w-100" id="btnAdminIssueGrant">
+          <i class="fas fa-paper-plane mr-1"></i> Нарахувати зі скарбниці
+        </button>
+      </div>
+
+      <!-- Форма 2: Конструктор промокодів -->
+      <div class="admin-treasury-card">
+        <h6 class="admin-treasury-card-title"><i class="fas fa-ticket-alt text-warning"></i> Створити промокод / Дроп на сайті</h6>
+        <div class="admin-treasury-field">
+          <label>Промокод (латиниця/цифри)</label>
+          <div class="d-flex gap-2">
+            <input type="text" id="adminPromoCodeInput" class="form-control form-control-sm text-uppercase" placeholder="TOP-XXXXXXXX" maxlength="28">
+            <button type="button" class="btn btn-sm btn-outline-secondary" id="btnAdminGenPromoCode" title="Згенерувати">
+              <i class="fas fa-random"></i>
+            </button>
+          </div>
+        </div>
+        <div class="admin-treasury-two-cols">
+          <div class="admin-treasury-field">
+            <label>Кубів на 1 особу</label>
+            <input type="number" id="adminPromoAmountInput" class="form-control form-control-sm" min="1" max="500" value="15">
+          </div>
+          <div class="admin-treasury-field">
+            <label>Кількість активацій</label>
+            <input type="number" id="adminPromoMaxUsesInput" class="form-control form-control-sm" min="1" max="200" value="10">
+          </div>
+        </div>
+        <div class="admin-promo-cost-preview" id="adminPromoCostPreview">
+          Резерв зі скарбниці: <strong>150 кубів</strong> (доступно: ${remaining})
+        </div>
+        <div class="admin-treasury-field">
+          <label>Спосіб роздачі</label>
+          <select id="adminPromoModeSelect" class="form-control form-control-sm">
+            <option value="telegram">💬 Для Telegram-чату / ручного вводу</option>
+            <option value="site_drop">⚡ Дроп на сайті (вискакує найшустрішим!)</option>
+          </select>
+        </div>
+        <div class="admin-treasury-field">
+          <label>Назва / причина акції (у прозорий реєстр)</label>
+          <input type="text" id="adminPromoReasonInput" class="form-control form-control-sm" placeholder="Напр., Розіграш у Telegram-чаті" value="Розіграш для активних користувачів">
+        </div>
+        <button type="button" class="btn btn-warning btn-sm font-weight-bold w-100 text-dark" id="btnAdminCreatePromo">
+          <i class="fas fa-plus-circle mr-1"></i> Створити промокод
+        </button>
+      </div>
+    </div>
+
+    <div class="admin-treasury-lists-wrap">
+      <div class="admin-treasury-card">
+        <h6 class="admin-treasury-card-title"><i class="fas fa-bolt text-warning"></i> Промокоди та дропи на сайті (${promosList.length})</h6>
+        <div class="admin-promos-list">${promosHtml}</div>
+      </div>
+
+      <div class="admin-treasury-card">
+        <h6 class="admin-treasury-card-title"><i class="fas fa-history text-success"></i> Останні персональні нагороди (${grantsList.length})</h6>
+        <div class="admin-grants-list">${grantsHtml}</div>
+      </div>
+    </div>
+  `;
+
+  const previewBtn = container.querySelector('#btnAdminPreviewPublicTreasury');
+  if (previewBtn) previewBtn.onclick = () => openTreasuryModal();
+
+  // Фільтр списку користувачів
+  const userFilterInput = container.querySelector('#adminGrantUserFilter');
+  const userSelect = container.querySelector('#adminGrantUserSelect');
+  if (userFilterInput && userSelect) {
+    userFilterInput.oninput = () => {
+      const q = userFilterInput.value.toLowerCase().trim();
+      Array.from(userSelect.options).forEach((opt, idx) => {
+        if (idx === 0) return;
+        const txt = opt.textContent.toLowerCase();
+        opt.hidden = Boolean(q && !txt.includes(q));
+      });
+    };
+  }
+
+  // Пресети суми
+  const grantAmtInput = container.querySelector('#adminGrantAmount');
+  container.querySelectorAll('.admin-preset-chip').forEach(chip => {
+    chip.onclick = () => {
+      if (grantAmtInput) grantAmtInput.value = chip.getAttribute('data-grant-amt') || '25';
+    };
+  });
+
+  // Видача персональної нагороди
+  const issueGrantBtn = container.querySelector('#btnAdminIssueGrant');
+  if (issueGrantBtn) {
+    issueGrantBtn.onclick = async () => {
+      const selectedUid = userSelect ? userSelect.value.trim() : '';
+      const selectedOpt = (userSelect && userSelect.selectedOptions && userSelect.selectedOptions[0]) || null;
+      const optEmail = selectedOpt ? (selectedOpt.getAttribute('data-email') || '') : '';
+      const optName = selectedOpt ? (selectedOpt.getAttribute('data-name') || '') : '';
+      const manualEmail = (container.querySelector('#adminGrantManualEmail')?.value || '').trim().toLowerCase();
+
+      const targetUid = selectedUid || '';
+      const targetEmail = (manualEmail || optEmail || '').toLowerCase();
+      if (!targetUid && !targetEmail) {
+        showQuickToast('Оберіть користувача зі списку або введіть його Email.', 'warning');
+        return;
+      }
+
+      const amount = Math.floor(Number(grantAmtInput ? grantAmtInput.value : 0) || 0);
+      if (amount < 1 || amount > TREASURY_SINGLE_GRANT_MAX) {
+        showQuickToast(`Вкажіть суму від 1 до ${TREASURY_SINGLE_GRANT_MAX} кубів за одну видачу.`, 'warning');
+        return;
+      }
+      if (amount > remaining) {
+        showQuickToast(`Недостатньо кубів у річній скарбниці (залишилось ${remaining}).`, 'warning');
+        return;
+      }
+
+      const presetReason = (container.querySelector('#adminGrantReasonPreset')?.value || '').trim();
+      const extraReason = (container.querySelector('#adminGrantReasonText')?.value || '').trim();
+      const fullReason = presetReason && extraReason
+        ? `${presetReason}: ${extraReason}`
+        : (extraReason || presetReason);
+      if (!fullReason) {
+        showQuickToast('Обов\'язково вкажіть причину видачі кубів для прозорого реєстру.', 'warning');
+        return;
+      }
+
+      const recipientDisplay = formatTreasuryRecipientLabel(optName, targetEmail);
+      const nowIso = new Date().toISOString();
+      const grantId = `grant_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+      const ledgerId = `ledger_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+
+      issueGrantBtn.disabled = true;
+      issueGrantBtn.innerHTML = '<i class="fas fa-spinner fa-spin mr-1"></i> Нарахування...';
+
+      try {
+        const statsRef = firebaseDb.collection('treasury_stats').doc(yearKey);
+        await firebaseDb.runTransaction(async (tx) => {
+          const stSnap = await tx.get(statsRef);
+          const cur = stSnap.exists ? (stSnap.data() || {}) : {};
+          const curIssued = Number(cur.issuedTotal) || 0;
+          const curDirect = Number(cur.directTotal) || 0;
+          const limit = Number(cur.annualLimit) || TREASURY_ANNUAL_LIMIT;
+          if (curIssued + amount > limit) {
+            throw new Error('TREASURY_LIMIT_EXCEEDED');
+          }
+          tx.set(statsRef, {
+            year: Number(yearKey),
+            annualLimit: limit,
+            issuedTotal: curIssued + amount,
+            directTotal: curDirect + amount,
+            promoReserved: Number(cur.promoReserved) || 0,
+            updatedAt: nowIso
+          }, { merge: true });
+
+          tx.set(firebaseDb.collection('cube_grants').doc(grantId), {
+            targetUid,
+            targetEmail,
+            recipientDisplay,
+            amount,
+            reason: fullReason.slice(0, 160),
+            status: 'pending',
+            year: yearKey,
+            issuedBy: currentUser.email || '',
+            createdAt: nowIso
+          });
+
+          tx.set(firebaseDb.collection('treasury_ledger').doc(ledgerId), {
+            type: 'grant',
+            recipientDisplay,
+            amount,
+            reason: fullReason.slice(0, 160),
+            year: yearKey,
+            createdAt: nowIso
+          });
+        });
+
+        showQuickToast(`Нагороду +${amount} кубів для «${recipientDisplay}» створено!`, 'success');
+        if (targetUid === currentUser.uid || (currentUser.email && targetEmail === currentUser.email.toLowerCase())) {
+          await syncPendingAdminCubeGrants();
+        }
+        renderAdminOrdersTab();
+      } catch (err) {
+        if (err && err.message === 'TREASURY_LIMIT_EXCEEDED') {
+          showQuickToast('Перевищено річний ліміт скарбниці!', 'warning');
+        } else if (err && err.code === 'permission-denied') {
+          showQuickToast('Оновіть правила безпеки Firestore (firestore.rules) у консолі Firebase.', 'warning');
+        } else {
+          showQuickToast('Не вдалося видати нагороду: ' + (err.message || err), 'error');
+        }
+        if (document.body.contains(issueGrantBtn)) {
+          issueGrantBtn.disabled = false;
+          issueGrantBtn.innerHTML = '<i class="fas fa-paper-plane mr-1"></i> Нарахувати зі скарбниці';
+        }
+      }
+    };
+  }
+
+  // Генератор промокоду та прев'ю вартості
+  const promoCodeInput = container.querySelector('#adminPromoCodeInput');
+  const genCodeBtn = container.querySelector('#btnAdminGenPromoCode');
+  const promoAmtInput = container.querySelector('#adminPromoAmountInput');
+  const promoMaxInput = container.querySelector('#adminPromoMaxUsesInput');
+  const promoCostPreview = container.querySelector('#adminPromoCostPreview');
+
+  const generateRandomPromoCode = () => {
+    const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+    let suffix = '';
+    for (let i = 0; i < 8; i++) {
+      suffix += chars.charAt(Math.floor(Math.random() * chars.length));
+    }
+    return `TOP-${suffix}`;
+  };
+
+  if (promoCodeInput && !promoCodeInput.value) {
+    promoCodeInput.value = generateRandomPromoCode();
+  }
+  if (genCodeBtn && promoCodeInput) {
+    genCodeBtn.onclick = () => {
+      promoCodeInput.value = generateRandomPromoCode();
+    };
+  }
+
+  const updatePromoCostPreview = () => {
+    if (!promoAmtInput || !promoMaxInput || !promoCostPreview) return;
+    const a = Math.max(1, Math.floor(Number(promoAmtInput.value) || 0));
+    const m = Math.max(1, Math.floor(Number(promoMaxInput.value) || 0));
+    const total = a * m;
+    const overLimit = total > remaining || total > TREASURY_PROMO_MAX_TOTAL;
+    promoCostPreview.classList.toggle('is-warn', overLimit);
+    promoCostPreview.innerHTML = `Резерв зі скарбниці: <strong>${total.toLocaleString('uk-UA')} кубів</strong> (доступно: ${remaining.toLocaleString('uk-UA')})`;
+  };
+  if (promoAmtInput) promoAmtInput.oninput = updatePromoCostPreview;
+  if (promoMaxInput) promoMaxInput.oninput = updatePromoCostPreview;
+
+  // Створення промокоду
+  const createPromoBtn = container.querySelector('#btnAdminCreatePromo');
+  if (createPromoBtn) {
+    createPromoBtn.onclick = async () => {
+      const rawCode = (promoCodeInput ? promoCodeInput.value : '').trim().toUpperCase();
+      if (!/^[A-Z0-9_-]{3,28}$/.test(rawCode)) {
+        showQuickToast('Код має містити 3-28 латинських літер, цифр або дефіс.', 'warning');
+        return;
+      }
+      const amount = Math.floor(Number(promoAmtInput ? promoAmtInput.value : 0) || 0);
+      const maxUses = Math.floor(Number(promoMaxInput ? promoMaxInput.value : 0) || 0);
+      const totalReserve = amount * maxUses;
+      if (amount < 1 || amount > 500 || maxUses < 1 || maxUses > 200) {
+        showQuickToast('Номінал: 1-500 кубів; активацій: 1-200.', 'warning');
+        return;
+      }
+      if (totalReserve > TREASURY_PROMO_MAX_TOTAL) {
+        showQuickToast(`Максимум на один промокод - ${TREASURY_PROMO_MAX_TOTAL} кубів.`, 'warning');
+        return;
+      }
+      if (totalReserve > remaining) {
+        showQuickToast(`Недостатньо залишку в скарбниці (потрібно ${totalReserve}, є ${remaining}).`, 'warning');
+        return;
+      }
+
+      const mode = container.querySelector('#adminPromoModeSelect')?.value || 'telegram';
+      const isSiteDrop = mode === 'site_drop';
+      const reason = (container.querySelector('#adminPromoReasonInput')?.value || '').trim();
+      if (!reason) {
+        showQuickToast('Вкажіть назву або причину акції.', 'warning');
+        return;
+      }
+
+      const nowIso = new Date().toISOString();
+      const ledgerId = `ledger_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+      createPromoBtn.disabled = true;
+      createPromoBtn.innerHTML = '<i class="fas fa-spinner fa-spin mr-1"></i> Створення...';
+
+      try {
+        const promoRef = firebaseDb.collection('cube_promocodes').doc(rawCode);
+        const statsRef = firebaseDb.collection('treasury_stats').doc(yearKey);
+
+        await firebaseDb.runTransaction(async (tx) => {
+          const existingPromo = await tx.get(promoRef);
+          if (existingPromo.exists) {
+            throw new Error('PROMO_EXISTS');
+          }
+          const stSnap = await tx.get(statsRef);
+          const cur = stSnap.exists ? (stSnap.data() || {}) : {};
+          const curIssued = Number(cur.issuedTotal) || 0;
+          const curPromoRes = Number(cur.promoReserved) || 0;
+          const limit = Number(cur.annualLimit) || TREASURY_ANNUAL_LIMIT;
+          if (curIssued + totalReserve > limit) {
+            throw new Error('TREASURY_LIMIT_EXCEEDED');
+          }
+
+          tx.set(statsRef, {
+            year: Number(yearKey),
+            annualLimit: limit,
+            issuedTotal: curIssued + totalReserve,
+            directTotal: Number(cur.directTotal) || 0,
+            promoReserved: curPromoRes + totalReserve,
+            updatedAt: nowIso
+          }, { merge: true });
+
+          tx.set(promoRef, {
+            code: rawCode,
+            amount,
+            maxUses,
+            usedCount: 0,
+            totalReserved: totalReserve,
+            isSiteDrop,
+            active: true,
+            reason: reason.slice(0, 140),
+            year: yearKey,
+            createdBy: currentUser.email || '',
+            createdAt: nowIso
+          });
+
+          tx.set(firebaseDb.collection('treasury_ledger').doc(ledgerId), {
+            type: 'promo_pool',
+            recipientDisplay: isSiteDrop ? `Дроп на сайті (${maxUses} місць)` : `Промокод ${rawCode} (${maxUses} місць)`,
+            amount: totalReserve,
+            code: rawCode,
+            reason: reason.slice(0, 140),
+            year: yearKey,
+            createdAt: nowIso
+          });
+        });
+
+        showQuickToast(
+          isSiteDrop
+            ? `Дроп «${rawCode}» активовано на сайті (+${amount} кубів × ${maxUses})!`
+            : `Промокод «${rawCode}» створено! Можете копіювати його в Telegram.`,
+          'success'
+        );
+        syncSitePromoDropSpot();
+        renderAdminOrdersTab();
+      } catch (err) {
+        if (err && err.message === 'PROMO_EXISTS') {
+          showQuickToast(`Промокод «${rawCode}» уже існує. Згенеруйте інший.`, 'warning');
+        } else if (err && err.message === 'TREASURY_LIMIT_EXCEEDED') {
+          showQuickToast('Недостатньо ліміту скарбниці!', 'warning');
+        } else if (err && err.code === 'permission-denied') {
+          showQuickToast('Оновіть правила безпеки Firestore (firestore.rules) у консолі Firebase.', 'warning');
+        } else {
+          showQuickToast('Помилка створення промокоду: ' + (err.message || err), 'error');
+        }
+        if (document.body.contains(createPromoBtn)) {
+          createPromoBtn.disabled = false;
+          createPromoBtn.innerHTML = '<i class="fas fa-plus-circle mr-1"></i> Створити промокод';
+        }
+      }
+    };
+  }
+
+  // Копіювання коду
+  container.querySelectorAll('.admin-copy-promo-btn').forEach(btn => {
+    btn.onclick = () => {
+      const code = btn.getAttribute('data-code') || '';
+      if (!code) return;
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(code).then(() => showQuickToast(`Код ${code} скопійовано!`, 'success')).catch(() => {});
+      }
+    };
+  });
+
+  // Закриття промокоду з поверненням невикористаного залишку у скарбницю
+  container.querySelectorAll('.admin-close-promo-btn').forEach(btn => {
+    btn.onclick = async () => {
+      const code = btn.getAttribute('data-code') || '';
+      if (!code) return;
+      btn.disabled = true;
+      const nowIso = new Date().toISOString();
+      try {
+        const promoRef = firebaseDb.collection('cube_promocodes').doc(code);
+        const refundAmount = await firebaseDb.runTransaction(async (tx) => {
+          const pSnap = await tx.get(promoRef);
+          if (!pSnap.exists) return 0;
+          const p = pSnap.data() || {};
+          if (!p.active) return 0;
+          const used = Number(p.usedCount) || 0;
+          const maxU = Number(p.maxUses) || 1;
+          const amt = Number(p.amount) || 0;
+          const refund = Math.max(0, maxU - used) * amt;
+          const pYear = String(p.year || yearKey);
+          const statsRef = firebaseDb.collection('treasury_stats').doc(pYear);
+          const stSnap = await tx.get(statsRef);
+          if (stSnap.exists && refund > 0) {
+            const st = stSnap.data() || {};
+            tx.update(statsRef, {
+              issuedTotal: Math.max(0, (Number(st.issuedTotal) || 0) - refund),
+              promoReserved: Math.max(0, (Number(st.promoReserved) || 0) - refund),
+              updatedAt: nowIso
+            });
+            tx.set(firebaseDb.collection('treasury_ledger').doc(`refund_${Date.now()}`), {
+              type: 'promo_refund',
+              recipientDisplay: `Закриття ${code}`,
+              amount: refund,
+              code,
+              reason: `Повернення невикористаних активацій (${maxU - used}/${maxU}) у скарбницю`,
+              year: pYear,
+              createdAt: nowIso
+            });
+          }
+          tx.update(promoRef, { active: false, closedAt: nowIso });
+          return refund;
+        });
+
+        showQuickToast(
+          refundAmount > 0
+            ? `Код ${code} закрито, +${refundAmount} кубів повернуто в скарбницю!`
+            : `Код ${code} завершено.`,
+          'info'
+        );
+        syncSitePromoDropSpot();
+        renderAdminOrdersTab();
+      } catch (err) {
+        showQuickToast('Не вдалося закрити промокод: ' + (err.message || err), 'warning');
+        if (document.body.contains(btn)) btn.disabled = false;
+      }
+    };
+  });
 }
 
 // Зміна статусу замовлення адміністратором
