@@ -7659,8 +7659,11 @@ function renderHintsTab() {
           <div class="cabinet-holiday-tiers-list">
             <div class="cabinet-holiday-tier-row tier-gold">
               <div class="cabinet-holiday-tier-badge">
-                <div>Золотий КУБИК ×5</div>
-                <div class="cabinet-holiday-tier-range">(від 5 до 30 кубів)</div>
+                <div class="cabinet-holiday-tier-head-text">
+                  <div>Золотий КУБИК ×5</div>
+                  <div class="cabinet-holiday-tier-range">(від 5 до 30 кубів)</div>
+                </div>
+                <div class="cubes-die tier-gold is-holiday-mini" data-face="5" aria-hidden="true">${buildDiePipsHtml()}</div>
               </div>
               <div class="cabinet-holiday-tier-dates">
                 <div>• Новий рік (01.01)</div>
@@ -7672,8 +7675,11 @@ function renderHintsTab() {
             </div>
             <div class="cabinet-holiday-tier-row tier-silver">
               <div class="cabinet-holiday-tier-badge">
-                <div>Срібний КУБИК ×2</div>
-                <div class="cabinet-holiday-tier-range">(від 2 до 12 кубів)</div>
+                <div class="cabinet-holiday-tier-head-text">
+                  <div>Срібний КУБИК ×2</div>
+                  <div class="cabinet-holiday-tier-range">(від 2 до 12 кубів)</div>
+                </div>
+                <div class="cubes-die tier-silver is-holiday-mini" data-face="2" aria-hidden="true">${buildDiePipsHtml()}</div>
               </div>
               <div class="cabinet-holiday-tier-dates">
                 <div>• 8 Березня (08.03)</div>
@@ -7686,8 +7692,11 @@ function renderHintsTab() {
             </div>
             <div class="cabinet-holiday-tier-row tier-bronze">
               <div class="cabinet-holiday-tier-badge">
-                <div>Бронзовий КУБИК ×1</div>
-                <div class="cabinet-holiday-tier-range">(від 1 до 6 кубів)</div>
+                <div class="cabinet-holiday-tier-head-text">
+                  <div>Бронзовий КУБИК ×1</div>
+                  <div class="cabinet-holiday-tier-range">(від 1 до 6 кубів)</div>
+                </div>
+                <div class="cubes-die tier-bronze is-holiday-mini" data-face="1" aria-hidden="true">${buildDiePipsHtml()}</div>
               </div>
               <div class="cabinet-holiday-tier-dates">
                 <div>• День Соборності (22.01)</div>
