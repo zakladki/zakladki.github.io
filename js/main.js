@@ -5313,10 +5313,18 @@ function updateUserNavButton() {
       } else {
         avatarHtml = `<i class="fas fa-user-check text-success"></i>`;
       }
-      btn.innerHTML = avatarHtml;
-      btn.setAttribute('title', `${currentUser.displayName || currentUser.email} (${isAdmin ? 'Адміністратор' : 'Кабінет'})`);
+      const statusState = typeof getStatusUpgradeState === 'function' ? getStatusUpgradeState() : null;
+      const upgradeReady = Boolean(statusState && statusState.canUpgradeNow);
+      btn.classList.toggle('has-status-upgrade', upgradeReady);
+      btn.innerHTML = `${avatarHtml}${upgradeReady ? '<span class="user-nav-upgrade-dot" aria-hidden="true"></span>' : ''}`;
+      btn.setAttribute(
+        'title',
+        upgradeReady
+          ? `${currentUser.displayName || currentUser.email} - Доступний новий статус «${statusState.nextStatus.name}» (Рівень ${statusState.nextStatus.minLevel})!`
+          : `${currentUser.displayName || currentUser.email} (${isAdmin ? 'Адміністратор' : 'Кабінет'})`
+      );
     } else {
-      btn.classList.remove('logged-in');
+      btn.classList.remove('logged-in', 'has-status-upgrade');
       btn.innerHTML = `<i class="far fa-user-circle"></i>`;
       btn.setAttribute('title', 'Особистий кабінет / Вхід через Google');
     }
@@ -5669,8 +5677,60 @@ const DEFAULT_USER_PROFILE_SETTINGS = {
   referralActivatedAt: '',
   referralBonusEarned: 0,
   referralClaimSynced: false,
-  referralStats: null
+  referralStats: null,
+  userStatusLevel: 1,
+  userStatusPurchasedAt: ''
 };
+
+const MAX_USER_EXPERIENCE_LEVEL = 100;
+
+function buildLevel100Thresholds() {
+  const anchors = [
+    [1, 0], [2, 25], [4, 80], [7, 200], [10, 400],
+    [15, 900], [20, 1800], [25, 3000], [30, 4600],
+    [35, 6600], [40, 9000], [45, 11800], [50, 15000],
+    [60, 21000], [70, 28000], [80, 37000], [90, 48000], [100, 60000]
+  ];
+  const list = new Array(MAX_USER_EXPERIENCE_LEVEL).fill(0);
+  for (let a = 0; a < anchors.length - 1; a++) {
+    const [l1, v1] = anchors[a];
+    const [l2, v2] = anchors[a + 1];
+    const span = l2 - l1;
+    for (let l = l1; l <= l2; l++) {
+      if (l === l1) { list[l - 1] = v1; continue; }
+      if (l === l2) { list[l - 1] = v2; continue; }
+      const t = (l - l1) / span;
+      const raw = v1 + (v2 - v1) * Math.pow(t, 1.05);
+      const step = l <= 10 ? 5 : (l <= 25 ? 10 : (l <= 50 ? 50 : 100));
+      list[l - 1] = Math.round(raw / step) * step;
+    }
+  }
+  return list;
+}
+
+const LEVEL_100_THRESHOLDS = buildLevel100Thresholds();
+
+// 18 віхових статусів на шкалі 1-100 (сумарні витрати на статуси <= 30% від досвіду)
+const USER_LEVELS_CONFIG = [
+  { level: 1, minLevel: 1, name: 'Учасник', minTotalEarned: 0, upgradeCost: 0, icon: 'fa-user', tier: 'base', approxTime: '1-й день', desc: 'Стартовий статус після входу через Google' },
+  { level: 2, minLevel: 2, name: 'Дослідник', minTotalEarned: 25, upgradeCost: 5, icon: 'fa-compass', tier: 'bronze', approxTime: '~3-4 дні', desc: 'Перші кроки в каталозі та старт серії кидків' },
+  { level: 3, minLevel: 4, name: 'Слідопит', minTotalEarned: 80, upgradeCost: 15, icon: 'fa-map-signs', tier: 'bronze', approxTime: '~1.5 тижня', desc: 'Активний пошук щоденних знахідок у розділах' },
+  { level: 4, minLevel: 7, name: 'Постійний', minTotalEarned: 200, upgradeCost: 35, icon: 'fa-calendar-check', tier: 'silver', approxTime: '~3-4 тижні', desc: 'Стабільний ритм активності та власні папки' },
+  { level: 5, minLevel: 10, name: 'Знавець', minTotalEarned: 400, upgradeCost: 60, icon: 'fa-brain', tier: 'silver', approxTime: '~1.5-2 місяці', desc: 'Впевнене орієнтування в найкращих ресурсах' },
+  { level: 6, minLevel: 15, name: 'Навігатор', minTotalEarned: 900, upgradeCost: 140, icon: 'fa-route', tier: 'blue', approxTime: '~4 місяці', desc: 'Досвідчений провідник каталогу та спільноти' },
+  { level: 7, minLevel: 20, name: 'Експерт', minTotalEarned: 1800, upgradeCost: 260, icon: 'fa-award', tier: 'blue', approxTime: '~8-9 місяців', desc: 'Повний ритм активності та авторитет у каталозі' },
+  { level: 8, minLevel: 25, name: 'Майстер', minTotalEarned: 3000, upgradeCost: 350, icon: 'fa-hammer', tier: 'violet', approxTime: '~1-1.2 року', desc: 'Майстерна колекція закладок і бездоганна серія' },
+  { level: 9, minLevel: 30, name: 'Хранитель', minTotalEarned: 4600, upgradeCost: 460, icon: 'fa-shield-alt', tier: 'gold', approxTime: '~1.5-1.8 року', desc: 'Почесна опора спільноти ТОП ЗАКЛАДКИ UA' },
+  { level: 10, minLevel: 35, name: 'Легенда', minTotalEarned: 6600, upgradeCost: 580, icon: 'fa-crown', tier: 'legend', approxTime: '~2.2-2.5 року', desc: 'Видатний ветеран із багаторічним стажем' },
+  { level: 11, minLevel: 40, name: 'Амбасадор', minTotalEarned: 9000, upgradeCost: 700, icon: 'fa-bullhorn', tier: 'emerald', approxTime: '~3-3.5 року', desc: 'Посол та натхненник розвитку каталогу' },
+  { level: 12, minLevel: 45, name: 'Фундатор', minTotalEarned: 11800, upgradeCost: 800, icon: 'fa-chess-queen', tier: 'cyan', approxTime: '~4-4.5 року', desc: 'Надійний старожил та престижний ранг каталогу' },
+  { level: 13, minLevel: 50, name: 'Меценат', minTotalEarned: 15000, upgradeCost: 950, icon: 'fa-hand-holding-heart', tier: 'ruby', approxTime: '~5 років', desc: 'Золотий рубіж 50-го рівня - п’ятирічна витримка' },
+  { level: 14, minLevel: 60, name: 'Архітектор', minTotalEarned: 21000, upgradeCost: 1750, icon: 'fa-drafting-compass', tier: 'indigo', approxTime: '~7 років', desc: 'Будівничий та хранитель традицій каталогу' },
+  { level: 15, minLevel: 70, name: 'Мудрець', minTotalEarned: 28000, upgradeCost: 2000, icon: 'fa-feather-alt', tier: 'violet', approxTime: '~9-10 років', desc: 'Десятиліття досвіду та беззаперечний авторитет' },
+  { level: 16, minLevel: 80, name: 'Титан', minTotalEarned: 37000, upgradeCost: 2600, icon: 'fa-bolt', tier: 'gold', approxTime: '~12-13 років', desc: 'Культовий 80-й рівень справжніх титанів' },
+  { level: 17, minLevel: 90, name: 'Атлант', minTotalEarned: 48000, upgradeCost: 3200, icon: 'fa-monument', tier: 'titan', approxTime: '~16 років', desc: 'Титан, що тримає історію каталогу на плечах' },
+  { level: 18, minLevel: 100, name: 'Абсолют', minTotalEarned: 60000, upgradeCost: 3500, icon: 'fa-gem', tier: 'titan', approxTime: '~20 років', desc: 'Найвища вершина 100-го рівня каталогу' }
+];
 
 let userProfileSettings = { ...DEFAULT_USER_PROFILE_SETTINGS };
 let lastRemoteProfileCheckUid = null;
@@ -5684,6 +5744,8 @@ let isSectionCubeRolling = false;
 let sectionCubeAnimTimer = null;
 let sectionCubeSpotInterval = null;
 let isFirebaseAuthSettled = false;
+let isUpgradingUserStatus = false;
+let statusProgressNotifyTimer = null;
 
 function getLocalDateKey(dateObj) {
   const d = dateObj || new Date();
@@ -5759,6 +5821,224 @@ function getUserCubesTotalEarned() {
   const totalNum = Number(rawTotal);
   const safeTotal = Number.isFinite(totalNum) && totalNum > 0 ? Math.floor(totalNum) : 0;
   return Math.max(safeTotal, getUserCubesBalance());
+}
+
+function getUserLevelConfig(statusRankNum) {
+  const idx = Math.max(0, Math.min(USER_LEVELS_CONFIG.length - 1, (Math.floor(Number(statusRankNum) || 1)) - 1));
+  return USER_LEVELS_CONFIG[idx];
+}
+
+function getUserExperienceLevelInfo(totalEarnedOverride) {
+  const totalEarned = totalEarnedOverride !== undefined ? Math.max(0, Math.floor(Number(totalEarnedOverride) || 0)) : getUserCubesTotalEarned();
+  let expLevel = 1;
+  for (let i = 0; i < LEVEL_100_THRESHOLDS.length; i++) {
+    if (totalEarned >= LEVEL_100_THRESHOLDS[i]) {
+      expLevel = i + 1;
+    } else {
+      break;
+    }
+  }
+  const currentThreshold = LEVEL_100_THRESHOLDS[expLevel - 1] || 0;
+  const nextThreshold = expLevel < MAX_USER_EXPERIENCE_LEVEL ? LEVEL_100_THRESHOLDS[expLevel] : null;
+  let progressPct = 100;
+  let cubesToNext = 0;
+  if (nextThreshold !== null) {
+    const span = Math.max(1, nextThreshold - currentThreshold);
+    const doneInSpan = Math.max(0, totalEarned - currentThreshold);
+    progressPct = Math.min(100, Math.max(0, Math.round((doneInSpan / span) * 100)));
+    cubesToNext = Math.max(0, nextThreshold - totalEarned);
+  }
+  let expRankConfig = USER_LEVELS_CONFIG[0];
+  for (let i = 0; i < USER_LEVELS_CONFIG.length; i++) {
+    if (expLevel >= USER_LEVELS_CONFIG[i].minLevel) {
+      expRankConfig = USER_LEVELS_CONFIG[i];
+    } else {
+      break;
+    }
+  }
+  return {
+    totalEarned,
+    expLevel,
+    maxLevel: MAX_USER_EXPERIENCE_LEVEL,
+    currentThreshold,
+    nextThreshold,
+    expRankConfig,
+    progressPct,
+    cubesToNext
+  };
+}
+
+function getUserPurchasedStatusLevel(profileObj) {
+  const prof = profileObj || userProfileSettings;
+  const raw = Number(prof && prof.userStatusLevel);
+  if (!Number.isFinite(raw) || raw < 1) return 1;
+  return Math.min(USER_LEVELS_CONFIG.length, Math.floor(raw));
+}
+
+function getStatusUpgradeState(profileObj, balanceOverride, totalEarnedOverride) {
+  const prof = profileObj || userProfileSettings;
+  const balance = balanceOverride !== undefined ? Math.max(0, Math.floor(Number(balanceOverride) || 0)) : getUserCubesBalance();
+  const expInfo = getUserExperienceLevelInfo(totalEarnedOverride);
+  const statusLevel = getUserPurchasedStatusLevel(prof);
+  const currentStatus = getUserLevelConfig(statusLevel);
+  const nextStatus = statusLevel < USER_LEVELS_CONFIG.length ? getUserLevelConfig(statusLevel + 1) : null;
+
+  let cumulativeSpent = 0;
+  for (let i = 0; i < statusLevel; i++) {
+    cumulativeSpent += USER_LEVELS_CONFIG[i].upgradeCost;
+  }
+
+  if (!nextStatus) {
+    return {
+      statusLevel,
+      totalStatuses: USER_LEVELS_CONFIG.length,
+      currentStatus,
+      nextStatus: null,
+      expInfo,
+      balance,
+      cumulativeSpent,
+      hasRequiredExp: true,
+      hasEnoughCubes: true,
+      canUpgradeNow: false,
+      expMissing: 0,
+      levelsMissing: 0,
+      cubesMissing: 0
+    };
+  }
+
+  const hasRequiredExp = expInfo.totalEarned >= nextStatus.minTotalEarned;
+  const hasEnoughCubes = balance >= nextStatus.upgradeCost;
+  return {
+    statusLevel,
+    totalStatuses: USER_LEVELS_CONFIG.length,
+    currentStatus,
+    nextStatus,
+    expInfo,
+    balance,
+    cumulativeSpent,
+    hasRequiredExp,
+    hasEnoughCubes,
+    canUpgradeNow: Boolean(currentUser && hasRequiredExp && hasEnoughCubes),
+    expMissing: Math.max(0, nextStatus.minTotalEarned - expInfo.totalEarned),
+    levelsMissing: Math.max(0, nextStatus.minLevel - expInfo.expLevel),
+    cubesMissing: Math.max(0, nextStatus.upgradeCost - balance)
+  };
+}
+
+function checkAndNotifyLevelStatusProgress() {
+  if (!isFirebaseAuthSettled || !currentUser || !currentUser.uid) return;
+  try {
+    const uid = currentUser.uid;
+    const state = getStatusUpgradeState(userProfileSettings);
+    const seenExpKey = `topz_seen_exp_lvl_${uid}`;
+    const readyStatusKey = `topz_notified_status_id_${uid}`;
+    const prevExpRaw = localStorage.getItem(seenExpKey);
+    const prevReadyRaw = localStorage.getItem(readyStatusKey);
+
+    let levelUpMsg = '';
+    if (prevExpRaw === null) {
+      localStorage.setItem(seenExpKey, String(state.expInfo.expLevel));
+    } else {
+      const prevExp = Number(prevExpRaw) || 1;
+      if (state.expInfo.expLevel > prevExp) {
+        localStorage.setItem(seenExpKey, String(state.expInfo.expLevel));
+        levelUpMsg = `Новий рівень досвіду: Рівень ${state.expInfo.expLevel}/${MAX_USER_EXPERIENCE_LEVEL}!`;
+      }
+    }
+
+    let statusReadyMsg = '';
+    if (state.canUpgradeNow && state.nextStatus) {
+      const nextIdStr = String(state.nextStatus.level);
+      if (prevReadyRaw !== nextIdStr) {
+        localStorage.setItem(readyStatusKey, nextIdStr);
+        statusReadyMsg = `Доступний новий статус «${state.nextStatus.name}» (Рівень ${state.nextStatus.minLevel})! Відкрийте «Особистий кабінет -> Рівні та статуси» (-${state.nextStatus.upgradeCost} куб.).`;
+      }
+    }
+
+    const finalMsg = statusReadyMsg || levelUpMsg;
+    if (finalMsg) {
+      if (statusProgressNotifyTimer) clearTimeout(statusProgressNotifyTimer);
+      statusProgressNotifyTimer = setTimeout(() => {
+        if (currentUser && typeof showQuickToast === 'function') {
+          showQuickToast(finalMsg, 'success');
+        }
+      }, 950);
+    }
+  } catch (e) {}
+}
+
+async function upgradeUserStatusLevel() {
+  if (!currentUser) {
+    showQuickToast('Увійдіть через Google, щоб підвищувати статус!', 'info');
+    loginWithGoogle();
+    return false;
+  }
+  if (isUpgradingUserStatus) return false;
+  loadCachedUserProfile();
+  const state = getStatusUpgradeState(userProfileSettings);
+  if (!state.nextStatus) {
+    const maxStatusCfg = USER_LEVELS_CONFIG[USER_LEVELS_CONFIG.length - 1];
+    showQuickToast(`У вас вже найвищий статус «${maxStatusCfg.name}» (${maxStatusCfg.level}/${USER_LEVELS_CONFIG.length})!`, 'info');
+    return false;
+  }
+  if (!state.hasRequiredExp) {
+    showQuickToast(`Для статусу «${state.nextStatus.name}» потрібен Рівень ${state.nextStatus.minLevel} (${state.nextStatus.minTotalEarned.toLocaleString('uk-UA')} досвіду, залишилось ${state.expMissing}).`, 'warning');
+    return false;
+  }
+  if (!state.hasEnoughCubes) {
+    showQuickToast(`Недостатньо кубів у гаманці: потрібно ${state.nextStatus.upgradeCost}, не вистачає ще ${state.cubesMissing}.`, 'warning');
+    return false;
+  }
+  if (!checkAndIncrementDailyActionLimit()) return false;
+
+  isUpgradingUserStatus = true;
+  const target = state.nextStatus;
+  const nowIso = new Date().toISOString();
+  const prevBalance = getUserCubesBalance();
+  const nextBalance = Math.max(0, prevBalance - target.upgradeCost);
+
+  try {
+    userProfileSettings = {
+      ...userProfileSettings,
+      cubesBalance: nextBalance,
+      userStatusLevel: target.level,
+      userStatusPurchasedAt: nowIso,
+      updatedAt: nowIso
+    };
+    saveLocalUserProfile();
+
+    await ensureFirebaseLoaded();
+    if (firebaseDb && currentUser) {
+      await firebaseDb.collection('users').doc(currentUser.uid).set({
+        profile: userProfileSettings,
+        dailyActions: {
+          date: new Date().toISOString().slice(0, 10),
+          count: getDailyActionsCount()
+        },
+        updatedAt: nowIso
+      }, { merge: true });
+    }
+
+    syncAllCubesUI();
+    renderBookmarksPage();
+    const cabinetBackdrop = document.getElementById('userCabinetBackdrop');
+    if (cabinetBackdrop && cabinetBackdrop.classList.contains('show')) {
+      renderUserCabinetContent();
+    }
+    const cubesModalBackdrop = document.getElementById('cubesRollModalBackdrop');
+    if (cubesModalBackdrop && cubesModalBackdrop.classList.contains('show')) {
+      renderCubesRollModalBody();
+    }
+
+    showQuickToast(`Вітаємо! Новий статус: «${target.name}» (Рівень ${target.minLevel}/100 · ${target.level}/${USER_LEVELS_CONFIG.length})!`, 'success');
+    return true;
+  } catch (err) {
+    console.warn('Помилка підвищення статусу:', err);
+    showQuickToast('Не вдалося синхронізувати підвищення статусу з хмарою.', 'warning');
+    return false;
+  } finally {
+    isUpgradingUserStatus = false;
+  }
 }
 
 function getCubeRollConfigByStep(step) {
@@ -6733,6 +7013,11 @@ function syncAllCubesUI() {
     if (numEl) numEl.textContent = String(balance);
     el.classList.toggle('is-roll-ready', ready);
   });
+
+  if (typeof updateUserNavButton === 'function') {
+    updateUserNavButton();
+  }
+  checkAndNotifyLevelStatusProgress();
 }
 
 function getCurrentSectionCubePageKey() {
@@ -7386,6 +7671,7 @@ function renderUserCabinetContent() {
   const userDisplayName = (currentUser && currentUser.displayName) || (userProfileSettings && userProfileSettings.displayName) || 'Користувач';
   const dailyActionsCount = getDailyActionsCount();
   const userCubes = getUserCubesBalance();
+  const statusState = getStatusUpgradeState(userProfileSettings);
 
   // Перелік розділів кабінету: Дашборд завжди перший та активний за замовчуванням
   const cabinetTabsList = [
@@ -7394,6 +7680,12 @@ function renderUserCabinetContent() {
       name: 'Дашборд',
       icon: '<i class="fas fa-tachometer-alt text-primary"></i>',
       desc: 'Загальний огляд, куби, статистика та швидкі дії'
+    },
+    {
+      id: 'levels',
+      name: 'Рівні та статуси',
+      icon: '<i class="fas fa-medal text-warning"></i>',
+      desc: `Шкала досвіду (1-${MAX_USER_EXPERIENCE_LEVEL}) і ${USER_LEVELS_CONFIG.length} віхових статусів`
     },
     {
       id: 'hints',
@@ -7449,6 +7741,11 @@ function renderUserCabinetContent() {
               <span class="cabinet-role-badge ${isAdmin ? 'cabinet-role-admin' : 'cabinet-role-user'}">
                 ${isAdmin ? '<i class="fas fa-crown"></i> Адміністратор' : '<i class="fas fa-user-check"></i> Клієнт'}
               </span>
+              <button type="button" class="cabinet-status-badge tier-${statusState.currentStatus.tier} ${statusState.canUpgradeNow ? 'is-upgrade-ready' : ''}" id="btnCabinetStatusBadge" title="${statusState.canUpgradeNow ? `Доступний новий статус «${statusState.nextStatus.name}» (-${statusState.nextStatus.upgradeCost} куб.)!` : `Поточний статус: ${statusState.currentStatus.name} · Рівень досвіду ${statusState.expInfo.expLevel}/${MAX_USER_EXPERIENCE_LEVEL}`}">
+                <i class="fas ${statusState.currentStatus.icon}"></i>
+                <span>${statusState.currentStatus.name}</span>
+                <span class="cabinet-status-lvl">Рів. ${statusState.expInfo.expLevel}/${MAX_USER_EXPERIENCE_LEVEL}</span>
+              </button>
               <button type="button" class="cabinet-points-badge ${canRollCubesToday() ? 'is-roll-ready' : ''}" id="btnCabinetPointsBadge" title="${canRollCubesToday() ? 'Доступний щоденний кидок кубика! Натисніть' : 'Ваші куби активності. Натисніть для кидка та перегляду циклу'}">
                 <i class="fas fa-cubes text-warning"></i> <span class="cabinet-points-val">${userCubes}</span> кубів
               </button>
@@ -7540,6 +7837,14 @@ function renderUserCabinetContent() {
   const pointsBadgeBtn = body.querySelector('#btnCabinetPointsBadge');
   if (pointsBadgeBtn) pointsBadgeBtn.onclick = openCubesRollModal;
 
+  const statusBadgeBtn = body.querySelector('#btnCabinetStatusBadge');
+  if (statusBadgeBtn) {
+    statusBadgeBtn.onclick = () => {
+      currentCabinetTab = 'levels';
+      renderUserCabinetContent();
+    };
+  }
+
   const pickerBtn = body.querySelector('#btnCabinetMenuPicker');
   const dropdown = body.querySelector('#cabinetMenuDropdown');
   const closeDropdownBtn = body.querySelector('#btnCabinetCloseDropdown');
@@ -7585,6 +7890,8 @@ function renderUserCabinetContent() {
   // Завантаження вмісту обраної вкладки
   if (currentCabinetTab === 'dashboard') {
     renderDashboardTab();
+  } else if (currentCabinetTab === 'levels') {
+    renderLevelsAndStatusesTab();
   } else if (currentCabinetTab === 'hints') {
     renderHintsTab();
   } else if (currentCabinetTab === 'settings') {
@@ -7616,6 +7923,7 @@ function renderDashboardTab() {
     ? Math.min(sectionTotalSpots, getDailyFoundSectionPages(userProfileSettings, todayKey).length)
     : 0;
   const sectionHoliday = getSectionCubeHolidayInfo(todayKey);
+  const statusState = getStatusUpgradeState(userProfileSettings, userCubes, userCubesTotal);
 
   const isDailyPlanComplete = Boolean(currentUser && !readyToday && sectionFoundCount >= sectionTotalSpots);
 
@@ -7645,6 +7953,20 @@ function renderDashboardTab() {
           <span class="cabinet-daily-plan-pill"><i class="fas fa-check-circle" aria-hidden="true"></i> До 00:00</span>
         </div>
       ` : '')}
+
+      ${currentUser && statusState.canUpgradeNow ? `
+        <div class="cabinet-status-ready-alert" id="btnDashBannerOpenLevels" role="button" tabindex="0">
+          <div class="cabinet-daily-roll-alert-left">
+            <span class="cabinet-daily-roll-pulse" aria-hidden="true"></span>
+            <i class="fas ${statusState.nextStatus.icon} cabinet-status-ready-icon" aria-hidden="true"></i>
+            <div class="cabinet-daily-roll-text">
+              <span class="cabinet-daily-roll-title">Доступний новий статус: «${statusState.nextStatus.name}» (Рівень ${statusState.nextStatus.minLevel})!</span>
+              <span class="cabinet-daily-roll-sub">Ваш досвід відкрив наступне звання · Активація за ${statusState.nextStatus.upgradeCost} кубів (досвід не зменшується)</span>
+            </div>
+          </div>
+          <span class="cabinet-status-ready-cta">Переглянути</span>
+        </div>
+      ` : ''}
 
       <!-- Сітка карток показників (Метрики) -->
       <div class="cabinet-dash-metrics-grid">
@@ -7731,6 +8053,49 @@ function renderDashboardTab() {
               ${currentUser && dailyActionsCount >= DAILY_ACTION_LIMIT ? 'Денний ліміт 100/100 вичерпано (відновиться завтра)' : (currentUser ? escapeHtml(currentUser.email) : 'Увійдіть для синхронізації')}
             </div>
           </div>
+        </div>
+      </div>
+
+      <!-- Компактна смуга поточного статусу та рівня досвіду -->
+      <div class="cabinet-dash-level-strip ${statusState.canUpgradeNow ? 'is-upgrade-ready' : ''}">
+        <div class="dash-level-left">
+          <div class="dash-level-icon tier-${statusState.currentStatus.tier}">
+            <i class="fas ${currentUser ? statusState.currentStatus.icon : 'fa-user-clock'}"></i>
+          </div>
+          <div class="dash-level-body">
+            <div class="dash-level-head">
+              <span class="dash-level-title">
+                ${currentUser ? `Статус: <strong>${statusState.currentStatus.name}</strong>` : 'Статус: <strong>Гість</strong>'}
+              </span>
+              <span class="dash-level-meta">
+                ${currentUser
+                  ? `Рівень досвіду ${statusState.expInfo.expLevel}/${MAX_USER_EXPERIENCE_LEVEL} · ${userCubesTotal.toLocaleString('uk-UA')} кубів за весь час`
+                  : `Увійдіть через Google, щоб відкрити рівні (1-${MAX_USER_EXPERIENCE_LEVEL})`}
+              </span>
+            </div>
+            ${currentUser ? `
+              <div class="dash-level-progress-row">
+                <div class="dash-level-progress-track">
+                  <div class="dash-level-progress-fill" style="width: ${statusState.expInfo.progressPct}%;"></div>
+                </div>
+                <span class="dash-level-progress-label">
+                  ${statusState.expInfo.nextThreshold !== null
+                    ? `До Рівня ${statusState.expInfo.expLevel + 1}: ще ${statusState.expInfo.cubesToNext.toLocaleString('uk-UA')} куб.${statusState.nextStatus && !statusState.canUpgradeNow ? ` · Наст. статус: Рів. ${statusState.nextStatus.minLevel}` : ''}`
+                    : `Максимальний рівень (${LEVEL_100_THRESHOLDS[MAX_USER_EXPERIENCE_LEVEL - 1].toLocaleString('uk-UA')}+)`}
+                </span>
+              </div>
+            ` : ''}
+          </div>
+        </div>
+        <div class="dash-level-actions">
+          ${currentUser && statusState.canUpgradeNow ? `
+            <button type="button" class="dash-level-upgrade-btn" id="btnDashQuickUpgradeStatus">
+              <i class="fas fa-arrow-up"></i> ${statusState.nextStatus.name} (-${statusState.nextStatus.upgradeCost})
+            </button>
+          ` : ''}
+          <button type="button" class="dash-level-open-btn" id="btnDashOpenLevels">
+            <span>Усі рівні</span> <i class="fas fa-chevron-right"></i>
+          </button>
         </div>
       </div>
 
@@ -7998,6 +8363,289 @@ function renderDashboardTab() {
       closeUserCabinetModal();
       openAdOrderModal();
     };
+  }
+
+  const openLevelsBtn = container.querySelector('#btnDashOpenLevels');
+  if (openLevelsBtn) {
+    openLevelsBtn.onclick = () => {
+      currentCabinetTab = 'levels';
+      renderUserCabinetContent();
+    };
+  }
+
+  const dashBannerOpenLevels = container.querySelector('#btnDashBannerOpenLevels');
+  if (dashBannerOpenLevels) {
+    dashBannerOpenLevels.onclick = () => {
+      currentCabinetTab = 'levels';
+      renderUserCabinetContent();
+    };
+    dashBannerOpenLevels.onkeydown = (e) => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        currentCabinetTab = 'levels';
+        renderUserCabinetContent();
+      }
+    };
+  }
+
+  const quickUpgradeBtn = container.querySelector('#btnDashQuickUpgradeStatus');
+  if (quickUpgradeBtn) {
+    quickUpgradeBtn.onclick = async () => {
+      quickUpgradeBtn.disabled = true;
+      await upgradeUserStatusLevel();
+      if (document.body.contains(quickUpgradeBtn)) {
+        quickUpgradeBtn.disabled = false;
+      }
+    };
+  }
+}
+
+// 0.05 Вкладка: Рівні та статуси користувача
+function renderLevelsAndStatusesTab() {
+  const container = document.getElementById('cabinetTabContent');
+  if (!container) return;
+
+  if (!currentUser) {
+    container.innerHTML = `
+      <div class="cabinet-levels-wrap">
+        <div class="cabinet-settings-card text-center py-4">
+          <div class="cabinet-settings-icon mx-auto mb-3" style="width: 48px; height: 48px; font-size: 1.4rem; background: rgba(245, 158, 11, 0.14); color: #d97706;">
+            <i class="fas fa-medal"></i>
+          </div>
+          <h5 class="cabinet-settings-title mb-2">Рівні (1-${MAX_USER_EXPERIENCE_LEVEL}) та статуси користувача</h5>
+          <p class="cabinet-settings-desc mb-3" style="font-size: 0.85rem; max-width: 480px; margin: 0 auto;">
+            Увійдіть через Google, щоб підніматися шкалою від 1 до ${MAX_USER_EXPERIENCE_LEVEL}-го рівня та послідовно відкривати 18 статусів від «${USER_LEVELS_CONFIG[0].name}» до «${USER_LEVELS_CONFIG[USER_LEVELS_CONFIG.length - 1].name}». Для гостей діє статус «Гість».
+          </p>
+          <button type="button" class="google-auth-btn mx-auto" id="btnLevelsLogin">
+            <svg width="18" height="18" viewBox="0 0 48 48"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/><path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></svg>
+            Увійти через Google
+          </button>
+        </div>
+      </div>
+    `;
+    const loginBtn = container.querySelector('#btnLevelsLogin');
+    if (loginBtn) loginBtn.onclick = loginWithGoogle;
+    return;
+  }
+
+  loadCachedUserProfile();
+  const state = getStatusUpgradeState(userProfileSettings);
+  const { statusLevel, currentStatus, nextStatus, expInfo, balance } = state;
+
+  let runningCostSum = 0;
+  const ladderHtml = USER_LEVELS_CONFIG.map(cfg => {
+    runningCostSum += cfg.upgradeCost;
+    const isActivated = statusLevel >= cfg.level;
+    const isCurrentStatus = statusLevel === cfg.level;
+    const isNextStep = nextStatus && nextStatus.level === cfg.level;
+    const expReached = expInfo.totalEarned >= cfg.minTotalEarned;
+
+    let actionCellHtml = '';
+    if (isCurrentStatus) {
+      actionCellHtml = `<span class="level-row-state is-current"><i class="fas fa-check-circle"></i> Поточний</span>`;
+    } else if (isActivated) {
+      actionCellHtml = `<span class="level-row-state is-done"><i class="fas fa-check"></i> Відкрито</span>`;
+    } else if (isNextStep) {
+      if (state.canUpgradeNow) {
+        actionCellHtml = `
+          <button type="button" class="level-row-buy-btn" id="btnLevelLadderUpgrade">
+            Активувати (-${cfg.upgradeCost})
+          </button>
+        `;
+      } else {
+        const missingParts = [];
+        if (!state.hasRequiredExp) missingParts.push(`Рів. ${cfg.minLevel} (ще ${state.expMissing.toLocaleString('uk-UA')})`);
+        if (!state.hasEnoughCubes) missingParts.push(`ще ${state.cubesMissing.toLocaleString('uk-UA')} у гаманці`);
+        actionCellHtml = `<span class="level-row-state is-next">${missingParts.join(' · ')}</span>`;
+      }
+    } else {
+      actionCellHtml = `<span class="level-row-state is-locked">${expReached ? 'Потрібен попередній статус' : `Поріг: ${cfg.minTotalEarned.toLocaleString('uk-UA')}`}</span>`;
+    }
+
+    return `
+      <div class="cabinet-level-row ${isActivated ? 'is-activated' : ''} ${isCurrentStatus ? 'is-current' : ''} ${isNextStep ? 'is-next-step' : ''}">
+        <div class="level-row-main">
+          <div class="level-row-icon tier-${cfg.tier}">
+            <i class="fas ${cfg.icon}"></i>
+          </div>
+          <div class="level-row-info">
+            <div class="level-row-title-line">
+              <span class="level-row-num">Рівень ${cfg.minLevel}</span>
+              <span class="level-row-sep">·</span>
+              <strong class="level-row-name">${cfg.name}</strong>
+              <span class="level-row-time">${cfg.approxTime}</span>
+            </div>
+            <div class="level-row-desc">${cfg.desc}</div>
+          </div>
+        </div>
+        <div class="level-row-metrics">
+          <div class="level-row-metric">
+            <span class="level-metric-lbl">Досвід</span>
+            <strong class="level-metric-val">${cfg.minTotalEarned.toLocaleString('uk-UA')}</strong>
+          </div>
+          <div class="level-row-metric">
+            <span class="level-metric-lbl">Ціна</span>
+            <strong class="level-metric-val">${cfg.upgradeCost === 0 ? 'Безкошт.' : `${cfg.upgradeCost.toLocaleString('uk-UA')} куб.`}</strong>
+          </div>
+          <div class="level-row-action">
+            ${actionCellHtml}
+          </div>
+        </div>
+      </div>
+    `;
+  }).join('');
+
+  const all100GridHtml = LEVEL_100_THRESHOLDS.map((thr, idx) => {
+    const lvlNum = idx + 1;
+    const isReached = expInfo.expLevel >= lvlNum;
+    const isCurrentLvl = expInfo.expLevel === lvlNum;
+    const milestone = USER_LEVELS_CONFIG.find(s => s.minLevel === lvlNum);
+    return `
+      <div class="level100-cell ${isReached ? 'is-reached' : ''} ${isCurrentLvl ? 'is-current-lvl' : ''} ${milestone ? 'is-milestone' : ''}" title="${milestone ? `Статус: ${milestone.name} (${milestone.upgradeCost} куб.)` : `Рівень ${lvlNum}: ${thr.toLocaleString('uk-UA')} кубів досвіду`}">
+        <span class="level100-num">Р.${lvlNum}${milestone ? ' ★' : ''}</span>
+        <span class="level100-thr">${thr.toLocaleString('uk-UA')}</span>
+      </div>
+    `;
+  }).join('');
+
+  container.innerHTML = `
+    <div class="cabinet-levels-wrap">
+      <div class="cabinet-levels-header">
+        <div>
+          <h5 class="font-weight-bold mb-1"><i class="fas fa-medal text-warning mr-2" style="margin-right: 8px;"></i>Рівні (1-${MAX_USER_EXPERIENCE_LEVEL}) та престижні статуси</h5>
+          <p class="text-muted small mb-0">У системі є всі рівні по порядку (1 -> 2 -> 3 ... -> ${MAX_USER_EXPERIENCE_LEVEL}), а престижні Статуси відкриваються на 18 віхах послідовно (витрати до ~29% від досвіду).</p>
+        </div>
+        <button type="button" class="btn btn-outline-secondary btn-sm" id="btnLevelsBackDash">
+          <i class="fas fa-tachometer-alt me-1"></i> На Дашборд
+        </button>
+      </div>
+
+      <div class="cabinet-levels-hero-grid">
+        <!-- Поточний профіль прогресу -->
+        <div class="cabinet-level-summary-card">
+          <div class="level-summary-top">
+            <div class="level-summary-icon tier-${currentStatus.tier}">
+              <i class="fas ${currentStatus.icon}"></i>
+            </div>
+            <div>
+              <div class="level-summary-kicker">Ваш активний статус (${statusLevel}/${USER_LEVELS_CONFIG.length})</div>
+              <div class="level-summary-name">${currentStatus.name} · Рівень ${expInfo.expLevel}/${MAX_USER_EXPERIENCE_LEVEL}</div>
+            </div>
+          </div>
+
+          <div class="level-summary-stats-row">
+            <div class="level-summary-stat">
+              <span>Досвід за весь час</span>
+              <strong>${expInfo.totalEarned.toLocaleString('uk-UA')} куб.</strong>
+            </div>
+            <div class="level-summary-stat">
+              <span>Поточний рівень</span>
+              <strong>${expInfo.expLevel} / ${MAX_USER_EXPERIENCE_LEVEL}</strong>
+            </div>
+            <div class="level-summary-stat">
+              <span>У гаманці зараз</span>
+              <strong>${balance.toLocaleString('uk-UA')} куб.</strong>
+            </div>
+          </div>
+
+          <div class="level-summary-progress">
+            <div class="level-summary-progress-head">
+              <span>${expInfo.nextThreshold !== null ? `Прогрес до Рівня ${expInfo.expLevel + 1}` : `Максимальний ${MAX_USER_EXPERIENCE_LEVEL}-й рівень досягнуто!`}</span>
+              <strong>${expInfo.nextThreshold !== null ? `${expInfo.totalEarned.toLocaleString('uk-UA')} / ${expInfo.nextThreshold.toLocaleString('uk-UA')}` : `${expInfo.totalEarned.toLocaleString('uk-UA')}`}</strong>
+            </div>
+            <div class="dash-level-progress-track is-lg">
+              <div class="dash-level-progress-fill" style="width: ${expInfo.progressPct}%;"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Картка наступного підвищення статусу -->
+        <div class="cabinet-level-next-card ${state.canUpgradeNow ? 'is-ready' : ''}">
+          ${nextStatus ? `
+            <div class="level-next-head">
+              <span class="level-next-kicker">Наступний статус (послідовно)</span>
+              <div class="level-next-title-row">
+                <i class="fas ${nextStatus.icon} text-primary"></i>
+                <strong>Рівень ${nextStatus.minLevel} · ${nextStatus.name}</strong>
+              </div>
+            </div>
+
+            <div class="level-next-reqs">
+              <div class="level-req-item ${state.hasRequiredExp ? 'is-met' : ''}">
+                <i class="fas ${state.hasRequiredExp ? 'fa-check-circle' : 'fa-hourglass-half'}"></i>
+                <span>Потрібен Рівень ${nextStatus.minLevel}: <strong>${expInfo.totalEarned.toLocaleString('uk-UA')} / ${nextStatus.minTotalEarned.toLocaleString('uk-UA')}</strong> досвіду</span>
+              </div>
+              <div class="level-req-item ${state.hasEnoughCubes ? 'is-met' : ''}">
+                <i class="fas ${state.hasEnoughCubes ? 'fa-check-circle' : 'fa-coins'}"></i>
+                <span>Вартість статусу: <strong>${nextStatus.upgradeCost.toLocaleString('uk-UA')} кубів</strong> (у гаманці ${balance.toLocaleString('uk-UA')})</span>
+              </div>
+            </div>
+
+            <button type="button" class="level-next-upgrade-btn ${state.canUpgradeNow ? 'is-ready' : 'is-disabled'}" id="btnLevelsMainUpgrade" ${state.canUpgradeNow ? '' : 'disabled'}>
+              ${state.canUpgradeNow
+                ? `<i class="fas fa-arrow-up"></i> Активувати «${nextStatus.name}» (-${nextStatus.upgradeCost.toLocaleString('uk-UA')} кубів)`
+                : (!state.hasRequiredExp
+                  ? `До Рівня ${nextStatus.minLevel}: ще ${state.expMissing.toLocaleString('uk-UA')} досвіду`
+                  : `Додайте ще ${state.cubesMissing.toLocaleString('uk-UA')} кубів у гаманець`)}
+            </button>
+          ` : `
+            <div class="level-next-maxed">
+              <div class="level-max-crown"><i class="fas ${currentStatus.icon}"></i></div>
+              <h6>Вітаємо! Ви - ${currentStatus.name} каталогу!</h6>
+              <p class="mb-0">Усі ${USER_LEVELS_CONFIG.length} статусів та ${MAX_USER_EXPERIENCE_LEVEL} рівнів підкорено. Куби з балансу можна вільно витрачати на всі майбутні можливості профілю.</p>
+            </div>
+          `}
+        </div>
+      </div>
+
+      <div class="cabinet-levels-note">
+        <i class="fas fa-info-circle"></i>
+        <span><strong>Економна система (до ~29% кубів):</strong> витрата на статуси ніколи не перевищує третину накопиченого, тож <strong>понад 70% кубів</strong> залишається в гаманці на майбутні фішки (розширення папок, сайтів, оформлення). Досвід за весь час при покупках не зменшується.</span>
+      </div>
+
+      <div class="cabinet-levels-ladder">
+        <div class="cabinet-levels-ladder-title">18 віхових статусів на шкалі 1-${MAX_USER_EXPERIENCE_LEVEL}</div>
+        <div class="cabinet-levels-list">
+          ${ladderHtml}
+        </div>
+      </div>
+
+      <details class="cabinet-levels-all100-details">
+        <summary class="cabinet-levels-all100-summary">
+          <span><i class="fas fa-table me-1"></i> Повна таблиця порогів усіх ${MAX_USER_EXPERIENCE_LEVEL} рівнів (зірочкою ★ позначені віхи статусів)</span>
+          <i class="fas fa-chevron-down"></i>
+        </summary>
+        <div class="cabinet-levels-all100-grid">
+          ${all100GridHtml}
+        </div>
+      </details>
+    </div>
+  `;
+
+  const backDashBtn = container.querySelector('#btnLevelsBackDash');
+  if (backDashBtn) {
+    backDashBtn.onclick = () => {
+      currentCabinetTab = 'dashboard';
+      renderUserCabinetContent();
+    };
+  }
+
+  const handleUpgradeClick = async (btnEl) => {
+    if (!btnEl) return;
+    btnEl.disabled = true;
+    await upgradeUserStatusLevel();
+    if (document.body.contains(btnEl)) {
+      btnEl.disabled = false;
+    }
+  };
+
+  const mainUpgradeBtn = container.querySelector('#btnLevelsMainUpgrade');
+  if (mainUpgradeBtn && state.canUpgradeNow) {
+    mainUpgradeBtn.onclick = () => handleUpgradeClick(mainUpgradeBtn);
+  }
+  const ladderUpgradeBtn = container.querySelector('#btnLevelLadderUpgrade');
+  if (ladderUpgradeBtn && state.canUpgradeNow) {
+    ladderUpgradeBtn.onclick = () => handleUpgradeClick(ladderUpgradeBtn);
   }
 }
 
@@ -8353,12 +9001,42 @@ function renderHintsTab() {
             <li>
               <strong>Скарбниця проєкту (ліміт ${TREASURY_ANNUAL_LIMIT.toLocaleString('uk-UA')}/рік) та промокоди</strong> - нагороди за знайдені баги, допомогу сайту, конкурси в Telegram та швидкі дропи на сайті.
             </li>
+            <li>
+              <strong>Рівні (1-${MAX_USER_EXPERIENCE_LEVEL}) та ${USER_LEVELS_CONFIG.length} статусів</strong> - накопичений досвід відкриває рівні від 1 до ${MAX_USER_EXPERIENCE_LEVEL}-го (до ${LEVEL_100_THRESHOLDS[MAX_USER_EXPERIENCE_LEVEL - 1].toLocaleString('uk-UA')} кубів), а престижні статуси від «${USER_LEVELS_CONFIG[0].name}» до «${USER_LEVELS_CONFIG[USER_LEVELS_CONFIG.length - 1].name}» активуються за куби з гаманця.
+            </li>
           </ul>
-          <div class="mt-2">
+          <div class="mt-2 d-flex flex-wrap gap-2">
             <button type="button" class="btn btn-sm btn-outline-warning font-weight-bold cabinet-hints-treasury-btn" id="btnHintsOpenTreasury">
               <i class="fas fa-landmark mr-1"></i> Відкрити скарбницю і промокоди
             </button>
+            <button type="button" class="btn btn-sm btn-outline-primary font-weight-bold" id="btnHintsOpenLevels">
+              <i class="fas fa-medal mr-1"></i> Мої рівні та статуси
+            </button>
           </div>
+        </div>
+
+        <!-- Підказка 1.5: Система рівнів (1-100) та статусів -->
+        <div class="cabinet-tip-card">
+          <div class="cabinet-tip-head">
+            <div class="cabinet-tip-badge tip-badge-blue">
+              <i class="fas fa-medal"></i>
+            </div>
+            <div class="cabinet-tip-title">Як працюють Рівні (1-${MAX_USER_EXPERIENCE_LEVEL}) та віхові Статуси</div>
+          </div>
+          <p class="cabinet-tip-desc">
+            У профілі розділено <strong>Рівень досвіду (1-${MAX_USER_EXPERIENCE_LEVEL})</strong> і <strong>почесний Статус</strong>:
+          </p>
+          <ul class="cabinet-first-cubes-list mb-0">
+            <li>
+              <strong>Шкала 1-${MAX_USER_EXPERIENCE_LEVEL} без пропусків</strong> - кожен рівень від 1 до ${MAX_USER_EXPERIENCE_LEVEL}-го (1 -> 2 -> 3 -> 4...) відкривається поступово від накопичених кубів: перші 10 рівнів - за ~1.5-2 місяці (Рів. 2 = 25, Рів. 10 = 400 кубів), <strong>50-й рівень</strong> (15 000 кубів) - приблизно на 5 років, а <strong>80-й («Титан», 37 000)</strong> і <strong>100-й («Абсолют», 60 000)</strong> - на 12-20 років активності.
+            </li>
+            <li>
+              <strong>18 статусів на ключових віхах</strong> - звання змінюються на важливих рубежах (1, 2, 4, 7, 10, 15...50 і далі кожні 10 рівнів: 60, 70, 80, 90, 100) без перескакувань. Між віхами ваш поточний рівень продовжує зростати щодня, а коли стане доступним новий статус - з'явиться сповіщення й зелений індикатор.
+            </li>
+            <li>
+              <strong>Лише до ~29% бюджету кубів</strong> - витрата кубів на всі статуси не перевищує третини від зібраного, тож понад <strong>70% кубів</strong> завжди залишається на додаткові папки, сайти та майбутні можливості. Накопичений досвід при витратах не зменшується.
+            </li>
+          </ul>
         </div>
 
         <!-- Підказка 2: Бонуси у розділах та свята -->
@@ -8480,6 +9158,14 @@ function renderHintsTab() {
   if (hintsTreasuryBtn) {
     hintsTreasuryBtn.onclick = () => openTreasuryModal();
   }
+
+  const hintsLevelsBtn = container.querySelector('#btnHintsOpenLevels');
+  if (hintsLevelsBtn) {
+    hintsLevelsBtn.onclick = () => {
+      currentCabinetTab = 'levels';
+      renderUserCabinetContent();
+    };
+  }
 }
 
 // 1. Вкладка: Мої замовлення
@@ -8560,35 +9246,42 @@ async function renderUserOrdersTab() {
 
     orders.forEach(order => {
       const dateStr = order.createdAt ? new Date(order.createdAt).toLocaleDateString('uk-UA', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '';
-      const statusPill = getStatusPillHtml(order.status, order.statusLabel);
+      const statusPill = getStatusPillHtml(order.status, escapeHtml(order.statusLabel || ''));
+      const safeOrderId = escapeHtml(order.orderId || '');
+      const safeSiteName = escapeHtml(order.siteName || '');
+      const safeSiteUrl = sanitizeHttpUrl(order.siteUrl || '');
+      const safeSiteUrlText = escapeHtml(order.siteUrl || '');
+      const safeTermLabel = escapeHtml(order.pricing ? (order.pricing.termLabel || '') : '');
+      const safeUah = escapeHtml(order.pricing ? String(order.pricing.finalUah ?? '') : '');
+      const safeUsdt = escapeHtml(order.pricing ? String(order.pricing.finalUsdt ?? '') : '');
 
       let placementsListHtml = '';
       if (order.placements && order.placements.length) {
-        placementsListHtml = order.placements.map(p => `• ${p.section || ''} > ${p.card || ''} (${p.locationLabel || ''})`).join('<br>');
+        placementsListHtml = order.placements.map(p => `• ${escapeHtml(p.section || '')} > ${escapeHtml(p.card || '')} (${escapeHtml(p.locationLabel || '')})`).join('<br>');
       }
 
       html += `
         <div class="cabinet-order-card">
           <div class="cabinet-order-header">
             <div>
-              <span class="cabinet-order-id">${order.orderId}</span>
-              <span class="cabinet-order-date ms-2">• ${dateStr}</span>
+              <span class="cabinet-order-id">${safeOrderId}</span>
+              <span class="cabinet-order-date ms-2">• ${escapeHtml(dateStr)}</span>
             </div>
             ${statusPill}
           </div>
           <div class="cabinet-order-details">
-            <div class="cabinet-order-row"><strong>Ресурс:</strong> ${order.siteName} — <a href="${order.siteUrl}" target="_blank" class="text-primary font-weight-bold">${order.siteUrl} <i class="fas fa-external-link-alt" style="font-size:0.7rem;"></i></a></div>
+            <div class="cabinet-order-row"><strong>Ресурс:</strong> ${safeSiteName} — <a href="${escapeHtml(safeSiteUrl)}" target="_blank" rel="noopener noreferrer" class="text-primary font-weight-bold">${safeSiteUrlText} <i class="fas fa-external-link-alt" style="font-size:0.7rem;"></i></a></div>
             ${placementsListHtml ? `<div class="cabinet-order-row"><strong>Локації:</strong><br><span class="text-muted small">${placementsListHtml}</span></div>` : ''}
             <div class="cabinet-order-row mt-1">
-              <strong>Сума:</strong> <span class="text-primary font-weight-bold">${order.pricing ? order.pricing.finalUah : ''} грн</span> (~ $${order.pricing ? order.pricing.finalUsdt : ''} USDT)
-              <span class="text-muted small ms-2">• Термін: ${order.pricing ? order.pricing.termLabel : ''}</span>
+              <strong>Сума:</strong> <span class="text-primary font-weight-bold">${safeUah} грн</span> (~ $${safeUsdt} USDT)
+              <span class="text-muted small ms-2">• Термін: ${safeTermLabel}</span>
             </div>
           </div>
           <div class="cabinet-order-actions">
-            <button type="button" class="ad-sub-copy-btn" onclick="copyOrderDetails('${order.orderId}', this)">
+            <button type="button" class="ad-sub-copy-btn" data-copy-order-id="${safeOrderId}">
               <i class="far fa-copy"></i> Копіювати чек
             </button>
-            <a href="https://t.me/WeberSIS?text=${encodeURIComponent('Вітаю! Моє замовлення ' + order.orderId)}" target="_blank" class="btn btn-sm btn-outline-info font-weight-bold" style="border-radius: 5px; font-size: 0.78rem;">
+            <a href="https://t.me/WeberSIS?text=${encodeURIComponent('Вітаю! Моє замовлення ' + (order.orderId || ''))}" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-outline-info font-weight-bold" style="border-radius: 5px; font-size: 0.78rem;">
               <i class="fab fa-telegram-plane"></i> Написати в Telegram
             </a>
           </div>
@@ -8598,6 +9291,10 @@ async function renderUserOrdersTab() {
 
     html += `</div>`;
     container.innerHTML = html;
+
+    container.querySelectorAll('.ad-sub-copy-btn[data-copy-order-id]').forEach(copyBtn => {
+      copyBtn.onclick = () => copyOrderDetails(copyBtn.getAttribute('data-copy-order-id') || '', copyBtn);
+    });
 
     const newAdTopBtn = document.getElementById('btnCabinetNewAdTop');
     if (newAdTopBtn) {
@@ -8859,6 +9556,17 @@ function escapeHtml(str) {
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&#039;');
+}
+
+function sanitizeHttpUrl(rawUrl) {
+  if (!rawUrl || typeof rawUrl !== 'string') return '#';
+  try {
+    const parsed = new URL(rawUrl.trim());
+    if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+      return parsed.href;
+    }
+  } catch (e) {}
+  return '#';
 }
 
 function formatResourceTitleBracketsHtml(rawText) {
@@ -9473,6 +10181,16 @@ async function loadUserBookmarksData() {
           mergedProfile.cubesWelcomeClaimed = true;
           mergedProfile.cubesBalance = Math.max(Number(localProfile.cubesBalance) || 0, Number(remoteProfile.cubesBalance) || 0);
           mergedProfile.cubesTotalEarned = Math.max(Number(localProfile.cubesTotalEarned) || 0, Number(remoteProfile.cubesTotalEarned) || 0);
+        }
+        const localStatusLvl = getUserPurchasedStatusLevel(localProfile);
+        const remoteStatusLvl = getUserPurchasedStatusLevel(remoteProfile);
+        if (localStatusLvl > remoteStatusLvl) {
+          mergedProfile.userStatusLevel = localStatusLvl;
+          mergedProfile.userStatusPurchasedAt = localProfile.userStatusPurchasedAt || mergedProfile.userStatusPurchasedAt || '';
+          mergedProfile.cubesBalance = Number(localProfile.cubesBalance) || 0;
+          needsSyncBackToCloud = true;
+        } else {
+          mergedProfile.userStatusLevel = remoteStatusLvl;
         }
         userProfileSettings = mergedProfile;
         saveLocalUserProfile();
@@ -10840,6 +11558,7 @@ async function renderBookmarksPage() {
     const userCubes = getUserCubesBalance();
     const cubesRollReady = canRollCubesToday();
     const nextCubeInfo = getNextCubeRollInfo();
+    const bmStatusState = currentUser ? getStatusUpgradeState(userProfileSettings, userCubes) : null;
     const cubesTitle = currentUser
       ? (cubesRollReady
         ? `Доступний щоденний кидок: ${nextCubeInfo.tierName} (День ${nextCubeInfo.dayNum}/7). Натисніть!`
@@ -10852,13 +11571,14 @@ async function renderBookmarksPage() {
         <div class="bm-column" id="bmCol0">
           <!-- Єдина об'єднана верхня панель: користувач, куби та кнопки швидких дій -->
           <div class="bm-top-panel" id="bmTopPanel">
-            <div class="bm-top-user-row" onclick="openUserCabinetModal('dashboard')" title="Відкрити Особистий кабінет (Дашборд)">
+            <div class="bm-top-user-row" onclick="openUserCabinetModal('${bmStatusState && bmStatusState.canUpgradeNow ? 'levels' : 'dashboard'}')" title="${bmStatusState && bmStatusState.canUpgradeNow ? `Доступний новий статус «${bmStatusState.nextStatus.name}»! Натисніть для активації` : 'Відкрити Особистий кабінет (Дашборд)'}">
               <div class="bm-user-strip-left">
                 <div class="bm-avatar-with-status">
                   ${avatarHtml}
                   <span class="user-action-status-dot ${dailyCount >= DAILY_ACTION_LIMIT ? 'dot-limit-exceeded' : 'dot-limit-active'}" title="${dailyCount >= DAILY_ACTION_LIMIT ? 'Денний ліміт дій вичерпано (100/100). Відпочиньте до завтра!' : `Дії активні: доступно ${DAILY_ACTION_LIMIT - dailyCount} із ${DAILY_ACTION_LIMIT} дій`}"></span>
                 </div>
                 <span class="bm-user-strip-name">${escapeHtml(userName)}</span>
+                ${bmStatusState && bmStatusState.canUpgradeNow ? `<span class="bm-status-ready-chip" title="Можна активувати статус «${bmStatusState.nextStatus.name}»"><i class="fas fa-arrow-up"></i> Статус!</span>` : ''}
               </div>
               <div class="bm-user-strip-right">
                 <div class="bm-cubes-counter ${cubesRollReady ? 'is-roll-ready' : ''}" role="button" tabindex="0" onclick="event.stopPropagation(); openCubesRollModal();" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();event.stopPropagation();openCubesRollModal();}" title="${escapeHtml(cubesTitle)}">
@@ -11085,22 +11805,36 @@ async function renderAdminOrdersTab() {
       filtered.forEach(order => {
         const dateStr = order.createdAt ? new Date(order.createdAt).toLocaleDateString('uk-UA', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '';
         const currentStatus = order.status || 'pending';
+        const safeOrderId = escapeHtml(order.orderId || '');
+        const rawEmail = order.userEmail || (order.contacts ? order.contacts.email : '') || '';
+        const safeEmail = escapeHtml(rawEmail);
+        const rawTg = order.contacts && order.contacts.tg ? order.contacts.tg.replace('@', '').replace(/[^A-Za-z0-9_]/g, '') : '';
+        const safeTg = escapeHtml(rawTg);
+        const safePhone = escapeHtml(order.contacts && order.contacts.phone ? order.contacts.phone : '');
+        const safeSiteName = escapeHtml(order.siteName || '');
+        const safeSiteUrl = sanitizeHttpUrl(order.siteUrl || '');
+        const safeSiteUrlText = escapeHtml(order.siteUrl || '');
+        const safeSiteDesc = escapeHtml(order.siteDesc || '');
+        const safeUah = escapeHtml(order.pricing ? String(order.pricing.finalUah ?? '') : '');
+        const safeUsdt = escapeHtml(order.pricing ? String(order.pricing.finalUsdt ?? '') : '');
+        const safeTermLabel = escapeHtml(order.pricing ? (order.pricing.termLabel || '') : '');
+        const safePaymentMethod = escapeHtml(order.paymentMethod || '');
 
         let placementsListHtml = '';
         if (order.placements && order.placements.length) {
-          placementsListHtml = order.placements.map(p => `• ${p.section || ''} > ${p.card || ''} (${p.locationLabel || ''}) [${p.monthlyRate || ''} грн]`).join('<br>');
+          placementsListHtml = order.placements.map(p => `• ${escapeHtml(p.section || '')} > ${escapeHtml(p.card || '')} (${escapeHtml(p.locationLabel || '')}) [${escapeHtml(String(p.monthlyRate ?? ''))} грн]`).join('<br>');
         }
 
         ordersHtml += `
           <div class="cabinet-order-card" style="border-left: 4px solid #3b82f6;">
             <div class="cabinet-order-header">
               <div>
-                <span class="cabinet-order-id">${order.orderId}</span>
-                <span class="cabinet-order-date ms-2">• ${dateStr}</span>
+                <span class="cabinet-order-id">${safeOrderId}</span>
+                <span class="cabinet-order-date ms-2">• ${escapeHtml(dateStr)}</span>
               </div>
               <div class="d-flex align-items-center gap-2">
                 <span class="text-muted small">Статус:</span>
-                <select class="cabinet-status-select" onchange="changeOrderStatus('${order.orderId}', this.value)">
+                <select class="cabinet-status-select admin-order-status-select" data-order-id="${safeOrderId}">
                   <option value="pending" ${currentStatus === 'pending' ? 'selected' : ''}>🟡 Очікує оплати</option>
                   <option value="paid" ${currentStatus === 'paid' ? 'selected' : ''}>🔵 Оплачено (перевірити)</option>
                   <option value="active" ${currentStatus === 'active' ? 'selected' : ''}>🟢 Розміщено (активно)</option>
@@ -11112,31 +11846,31 @@ async function renderAdminOrdersTab() {
             <div class="cabinet-order-details">
               <div class="cabinet-order-row">
                 <strong>Клієнт:</strong> 
-                <span class="text-primary font-weight-bold">${order.userEmail || (order.contacts ? order.contacts.email : '')}</span>
-                ${order.contacts && order.contacts.tg ? ` | TG: <a href="https://t.me/${order.contacts.tg.replace('@', '')}" target="_blank">@${order.contacts.tg.replace('@', '')}</a>` : ''}
-                ${order.contacts && order.contacts.phone ? ` | Тел: ${order.contacts.phone}` : ''}
+                <span class="text-primary font-weight-bold">${safeEmail}</span>
+                ${safeTg ? ` | TG: <a href="https://t.me/${encodeURIComponent(rawTg)}" target="_blank" rel="noopener noreferrer">@${safeTg}</a>` : ''}
+                ${safePhone ? ` | Тел: ${safePhone}` : ''}
               </div>
               <div class="cabinet-order-row">
-                <strong>Сайт:</strong> ${order.siteName} — <a href="${order.siteUrl}" target="_blank" class="text-primary font-weight-bold">${order.siteUrl} <i class="fas fa-external-link-alt" style="font-size:0.7rem;"></i></a>
+                <strong>Сайт:</strong> ${safeSiteName} — <a href="${escapeHtml(safeSiteUrl)}" target="_blank" rel="noopener noreferrer" class="text-primary font-weight-bold">${safeSiteUrlText} <i class="fas fa-external-link-alt" style="font-size:0.7rem;"></i></a>
               </div>
-              ${order.siteDesc ? `<div class="cabinet-order-row text-muted small"><strong>Опис:</strong> ${order.siteDesc}</div>` : ''}
+              ${safeSiteDesc ? `<div class="cabinet-order-row text-muted small"><strong>Опис:</strong> ${safeSiteDesc}</div>` : ''}
               ${placementsListHtml ? `<div class="cabinet-order-row mt-1"><strong>Обрані місця:</strong><br><span class="text-muted small">${placementsListHtml}</span></div>` : ''}
               <div class="cabinet-order-row mt-1">
-                <strong>До сплати:</strong> <span class="text-success font-weight-bold">${order.pricing ? order.pricing.finalUah : ''} грн</span> (~ $${order.pricing ? order.pricing.finalUsdt : ''} USDT)
-                <span class="text-muted small ms-2">• Термін: ${order.pricing ? order.pricing.termLabel : ''}</span>
-                <span class="text-muted small ms-2">• Оплата: ${order.paymentMethod || ''}</span>
+                <strong>До сплати:</strong> <span class="text-success font-weight-bold">${safeUah} грн</span> (~ $${safeUsdt} USDT)
+                <span class="text-muted small ms-2">• Термін: ${safeTermLabel}</span>
+                <span class="text-muted small ms-2">• Оплата: ${safePaymentMethod}</span>
               </div>
             </div>
             <div class="cabinet-order-actions">
-              <button type="button" class="ad-sub-copy-btn" onclick="copyOrderDetails('${order.orderId}', this)">
+              <button type="button" class="ad-sub-copy-btn admin-copy-order-btn" data-order-id="${safeOrderId}">
                 <i class="far fa-copy"></i> Скопіювати чек
               </button>
-              ${order.contacts && order.contacts.tg ? `
-                <a href="https://t.me/${order.contacts.tg.replace('@', '')}" target="_blank" class="btn btn-sm btn-outline-info font-weight-bold" style="border-radius: 5px; font-size: 0.78rem;">
+              ${safeTg ? `
+                <a href="https://t.me/${encodeURIComponent(rawTg)}" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-outline-info font-weight-bold" style="border-radius: 5px; font-size: 0.78rem;">
                   <i class="fab fa-telegram-plane"></i> Написати клієнту
                 </a>
               ` : ''}
-              <a href="mailto:${order.userEmail || (order.contacts ? order.contacts.email : '')}?subject=${encodeURIComponent('Розміщення сайту ' + order.siteName + ' (Замовлення ' + order.orderId + ')')}" class="btn btn-sm btn-outline-secondary font-weight-bold" style="border-radius: 5px; font-size: 0.78rem;">
+              <a href="mailto:${encodeURIComponent(rawEmail)}?subject=${encodeURIComponent('Розміщення сайту ' + (order.siteName || '') + ' (Замовлення ' + (order.orderId || '') + ')')}" class="btn btn-sm btn-outline-secondary font-weight-bold" style="border-radius: 5px; font-size: 0.78rem;">
                 <i class="far fa-envelope"></i> Email клієнту
               </a>
             </div>
@@ -11173,7 +11907,7 @@ async function renderAdminOrdersTab() {
 
       <!-- Пошук та фільтр -->
       <div class="cabinet-admin-filter-bar">
-        <input type="text" id="adminSearchInput" class="cabinet-search-input" placeholder="🔍 Пошук за номером, сайтом або клієнтом..." value="${adminSearchQuery}">
+        <input type="text" id="adminSearchInput" class="cabinet-search-input" placeholder="🔍 Пошук за номером, сайтом або клієнтом..." value="${escapeHtml(adminSearchQuery)}">
         <select id="adminStatusFilterSelect" class="cabinet-status-select" style="padding: 7px 10px;">
           <option value="all" ${adminStatusFilter === 'all' ? 'selected' : ''}>Всі статуси (${totalOrders})</option>
           <option value="pending" ${adminStatusFilter === 'pending' ? 'selected' : ''}>🟡 Очікують (${pendingOrders})</option>
@@ -11193,6 +11927,12 @@ async function renderAdminOrdersTab() {
     `;
 
     bindAdminSubNavEvents(container);
+    container.querySelectorAll('.admin-order-status-select').forEach(sel => {
+      sel.onchange = () => changeOrderStatus(sel.getAttribute('data-order-id') || '', sel.value);
+    });
+    container.querySelectorAll('.admin-copy-order-btn').forEach(btn => {
+      btn.onclick = () => copyOrderDetails(btn.getAttribute('data-order-id') || '', btn);
+    });
     document.getElementById('adminSearchInput').oninput = (e) => {
       adminSearchQuery = e.target.value;
       renderAdminOrdersTab();

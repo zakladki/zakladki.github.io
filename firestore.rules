@@ -8,18 +8,61 @@ service cloud.firestore {
         && request.auth.token.email_verified == true;
     }
 
+    function validUserCubesOnCreate() {
+      return !('profile' in request.resource.data)
+        || !(request.resource.data.profile is map)
+        || !('cubesBalance' in request.resource.data.profile)
+        || (
+          request.resource.data.profile.cubesBalance is int
+          && request.resource.data.profile.cubesBalance >= 0
+          && request.resource.data.profile.cubesBalance <= 1000
+        );
+    }
+
+    function validUserCubesOnUpdate() {
+      return !('profile' in request.resource.data)
+        || !(request.resource.data.profile is map)
+        || !('cubesBalance' in request.resource.data.profile)
+        || (
+          request.resource.data.profile.cubesBalance is int
+          && request.resource.data.profile.cubesBalance >= 0
+          && (
+            ('profile' in resource.data && resource.data.profile is map && 'cubesBalance' in resource.data.profile && resource.data.profile.cubesBalance is number)
+              ? request.resource.data.profile.cubesBalance <= resource.data.profile.cubesBalance + 1000
+              : request.resource.data.profile.cubesBalance <= 1000
+          )
+        );
+    }
+
     // 1. Користувачі та їхні збережені закладки
-    // Кожен авторизований користувач має доступ виключно до свого документа;
+    // Кожен авторизований користувач має доступ виключно до свого документа (із захистом від різкої накрутки балансу);
     // Адміністратор може переглядати профільні метадані користувачів для нарахування нагород.
     match /users/{userId} {
       allow read: if request.auth != null && (request.auth.uid == userId || isAdmin());
-      allow write: if request.auth != null && request.auth.uid == userId;
+      allow create: if isAdmin() || (request.auth != null && request.auth.uid == userId && validUserCubesOnCreate());
+      allow update: if isAdmin() || (request.auth != null && request.auth.uid == userId && validUserCubesOnUpdate());
+      allow delete: if isAdmin();
     }
 
     // 2. Замовлення на додавання сайтів / рекламу
     match /orders/{orderId} {
       allow create: if true;
-      allow read, update, delete: if request.auth != null;
+      allow read: if isAdmin() || (
+        request.auth != null
+        && (resource.data.userId == request.auth.uid || resource.data.userEmail == request.auth.token.email)
+      );
+      allow update: if isAdmin() || (
+        request.auth != null && (
+          resource.data.userId == request.auth.uid
+          || resource.data.userEmail == request.auth.token.email
+          || (
+            resource.data.userId == null
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['userId', 'userEmail', 'userName', 'userPhoto'])
+            && request.resource.data.userId == request.auth.uid
+          )
+        )
+      );
+      allow delete: if isAdmin();
     }
 
     // 3. Реферальна система (заявки на +50 кубів за запрошеного друга)
@@ -94,10 +137,13 @@ service cloud.firestore {
         && resource.data.usedCount < resource.data.maxUses
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['usedCount', 'lastClaimedAt'])
         && request.resource.data.usedCount == resource.data.usedCount + 1
+        && request.resource.data.lastClaimedAt is string
+        && !exists(/databases/$(database)/documents/cube_promocode_claims/$(codeId + '_' + request.auth.uid))
+        && existsAfter(/databases/$(database)/documents/cube_promocode_claims/$(codeId + '_' + request.auth.uid))
       );
     }
 
-    // 7. Прозорий реєстр активацій промокодів (1 активація на користувача на код)
+    // 7. Прозорий реєстр активацій промокодів (1 активація на користувача на код, атомарно з промокодом)
     match /cube_promocode_claims/{claimId} {
       allow read: if true;
       allow create: if request.auth != null
@@ -109,7 +155,10 @@ service cloud.firestore {
         && request.resource.data.amount > 0
         && request.resource.data.amount <= 1000
         && exists(/databases/$(database)/documents/cube_promocodes/$(request.resource.data.code))
-        && get(/databases/$(database)/documents/cube_promocodes/$(request.resource.data.code)).data.amount == request.resource.data.amount;
+        && get(/databases/$(database)/documents/cube_promocodes/$(request.resource.data.code)).data.active == true
+        && get(/databases/$(database)/documents/cube_promocodes/$(request.resource.data.code)).data.usedCount < get(/databases/$(database)/documents/cube_promocodes/$(request.resource.data.code)).data.maxUses
+        && get(/databases/$(database)/documents/cube_promocodes/$(request.resource.data.code)).data.amount == request.resource.data.amount
+        && getAfter(/databases/$(database)/documents/cube_promocodes/$(request.resource.data.code)).data.usedCount == get(/databases/$(database)/documents/cube_promocodes/$(request.resource.data.code)).data.usedCount + 1;
       allow update, delete: if false;
     }
 

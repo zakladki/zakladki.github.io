@@ -608,6 +608,26 @@ app.get('/puls', (req, res) => {
   res.sendFile(path.join(__dirname, 'puls.html'));
 });
 
+// Block public HTTP access to internal server/config/data files and dotfiles
+app.use((req, res, next) => {
+  const cleanPath = (req.path || '').toLowerCase();
+  const blockedExact = [
+    '/orders.json',
+    '/server.js',
+    '/package.json',
+    '/package-lock.json',
+    '/bun.lock',
+    '/firestore.rules',
+    '/descriptions_cache.json',
+    '/ideas.md',
+    '/agents.md'
+  ];
+  if (blockedExact.includes(cleanPath) || cleanPath.split('/').some(seg => seg.startsWith('.') && seg !== '.well-known')) {
+    return res.status(404).send('Not found');
+  }
+  next();
+});
+
 // Serve static files from root with no-cache for HTML
 app.use(express.static(__dirname, {
   setHeaders: (res, filePath) => {
