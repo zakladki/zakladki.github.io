@@ -6358,12 +6358,16 @@ async function performSectionCubeRoll(pageKey, cardEl) {
     }
 
     const rewardWord = formatSectionCubesWord(reward);
-    showQuickToast(
-      holiday
-        ? `${holiday.title}! Випало ${face} (×${multiplier}) - +${reward} ${rewardWord}! (${foundCount}/${totalDailySpots})`
-        : `+1 куб! Знайдено ${foundCount} із ${totalDailySpots} на сьогодні.`,
-      'success'
-    );
+    const toastMsgHtml = holiday
+      ? `<div class="custom-toast-title">${escapeHtml(holiday.title)}!</div><div class="custom-toast-sub">Випало ${face} (×${multiplier}) = +${reward} ${rewardWord}!</div>`
+      : `<div class="custom-toast-title">${pageKey === 'index' ? 'Куб дня на Головній!' : 'Бонусний куб!'}</div><div class="custom-toast-sub">Додано +1 куб до вашого балансу!</div>`;
+
+    showQuickToast(toastMsgHtml, 'success', {
+      duration: 30000,
+      closeable: true,
+      showProgress: true,
+      leftSubText: `(${foundCount}/${totalDailySpots})`
+    });
 
     setTimeout(() => {
       if (cardEl) cardEl.classList.add('is-fading-out');
@@ -6941,7 +6945,6 @@ function renderDashboardTab() {
   const userCubesTotal = getUserCubesTotalEarned();
   const readyToday = canRollCubesToday();
   const nextRollInfo = getNextCubeRollInfo();
-  const welcomeClaimed = Boolean(currentUser && userProfileSettings && userProfileSettings.cubesWelcomeClaimed);
 
   container.innerHTML = `
     <div class="cabinet-dashboard-wrap">
@@ -7035,6 +7038,24 @@ function renderDashboardTab() {
             </div>
           </button>
 
+          ${currentUser ? `
+            <button type="button" class="cabinet-dash-action-btn action-cubes ${readyToday ? 'is-roll-ready' : ''}" id="btnDashRollCubes">
+              <div class="action-btn-icon"><i class="fas fa-dice"></i></div>
+              <div class="action-btn-text">
+                <span class="action-btn-title">${readyToday ? 'Кинути кубик дня' : 'Куби активності'}</span>
+                <span class="action-btn-sub">${readyToday ? `${nextRollInfo.tierShort} (День ${nextRollInfo.dayNum}/7) доступний` : `Графік кидків (День ${nextRollInfo.dayNum}/7)`}</span>
+              </div>
+            </button>
+          ` : `
+            <button type="button" class="cabinet-dash-action-btn action-cubes is-roll-ready" id="btnDashLoginCubes">
+              <div class="action-btn-icon"><i class="fas fa-cubes"></i></div>
+              <div class="action-btn-text">
+                <span class="action-btn-title">Отримати +10 кубів</span>
+                <span class="action-btn-sub">Увійти через Google та почати серію</span>
+              </div>
+            </button>
+          `}
+
           <button type="button" class="cabinet-dash-action-btn action-settings" id="btnDashOpenSettings">
             <div class="action-btn-icon" style="background: rgba(100, 116, 139, 0.12); color: #475569;"><i class="fas fa-cog"></i></div>
             <div class="action-btn-text">
@@ -7047,7 +7068,7 @@ function renderDashboardTab() {
             <div class="action-btn-icon"><i class="fas fa-lightbulb"></i></div>
             <div class="action-btn-text">
               <span class="action-btn-title">Підказки</span>
-              <span class="action-btn-sub">Сортування та корисні поради</span>
+              <span class="action-btn-sub">Куби, свята та сортування</span>
             </div>
           </button>
 
@@ -7058,39 +7079,6 @@ function renderDashboardTab() {
               <span class="action-btn-sub">Розмістити свій сайт у каталозі</span>
             </div>
           </button>
-        </div>
-      </div>
-
-      <!-- Блок-підказка: Як отримати перші куби -->
-      <div class="cabinet-dash-info-card cabinet-first-cubes-card">
-        <div class="dash-info-icon"><i class="fas fa-cubes text-warning"></i></div>
-        <div class="dash-info-content">
-          <h6 class="dash-info-title">Як отримати перші куби</h6>
-          <ul class="cabinet-first-cubes-list">
-            <li>
-              <strong>Вітальний бонус (+10 кубів)</strong> - нараховується разово при першому вході через Google.
-              ${welcomeClaimed ? '<span class="cabinet-cube-status-done">Отримано</span>' : ''}
-            </li>
-            <li>
-              <strong>Щоденний кидок кубика (1 раз на день)</strong> - натисніть на бейдж <strong>КУБІВ</strong> або кнопку нижче:
-              <span class="cabinet-first-cubes-tiers">Дні 1-4: Бронзовий (1-6) · Дні 5-6: Срібний (2-12) · День 7: Золотий (5-30)</span>.
-              Пропуски днів не скидають цикл.
-            </li>
-          </ul>
-          <div class="cabinet-first-cubes-actions">
-            ${currentUser ? `
-              <button type="button" class="cabinet-first-cubes-btn ${readyToday ? `tier-${nextRollInfo.tier}` : 'is-secondary'}" id="btnDashRollCubes">
-                <i class="fas fa-dice"></i>
-                ${readyToday
-                  ? `Кинути ${nextRollInfo.tierShort.toLowerCase()} кубик (День ${nextRollInfo.dayNum}/7)`
-                  : `Графік кубів (наступний кидок завтра - День ${nextRollInfo.dayNum}/7)`}
-              </button>
-            ` : `
-              <button type="button" class="cabinet-first-cubes-btn tier-gold" id="btnDashLoginCubes">
-                <i class="fab fa-google"></i> Увійти та отримати +10 кубів
-              </button>
-            `}
-          </div>
         </div>
       </div>
 
@@ -7567,6 +7555,7 @@ function renderHintsTab() {
   const easterDdMm = easterParts.length === 3 ? `${easterParts[2]}.${easterParts[1]}` : '';
   const vyshParts = getVyshyvankaDayKey(currentYear).split('-');
   const vyshDdMm = vyshParts.length === 3 ? `${vyshParts[2]}.${vyshParts[1]}` : '';
+  const welcomeClaimed = Boolean(currentUser && userProfileSettings && userProfileSettings.cubesWelcomeClaimed);
 
   container.innerHTML = `
     <div class="cabinet-hints-wrap">
@@ -7574,7 +7563,7 @@ function renderHintsTab() {
         <div class="d-flex align-items-center justify-content-between flex-wrap gap-2">
           <div>
             <h5 class="font-weight-bold mb-1"><i class="fas fa-lightbulb text-warning mr-2" style="margin-right: 8px;"></i>Корисні підказки та інструкції</h5>
-            <p class="text-muted small mb-0">Дізнайтеся, як максимально зручно користуватися персональними закладками та каталогом.</p>
+            <p class="text-muted small mb-0">Дізнайтеся про систему «Куби активності», календар свят та зручне керування закладками.</p>
           </div>
           <button type="button" class="btn btn-outline-secondary btn-sm" id="btnHintsBackDash">
             <i class="fas fa-tachometer-alt me-1"></i> На Дашборд
@@ -7583,46 +7572,30 @@ function renderHintsTab() {
       </div>
 
       <div class="cabinet-tips-list">
-        <!-- Підказка 1 -->
+        <!-- Підказка 1: Як отримувати куби -->
         <div class="cabinet-tip-card">
           <div class="cabinet-tip-head">
-            <div class="cabinet-tip-badge tip-badge-blue">
-              <svg width="10" height="15" viewBox="0 0 10 15" fill="currentColor" style="display:inline-block; vertical-align:middle;"><circle cx="2.5" cy="2.5" r="1.6"/><circle cx="7.5" cy="2.5" r="1.6"/><circle cx="2.5" cy="7.5" r="1.6"/><circle cx="7.5" cy="7.5" r="1.6"/><circle cx="2.5" cy="12.5" r="1.6"/><circle cx="7.5" cy="12.5" r="1.6"/></svg>
+            <div class="cabinet-tip-badge tip-badge-amber">
+              <i class="fas fa-cubes"></i>
             </div>
-            <div class="cabinet-tip-title">Сортування та зміна порядку карток</div>
+            <div class="cabinet-tip-title">Як отримувати куби активності</div>
           </div>
-          <p class="cabinet-tip-desc">
-            Ви можете легко змінювати розташування карток перетягуванням. Затисніть квадратний значок із точками <strong><span class="d-inline-flex align-items-center justify-content-center px-1 rounded bg-secondary text-white" style="width:20px;height:20px;vertical-align:middle;"><svg width="8" height="12" viewBox="0 0 10 15" fill="currentColor"><circle cx="2.5" cy="2.5" r="1.6"/><circle cx="7.5" cy="2.5" r="1.6"/><circle cx="2.5" cy="7.5" r="1.6"/><circle cx="7.5" cy="7.5" r="1.6"/><circle cx="2.5" cy="12.5" r="1.6"/><circle cx="7.5" cy="12.5" r="1.6"/></svg></span></strong> ліворуч у шапці будь-якої картки та перетягніть її на бажане місце (працює мишкою на комп'ютері або дотиком на смартфоні). Новий порядок карток зберігається автоматично!
-          </p>
+          <ul class="cabinet-first-cubes-list mb-0">
+            <li>
+              <strong>Вітальний бонус (+10 кубів)</strong> - нараховується разово при першому вході через акаунт Google.
+              ${welcomeClaimed ? '<span class="cabinet-cube-status-done">Отримано</span>' : ''}
+            </li>
+            <li>
+              <strong>Щоденний кидок кубика (1 раз на добу)</strong> - натисніть на бейдж <strong>КУБІВ</strong> або кнопку кидка в Дашборді:
+              <span class="cabinet-first-cubes-tiers">Дні 1-4: Бронзовий (1-6) · Дні 5-6: Срібний (2-12) · День 7: Золотий (5-30)</span>. Пропуски днів не скидають ваш цикл.
+            </li>
+            <li>
+              <strong>Запросити друга (+${REFERRAL_REWARD_CUBES} кубів обом)</strong> - поділіться реферальним посиланням із Дашборду (бонус нараховується після першого входу й першого кидка нового друга, до ${REFERRAL_MONTHLY_LIMIT} друзів на місяць).
+            </li>
+          </ul>
         </div>
 
-        <!-- Підказка 2 -->
-        <div class="cabinet-tip-card">
-          <div class="cabinet-tip-head">
-            <div class="cabinet-tip-badge tip-badge-red">
-              <i class="fas fa-heart"></i>
-            </div>
-            <div class="cabinet-tip-title">Швидке додавання з каталогу «ТОП ЗАКЛАДКИ»</div>
-          </div>
-          <p class="cabinet-tip-desc">
-            Розгорніть опис будь-якого сайту на будь-якій сторінці нашого каталогу та натисніть на значок <strong>❤️</strong> ліворуч - обраний сайт миттєво збережеться у ваші закладки без необхідності копіювати посилання чи вводити назву вручну!
-          </p>
-        </div>
-
-        <!-- Підказка 3 -->
-        <div class="cabinet-tip-card">
-          <div class="cabinet-tip-head">
-            <div class="cabinet-tip-badge tip-badge-green">
-              <i class="fas fa-cloud-upload-alt"></i>
-            </div>
-            <div class="cabinet-tip-title">Хмарна синхронізація на всіх пристроях</div>
-          </div>
-          <p class="cabinet-tip-desc">
-            Увійдіть через акаунт Google в 1 клік - ваші створені тематичні папки та всі збережені закладки будуть надійно збережені у хмарі та доступні на комп'ютері, смартфоні й планшеті одночасно.
-          </p>
-        </div>
-
-        <!-- Підказка 4 -->
+        <!-- Підказка 2: Бонуси у розділах та свята -->
         <div class="cabinet-tip-card">
           <div class="cabinet-tip-head">
             <div class="cabinet-tip-badge tip-badge-amber">
@@ -7676,6 +7649,45 @@ function renderHintsTab() {
               </div>
             </div>
           </div>
+        </div>
+
+        <!-- Підказка 3 -->
+        <div class="cabinet-tip-card">
+          <div class="cabinet-tip-head">
+            <div class="cabinet-tip-badge tip-badge-blue">
+              <svg width="10" height="15" viewBox="0 0 10 15" fill="currentColor" style="display:inline-block; vertical-align:middle;"><circle cx="2.5" cy="2.5" r="1.6"/><circle cx="7.5" cy="2.5" r="1.6"/><circle cx="2.5" cy="7.5" r="1.6"/><circle cx="7.5" cy="7.5" r="1.6"/><circle cx="2.5" cy="12.5" r="1.6"/><circle cx="7.5" cy="12.5" r="1.6"/></svg>
+            </div>
+            <div class="cabinet-tip-title">Сортування та зміна порядку карток</div>
+          </div>
+          <p class="cabinet-tip-desc">
+            Ви можете легко змінювати розташування карток перетягуванням. Затисніть квадратний значок із точками <strong><span class="d-inline-flex align-items-center justify-content-center px-1 rounded bg-secondary text-white" style="width:20px;height:20px;vertical-align:middle;"><svg width="8" height="12" viewBox="0 0 10 15" fill="currentColor"><circle cx="2.5" cy="2.5" r="1.6"/><circle cx="7.5" cy="2.5" r="1.6"/><circle cx="2.5" cy="7.5" r="1.6"/><circle cx="7.5" cy="7.5" r="1.6"/><circle cx="2.5" cy="12.5" r="1.6"/><circle cx="7.5" cy="12.5" r="1.6"/></svg></span></strong> ліворуч у шапці будь-якої картки та перетягніть її на бажане місце (працює мишкою на комп'ютері або дотиком на смартфоні). Новий порядок карток зберігається автоматично!
+          </p>
+        </div>
+
+        <!-- Підказка 4 -->
+        <div class="cabinet-tip-card">
+          <div class="cabinet-tip-head">
+            <div class="cabinet-tip-badge tip-badge-red">
+              <i class="fas fa-heart"></i>
+            </div>
+            <div class="cabinet-tip-title">Швидке додавання з каталогу «ТОП ЗАКЛАДКИ»</div>
+          </div>
+          <p class="cabinet-tip-desc">
+            Розгорніть опис будь-якого сайту на будь-якій сторінці нашого каталогу та натисніть на значок <strong>❤️</strong> ліворуч - обраний сайт миттєво збережеться у ваші закладки без необхідності копіювати посилання чи вводити назву вручну!
+          </p>
+        </div>
+
+        <!-- Підказка 5 -->
+        <div class="cabinet-tip-card">
+          <div class="cabinet-tip-head">
+            <div class="cabinet-tip-badge tip-badge-green">
+              <i class="fas fa-cloud-upload-alt"></i>
+            </div>
+            <div class="cabinet-tip-title">Хмарна синхронізація на всіх пристроях</div>
+          </div>
+          <p class="cabinet-tip-desc">
+            Увійдіть через акаунт Google в 1 клік - ваші створені тематичні папки та всі збережені закладки будуть надійно збережені у хмарі та доступні на комп'ютері, смартфоні й планшеті одночасно.
+          </p>
         </div>
       </div>
     </div>
@@ -8169,7 +8181,8 @@ function isUrlInBookmarks(url) {
   return userBookmarksList.some(bm => normalizeUrl(bm.url) === targetNorm);
 }
 
-function showQuickToast(msg, type = 'info') {
+function showQuickToast(msg, type = 'info', options = {}) {
+  const opts = (options && typeof options === 'object') ? options : {};
   let toast = document.getElementById('customQuickToast');
   if (!toast) {
     toast = document.createElement('div');
@@ -8194,10 +8207,33 @@ function showQuickToast(msg, type = 'info') {
     iconHtml = '<i class="fas fa-info-circle" style="color: #0ea5e9; font-size: 1.25rem; flex-shrink: 0;" aria-hidden="true"></i>';
   }
 
-  toast.className = `custom-quick-toast ${type} show`;
-  toast.innerHTML = `${iconHtml}<div style="flex: 1; min-width: 0; word-break: break-word;">${msg}</div>`;
+  const defaultDuration = (type === 'warning' || type === 'error' || type === 'danger') ? 4200 : 3200;
+  const duration = Number(opts.duration) > 0 ? Number(opts.duration) : defaultDuration;
+  const showClose = Boolean(opts.closeable);
+  const showProgress = Boolean(opts.showProgress);
+  const leftSubText = opts.leftSubText ? String(opts.leftSubText) : '';
+
+  toast.className = `custom-quick-toast ${type}${showClose ? ' has-close' : ''}${showProgress ? ' has-progress' : ''} show`;
+  toast.innerHTML = `
+    <div class="custom-toast-left-col">
+      ${iconHtml}
+      ${leftSubText ? `<span class="custom-toast-left-sub">${escapeHtml(leftSubText)}</span>` : ''}
+    </div>
+    <div class="custom-toast-body">${msg}</div>
+    ${showClose ? '<button type="button" class="custom-toast-close-btn" aria-label="Закрити сповіщення" title="Закрити"><i class="fas fa-times"></i></button>' : ''}
+    ${showProgress ? `<div class="custom-toast-progress-track"><div class="custom-toast-progress-fill" style="animation: quickToastTimerShrink ${duration}ms linear forwards;"></div></div>` : ''}
+  `;
+
   clearTimeout(toast._timer);
-  const duration = (type === 'warning' || type === 'error' || type === 'danger') ? 4200 : 3200;
+  if (showClose) {
+    const closeBtn = toast.querySelector('.custom-toast-close-btn');
+    if (closeBtn) {
+      closeBtn.onclick = () => {
+        clearTimeout(toast._timer);
+        toast.classList.remove('show');
+      };
+    }
+  }
   toast._timer = setTimeout(() => {
     toast.classList.remove('show');
   }, duration);
