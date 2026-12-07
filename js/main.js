@@ -5255,9 +5255,8 @@ async function initFirebaseAuthAndDb() {
         syncAllCubesUI();
         syncSectionCubeSpot();
         if (currentUser) {
-          syncPendingAdminCubeGrants();
+          syncPendingAdminCubeGrants(false);
         }
-        syncSitePromoDropSpot();
         const cabinetBackdrop = document.getElementById('userCabinetBackdrop');
         if (cabinetBackdrop && cabinetBackdrop.classList.contains('show')) {
           renderUserCabinetContent();
@@ -5272,13 +5271,11 @@ async function initFirebaseAuthAndDb() {
     } catch (err) {
       isFirebaseAuthSettled = true;
       syncSectionCubeSpot();
-      syncSitePromoDropSpot();
       console.warn("Помилка ініціалізації Firebase:", err);
     }
   } else {
     isFirebaseAuthSettled = true;
     syncSectionCubeSpot();
-    syncSitePromoDropSpot();
   }
   ensureAuthNavButton();
   syncBookmarksNav();
@@ -5380,7 +5377,14 @@ async function loginWithGoogle() {
 // Вихід з акаунта
 async function logoutUser() {
   if (firebaseAuth) {
+    const prevUid = currentUser ? currentUser.uid : null;
     await firebaseAuth.signOut();
+    if (prevUid) {
+      try {
+        localStorage.removeItem(`${USER_DOC_SYNC_AT_PREFIX}${prevUid}`);
+        localStorage.removeItem(`${GRANTS_CHECK_AT_PREFIX}${prevUid}`);
+      } catch (e) {}
+    }
     currentUser = null;
     lastRemoteProfileCheckUid = null;
     isNewCloudAccountSession = false;
@@ -5769,13 +5773,68 @@ let isUpgradingUserStatus = false;
 let statusProgressNotifyTimer = null;
 const LEADERBOARD_FETCH_LIMIT = 100;
 const LEADERBOARD_SIG_PREFIX = 'topz_lb_sig_';
+const LEADERBOARD_SYNC_DATE_PREFIX = 'topz_lb_sync_date_';
+const LEADERBOARD_CACHE_STORAGE_KEY = 'topz_lb_cache_v1';
+const LEADERBOARD_MANUAL_REFRESH_COOLDOWN_MS = 5 * 60 * 1000;
+const USER_DOC_SYNC_AT_PREFIX = 'topz_user_doc_sync_at_';
+const USER_DOC_SYNC_TTL_MS = 15 * 60 * 1000;
+const GRANTS_CHECK_AT_PREFIX = 'topz_grants_check_at_';
+const GRANTS_CHECK_TTL_MS = 30 * 60 * 1000;
+const TREASURY_PUBLIC_CACHE_KEY = 'topz_treasury_public_cache_v1';
+const TREASURY_PUBLIC_CACHE_TTL_MS = 5 * 60 * 1000;
+const TREASURY_FEED_INITIAL_LIMIT = 5;
+const TREASURY_FEED_EXPANDED_LIMIT = 15;
+const ADMIN_TREASURY_CACHE_TTL_MS = 3 * 60 * 1000;
 let currentLeaderboardMode = 'year';
+let treasuryModalFeedState = {
+  expanded: false,
+  limit: TREASURY_FEED_INITIAL_LIMIT,
+  items: null,
+  fetchedAt: 0,
+  fetchedLimit: 0,
+  yearKey: ''
+};
+let adminTreasuryCache = {
+  fetchedAt: 0,
+  yearKey: '',
+  stats: null,
+  usersList: [],
+  promosList: [],
+  grantsList: [],
+  rulesWarning: false
+};
 let leaderboardCache = {
   year: null,
   all: null,
   fetchedAt: { year: 0, all: 0 },
+  dateKey: { year: '', all: '' },
+  lastManualRefreshAt: { year: 0, all: 0 },
   rulesDenied: false
 };
+
+function invalidatePublicTreasuryCache() {
+  treasuryModalFeedState.items = null;
+  treasuryModalFeedState.fetchedAt = 0;
+  treasuryModalFeedState.fetchedLimit = 0;
+  try {
+    localStorage.removeItem(TREASURY_PUBLIC_CACHE_KEY);
+  } catch (e) {}
+}
+
+function invalidateAdminTreasuryCache() {
+  adminTreasuryCache.fetchedAt = 0;
+  adminTreasuryCache.stats = null;
+  adminTreasuryCache.usersList = [];
+  adminTreasuryCache.promosList = [];
+  adminTreasuryCache.grantsList = [];
+}
+
+function markUserDocSyncedNow(uid) {
+  if (!uid) return;
+  try {
+    localStorage.setItem(`${USER_DOC_SYNC_AT_PREFIX}${uid}`, String(Date.now()));
+  } catch (e) {}
+}
 
 function getLocalDateKey(dateObj) {
   const d = dateObj || new Date();
@@ -6083,9 +6142,11 @@ async function upgradeUserStatusLevel() {
         },
         updatedAt: nowIso
       }, { merge: true });
+      markUserDocSyncedNow(currentUser.uid);
     }
 
     syncAllCubesUI();
+    syncUserLeaderboardEntry(true).catch(() => {});
     renderBookmarksPage();
     const cabinetBackdrop = document.getElementById('userCabinetBackdrop');
     if (cabinetBackdrop && cabinetBackdrop.classList.contains('show')) {
@@ -6373,8 +6434,10 @@ async function syncInviterReferralClaims(forceRefresh = false) {
         profile: userProfileSettings,
         updatedAt: nowIso
       }, { merge: true }).catch(() => {});
+      markUserDocSyncedNow(currentUser.uid);
 
       syncAllCubesUI();
+      syncUserLeaderboardEntry(false).catch(() => {});
       renderBookmarksPage();
       const cabinetBackdrop = document.getElementById('userCabinetBackdrop');
       if (cabinetBackdrop && cabinetBackdrop.classList.contains('show')) {
@@ -6471,8 +6534,17 @@ function markPromoCodeClaimedLocal(uid, code) {
   }
 }
 
-async function syncPendingAdminCubeGrants() {
+async function syncPendingAdminCubeGrants(forceRefresh = false) {
   if (!firebaseDb || !currentUser || isSyncingAdminGrants) return;
+  const checkKey = `${GRANTS_CHECK_AT_PREFIX}${currentUser.uid}`;
+  if (!forceRefresh) {
+    try {
+      const lastCheck = Number(localStorage.getItem(checkKey)) || 0;
+      if (lastCheck && (Date.now() - lastCheck < GRANTS_CHECK_TTL_MS)) {
+        return;
+      }
+    } catch (e) {}
+  }
   isSyncingAdminGrants = true;
   try {
     const queries = [
@@ -6484,6 +6556,11 @@ async function syncPendingAdminCubeGrants() {
       );
     }
     const snaps = await Promise.all(queries.map(p => p.catch(() => null)));
+    if (snaps.some(Boolean)) {
+      try {
+        localStorage.setItem(checkKey, String(Date.now()));
+      } catch (e) {}
+    }
     const docsMap = new Map();
     snaps.forEach(snap => {
       if (!snap) return;
@@ -6528,8 +6605,10 @@ async function syncPendingAdminCubeGrants() {
         profile: userProfileSettings,
         updatedAt: nowIso
       }, { merge: true }).catch(() => {});
+      markUserDocSyncedNow(currentUser.uid);
 
       syncAllCubesUI();
+      syncUserLeaderboardEntry(false).catch(() => {});
       renderBookmarksPage();
       const cabinetBackdrop = document.getElementById('userCabinetBackdrop');
       if (cabinetBackdrop && cabinetBackdrop.classList.contains('show')) {
@@ -6637,9 +6716,11 @@ async function redeemTreasuryPromocode(rawCode, source = 'manual') {
       profile: userProfileSettings,
       updatedAt: nowIso
     }, { merge: true }).catch(() => {});
+    markUserDocSyncedNow(currentUser.uid);
 
-    removeSitePromoDropElement();
+    invalidatePublicTreasuryCache();
     syncAllCubesUI();
+    syncUserLeaderboardEntry(false).catch(() => {});
     renderBookmarksPage();
     const cabinetBackdrop = document.getElementById('userCabinetBackdrop');
     if (cabinetBackdrop && cabinetBackdrop.classList.contains('show')) {
@@ -6651,7 +6732,7 @@ async function redeemTreasuryPromocode(rawCode, source = 'manual') {
     }
     const treasuryBackdrop = document.getElementById('treasuryModalBackdrop');
     if (treasuryBackdrop && treasuryBackdrop.classList.contains('show')) {
-      renderTreasuryModalBody();
+      renderTreasuryModalBody(true);
     }
 
     const rewardWord = formatSectionCubesWord(result.amount);
@@ -6672,10 +6753,8 @@ async function redeemTreasuryPromocode(rawCode, source = 'manual') {
       showQuickToast(`Термін дії промокоду «${code}» завершився.`, 'warning');
     } else if (codeMsg === 'PROMO_ALREADY_CLAIMED') {
       markPromoCodeClaimedLocal(currentUser.uid, code);
-      if (source === 'site_drop') removeSitePromoDropElement();
       showQuickToast('Ви вже активували цей промокод раніше!', 'info');
     } else if (codeMsg === 'PROMO_EXHAUSTED') {
-      if (source === 'site_drop') removeSitePromoDropElement();
       showQuickToast('На жаль, усі місця за цим промокодом вже розібрали!', 'warning');
     } else if (err && err.code === 'permission-denied') {
       treasuryRulesNoticeNeeded = true;
@@ -6685,128 +6764,6 @@ async function redeemTreasuryPromocode(rawCode, source = 'manual') {
       showQuickToast('Не вдалося активувати промокод. Спробуйте ще раз.', 'warning');
     }
     return false;
-  }
-}
-
-function removeSitePromoDropElement() {
-  const existing = document.getElementById('sitePromoDropBanner');
-  if (existing) existing.remove();
-}
-
-async function syncSitePromoDropSpot() {
-  if (!firebaseDb || !isFirebaseAuthSettled) return;
-  try {
-    const snap = await firebaseDb.collection('cube_promocodes')
-      .where('isSiteDrop', '==', true)
-      .where('active', '==', true)
-      .get();
-
-    if (snap.empty) {
-      removeSitePromoDropElement();
-      return;
-    }
-
-    const nowMs = Date.now();
-    const localClaimed = currentUser ? getClaimedPromoCodesLocal(currentUser.uid) : [];
-    const candidates = [];
-
-    snap.forEach(doc => {
-      const data = doc.data() || {};
-      const code = doc.id;
-      const usedCount = Number(data.usedCount) || 0;
-      const maxUses = Number(data.maxUses) || 1;
-      if (usedCount >= maxUses) return;
-      if (data.expiresAt && new Date(data.expiresAt).getTime() <= nowMs) return;
-      if (localClaimed.includes(code)) return;
-      try {
-        if (sessionStorage.getItem(`topz_dismissed_drop_${code}`) === '1') return;
-      } catch (e) {}
-      candidates.push({ code, ...data, remaining: maxUses - usedCount });
-    });
-
-    if (candidates.length === 0) {
-      removeSitePromoDropElement();
-      return;
-    }
-
-    candidates.sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
-    let chosen = null;
-
-    if (currentUser) {
-      for (const item of candidates) {
-        try {
-          const claimSnap = await firebaseDb.collection('cube_promocode_claims').doc(`${item.code}_${currentUser.uid}`).get();
-          if (claimSnap.exists) {
-            markPromoCodeClaimedLocal(currentUser.uid, item.code);
-            continue;
-          }
-          chosen = item;
-          break;
-        } catch (e) {
-          chosen = item;
-          break;
-        }
-      }
-    } else {
-      chosen = candidates[0];
-    }
-
-    if (!chosen) {
-      removeSitePromoDropElement();
-      return;
-    }
-
-    let banner = document.getElementById('sitePromoDropBanner');
-    if (!banner) {
-      banner = document.createElement('div');
-      banner.id = 'sitePromoDropBanner';
-      banner.className = 'site-promo-drop-banner';
-      document.body.appendChild(banner);
-    }
-
-    const rewardWord = formatSectionCubesWord(chosen.amount);
-    banner.innerHTML = `
-      <button type="button" class="site-promo-drop-close" aria-label="Сховати" title="Сховати на цю сесію"><i class="fas fa-times"></i></button>
-      <div class="site-promo-drop-head">
-        <span class="site-promo-drop-badge"><i class="fas fa-bolt"></i> Хто швидше!</span>
-        <span class="site-promo-drop-left">Залишилось: <strong>${chosen.remaining}/${chosen.maxUses}</strong></span>
-      </div>
-      <div class="site-promo-drop-title">${escapeHtml(chosen.reason || 'Сюрприз зі скарбниці проєкту')}</div>
-      <button type="button" class="site-promo-drop-btn" id="btnClaimSitePromoDrop">
-        <i class="fas fa-cubes"></i> Забрати +${chosen.amount} ${rewardWord}!
-      </button>
-    `;
-
-    const closeBtn = banner.querySelector('.site-promo-drop-close');
-    if (closeBtn) {
-      closeBtn.onclick = () => {
-        try {
-          sessionStorage.setItem(`topz_dismissed_drop_${chosen.code}`, '1');
-        } catch (e) {}
-        removeSitePromoDropElement();
-      };
-    }
-
-    const claimBtn = banner.querySelector('#btnClaimSitePromoDrop');
-    if (claimBtn) {
-      claimBtn.onclick = async () => {
-        if (!currentUser) {
-          showQuickToast(`Увійдіть через Google, щоб забрати +${chosen.amount} ${rewardWord}!`, 'info');
-          loginWithGoogle();
-          return;
-        }
-        claimBtn.disabled = true;
-        claimBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Перевірка...';
-        const ok = await redeemTreasuryPromocode(chosen.code, 'site_drop');
-        if (!ok && document.body.contains(claimBtn)) {
-          claimBtn.disabled = false;
-          claimBtn.innerHTML = `<i class="fas fa-cubes"></i> Забрати +${chosen.amount} ${rewardWord}!`;
-          syncSitePromoDropSpot();
-        }
-      };
-    }
-  } catch (err) {
-    // Тихо ігноруємо, якщо правила Firestore ще не оновлені
   }
 }
 
@@ -6848,7 +6805,9 @@ function openTreasuryModal() {
   backdrop.style.display = 'flex';
   backdrop.classList.add('show');
   document.body.style.overflow = 'hidden';
-  renderTreasuryModalBody();
+  treasuryModalFeedState.expanded = false;
+  treasuryModalFeedState.limit = TREASURY_FEED_INITIAL_LIMIT;
+  renderTreasuryModalBody(false);
 }
 window.openTreasuryModal = openTreasuryModal;
 
@@ -6865,116 +6824,177 @@ function closeTreasuryModal() {
   }
 }
 
-async function renderTreasuryModalBody() {
-  const body = document.getElementById('treasuryModalBody');
-  if (!body) return;
-
-  const yearKey = getTreasuryYearKey();
-  body.innerHTML = `<div class="text-center py-4 text-muted"><i class="fas fa-spinner fa-spin fa-2x"></i></div>`;
-
-  let stats = {
+async function fetchPublicTreasuryStats(yearKey, forceRefresh = false) {
+  const fallback = {
     year: Number(yearKey),
     annualLimit: TREASURY_ANNUAL_LIMIT,
     issuedTotal: 0,
     directTotal: 0,
     promoReserved: 0
   };
-  let feedItems = [];
-  let loadWarning = '';
-
-  if (firebaseDb) {
+  const now = Date.now();
+  if (!forceRefresh) {
     try {
-      const [statsSnap, ledgerSnap, claimsSnap] = await Promise.all([
-        firebaseDb.collection('treasury_stats').doc(yearKey).get(),
-        firebaseDb.collection('treasury_ledger').limit(30).get(),
-        firebaseDb.collection('cube_promocode_claims').limit(30).get()
-      ]);
-
-      if (statsSnap.exists) {
-        const d = statsSnap.data() || {};
-        stats = {
-          year: Number(d.year) || Number(yearKey),
-          annualLimit: Number(d.annualLimit) || TREASURY_ANNUAL_LIMIT,
-          issuedTotal: Math.max(0, Number(d.issuedTotal) || 0),
-          directTotal: Math.max(0, Number(d.directTotal) || 0),
-          promoReserved: Math.max(0, Number(d.promoReserved) || 0)
-        };
+      const raw = localStorage.getItem(TREASURY_PUBLIC_CACHE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && parsed.yearKey === yearKey && parsed.stats && (now - (Number(parsed.fetchedAt) || 0) < TREASURY_PUBLIC_CACHE_TTL_MS)) {
+          return { stats: parsed.stats, loadWarning: '' };
+        }
       }
-
-      ledgerSnap.forEach(doc => {
-        const d = doc.data() || {};
-        feedItems.push({
-          kind: d.type || 'grant',
-          who: d.recipientDisplay || 'Учасники',
-          reason: d.reason || 'Нагорода зі скарбниці',
-          amount: Number(d.amount) || 0,
-          code: d.code || '',
-          date: d.createdAt || ''
-        });
-      });
-
-      claimsSnap.forEach(doc => {
-        const d = doc.data() || {};
-        feedItems.push({
-          kind: 'promo_claim',
-          who: d.userName || 'Користувач',
-          reason: `${d.reason || 'Активація промокоду'} (${d.code || ''})`,
-          amount: Number(d.amount) || 0,
-          code: d.code || '',
-          date: d.claimedAt || ''
-        });
-      });
-
-      feedItems.sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')));
-      feedItems = feedItems.slice(0, 30);
-    } catch (err) {
-      if (err && err.code === 'permission-denied') {
-        loadWarning = 'Правила доступу до скарбниці (firestore.rules) ще очікують публікації адміністратором.';
-      } else {
-        loadWarning = 'Тимчасово не вдалося завантажити дані скарбниці.';
-      }
-    }
+    } catch (e) {}
   }
+
+  if (!firebaseDb) {
+    return { stats: fallback, loadWarning: '' };
+  }
+
+  try {
+    const statsSnap = await firebaseDb.collection('treasury_stats').doc(yearKey).get();
+    let stats = fallback;
+    if (statsSnap.exists) {
+      const d = statsSnap.data() || {};
+      stats = {
+        year: Number(d.year) || Number(yearKey),
+        annualLimit: Number(d.annualLimit) || TREASURY_ANNUAL_LIMIT,
+        issuedTotal: Math.max(0, Number(d.issuedTotal) || 0),
+        directTotal: Math.max(0, Number(d.directTotal) || 0),
+        promoReserved: Math.max(0, Number(d.promoReserved) || 0)
+      };
+    }
+    try {
+      localStorage.setItem(TREASURY_PUBLIC_CACHE_KEY, JSON.stringify({
+        yearKey,
+        fetchedAt: now,
+        stats
+      }));
+    } catch (e) {}
+    return { stats, loadWarning: '' };
+  } catch (err) {
+    return {
+      stats: fallback,
+      loadWarning: err && err.code === 'permission-denied'
+        ? 'Правила доступу до скарбниці (firestore.rules) ще очікують публікації адміністратором.'
+        : 'Тимчасово не вдалося завантажити дані скарбниці.'
+    };
+  }
+}
+
+async function fetchPublicTreasuryFeedItems(yearKey, limitCount = TREASURY_FEED_INITIAL_LIMIT, forceRefresh = false) {
+  const safeLimit = Math.max(TREASURY_FEED_INITIAL_LIMIT, Math.min(TREASURY_FEED_EXPANDED_LIMIT, Number(limitCount) || TREASURY_FEED_INITIAL_LIMIT));
+  const now = Date.now();
+  if (
+    !forceRefresh
+    && Array.isArray(treasuryModalFeedState.items)
+    && treasuryModalFeedState.yearKey === yearKey
+    && treasuryModalFeedState.fetchedLimit >= safeLimit
+    && (now - treasuryModalFeedState.fetchedAt < TREASURY_PUBLIC_CACHE_TTL_MS)
+  ) {
+    return { items: treasuryModalFeedState.items.slice(0, safeLimit), warning: '' };
+  }
+
+  if (!firebaseDb) return { items: [], warning: '' };
+
+  try {
+    const [ledgerSnap, claimsSnap] = await Promise.all([
+      firebaseDb.collection('treasury_ledger').orderBy('createdAt', 'desc').limit(safeLimit).get(),
+      firebaseDb.collection('cube_promocode_claims').orderBy('claimedAt', 'desc').limit(safeLimit).get()
+    ]);
+
+    const feedItems = [];
+    ledgerSnap.forEach(doc => {
+      const d = doc.data() || {};
+      feedItems.push({
+        kind: d.type || 'grant',
+        who: d.recipientDisplay || 'Учасники',
+        reason: d.reason || 'Нагорода зі скарбниці',
+        amount: Number(d.amount) || 0,
+        code: d.code || '',
+        date: d.createdAt || ''
+      });
+    });
+
+    claimsSnap.forEach(doc => {
+      const d = doc.data() || {};
+      feedItems.push({
+        kind: 'promo_claim',
+        who: d.userName || 'Користувач',
+        reason: `${d.reason || 'Активація промокоду'} (${d.code || ''})`,
+        amount: Number(d.amount) || 0,
+        code: d.code || '',
+        date: d.claimedAt || ''
+      });
+    });
+
+    feedItems.sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')));
+    const sliced = feedItems.slice(0, safeLimit);
+    treasuryModalFeedState.items = sliced;
+    treasuryModalFeedState.fetchedAt = now;
+    treasuryModalFeedState.fetchedLimit = safeLimit;
+    treasuryModalFeedState.yearKey = yearKey;
+    return { items: sliced, warning: '' };
+  } catch (err) {
+    return {
+      items: [],
+      warning: err && err.code === 'permission-denied'
+        ? 'Правила доступу до реєстру скарбниці очікують публікації.'
+        : 'Тимчасово не вдалося завантажити останні нарахування.'
+    };
+  }
+}
+
+function buildTreasuryFeedItemsHtml(feedItems, yearKey) {
+  if (!feedItems || feedItems.length === 0) {
+    return `<div class="treasury-empty-feed">У ${yearKey} році видач зі скарбниці ще не було.</div>`;
+  }
+  return feedItems.map(item => {
+    const dateStr = item.date
+      ? new Date(item.date).toLocaleDateString('uk-UA', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })
+      : '';
+    let badgeLabel = 'Нагорода';
+    let badgeCls = 'is-grant';
+    let amountText = `+${item.amount}`;
+    if (item.kind === 'promo_pool') {
+      badgeLabel = 'Пул промокоду';
+      badgeCls = 'is-promo-pool';
+      amountText = `Резерв ${item.amount}`;
+    } else if (item.kind === 'promo_refund') {
+      badgeLabel = 'Повернення';
+      badgeCls = 'is-refund';
+      amountText = `+${Math.abs(item.amount)} у скарбницю`;
+    } else if (item.kind === 'promo_claim') {
+      badgeLabel = 'Промокод';
+      badgeCls = 'is-promo-claim';
+      amountText = `+${item.amount}`;
+    }
+    return `
+      <div class="treasury-feed-item">
+        <div class="treasury-feed-main">
+          <div class="treasury-feed-top">
+            <span class="treasury-feed-badge ${badgeCls}">${badgeLabel}</span>
+            <strong class="treasury-feed-who">${escapeHtml(item.who)}</strong>
+            <span class="treasury-feed-date">${escapeHtml(dateStr)}</span>
+          </div>
+          <div class="treasury-feed-reason">${escapeHtml(item.reason)}</div>
+        </div>
+        <div class="treasury-feed-amount ${item.kind === 'promo_refund' ? 'is-refund' : ''}">${escapeHtml(amountText)}</div>
+      </div>
+    `;
+  }).join('');
+}
+
+async function renderTreasuryModalBody(forceRefresh = false) {
+  const body = document.getElementById('treasuryModalBody');
+  if (!body) return;
+
+  const yearKey = getTreasuryYearKey();
+  body.innerHTML = `<div class="text-center py-4 text-muted"><i class="fas fa-spinner fa-spin fa-2x"></i></div>`;
+
+  const { stats, loadWarning } = await fetchPublicTreasuryStats(yearKey, forceRefresh);
+  if (!document.getElementById('treasuryModalBody')) return;
 
   const remaining = Math.max(0, stats.annualLimit - stats.issuedTotal);
   const usedPct = stats.annualLimit > 0 ? Math.min(100, Math.round((stats.issuedTotal / stats.annualLimit) * 100)) : 0;
-
-  const feedHtml = feedItems.length === 0
-    ? `<div class="treasury-empty-feed">У ${yearKey} році видач зі скарбниці ще не було.</div>`
-    : feedItems.map(item => {
-      const dateStr = item.date
-        ? new Date(item.date).toLocaleDateString('uk-UA', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })
-        : '';
-      let badgeLabel = 'Нагорода';
-      let badgeCls = 'is-grant';
-      let amountText = `+${item.amount}`;
-      if (item.kind === 'promo_pool') {
-        badgeLabel = 'Пул промокоду';
-        badgeCls = 'is-promo-pool';
-        amountText = `Резерв ${item.amount}`;
-      } else if (item.kind === 'promo_refund') {
-        badgeLabel = 'Повернення';
-        badgeCls = 'is-refund';
-        amountText = `+${Math.abs(item.amount)} у скарбницю`;
-      } else if (item.kind === 'promo_claim') {
-        badgeLabel = 'Промокод';
-        badgeCls = 'is-promo-claim';
-        amountText = `+${item.amount}`;
-      }
-      return `
-        <div class="treasury-feed-item">
-          <div class="treasury-feed-main">
-            <div class="treasury-feed-top">
-              <span class="treasury-feed-badge ${badgeCls}">${badgeLabel}</span>
-              <strong class="treasury-feed-who">${escapeHtml(item.who)}</strong>
-              <span class="treasury-feed-date">${escapeHtml(dateStr)}</span>
-            </div>
-            <div class="treasury-feed-reason">${escapeHtml(item.reason)}</div>
-          </div>
-          <div class="treasury-feed-amount ${item.kind === 'promo_refund' ? 'is-refund' : ''}">${escapeHtml(amountText)}</div>
-        </div>
-      `;
-    }).join('');
 
   body.innerHTML = `
     <div class="treasury-promo-box">
@@ -6985,7 +7005,7 @@ async function renderTreasuryModalBody() {
           <i class="fas fa-check"></i> Отримати
         </button>
       </div>
-      <div class="treasury-promo-hint">Промокоди публікуються у Telegram-чаті або з'являються на сайті для найшустріших.</div>
+      <div class="treasury-promo-hint">Промокоди публікуються у нашому Telegram-каналі та під час конкурсів спільноти.</div>
     </div>
 
     <div class="treasury-budget-card">
@@ -7020,7 +7040,7 @@ async function renderTreasuryModalBody() {
           <i class="fas fa-sync-alt"></i>
         </button>
       </div>
-      <div class="treasury-feed-list">${feedHtml}</div>
+      <div id="treasuryFeedMount"></div>
     </div>
   `;
 
@@ -7043,9 +7063,71 @@ async function renderTreasuryModalBody() {
     });
   }
 
+  const feedMount = body.querySelector('#treasuryFeedMount');
+  const renderFeedMount = async (forceFeed = false) => {
+    if (!feedMount) return;
+    if (!treasuryModalFeedState.expanded) {
+      feedMount.innerHTML = `
+        <button type="button" class="treasury-feed-toggle-btn" id="btnShowTreasuryFeed">
+          <i class="fas fa-history"></i> Показати останні нарахування (${TREASURY_FEED_INITIAL_LIMIT})
+        </button>
+      `;
+      const showBtn = feedMount.querySelector('#btnShowTreasuryFeed');
+      if (showBtn) {
+        showBtn.onclick = () => {
+          treasuryModalFeedState.expanded = true;
+          treasuryModalFeedState.limit = TREASURY_FEED_INITIAL_LIMIT;
+          renderFeedMount(false);
+        };
+      }
+      return;
+    }
+
+    feedMount.innerHTML = `<div class="text-center py-3 text-muted small"><i class="fas fa-spinner fa-spin me-1"></i> Завантаження останніх операцій...</div>`;
+    const { items, warning } = await fetchPublicTreasuryFeedItems(yearKey, treasuryModalFeedState.limit, forceFeed);
+    if (!document.body.contains(feedMount) || !treasuryModalFeedState.expanded) return;
+
+    const canExpandMore = treasuryModalFeedState.limit < TREASURY_FEED_EXPANDED_LIMIT && items.length >= treasuryModalFeedState.limit;
+    feedMount.innerHTML = `
+      ${warning ? `<div class="alert alert-warning py-2 px-3 small mb-2">${escapeHtml(warning)}</div>` : ''}
+      <div class="treasury-feed-list">${buildTreasuryFeedItemsHtml(items, yearKey)}</div>
+      <div class="treasury-feed-actions-row">
+        ${canExpandMore ? `
+          <button type="button" class="treasury-feed-sub-btn" id="btnMoreTreasuryFeed">
+            <i class="fas fa-chevron-down"></i> Показати до ${TREASURY_FEED_EXPANDED_LIMIT} записів
+          </button>
+        ` : ''}
+        <button type="button" class="treasury-feed-sub-btn" id="btnHideTreasuryFeed">
+          <i class="fas fa-chevron-up"></i> Згорнути
+        </button>
+      </div>
+    `;
+
+    const moreBtn = feedMount.querySelector('#btnMoreTreasuryFeed');
+    if (moreBtn) {
+      moreBtn.onclick = () => {
+        treasuryModalFeedState.limit = TREASURY_FEED_EXPANDED_LIMIT;
+        renderFeedMount(false);
+      };
+    }
+    const hideBtn = feedMount.querySelector('#btnHideTreasuryFeed');
+    if (hideBtn) {
+      hideBtn.onclick = () => {
+        treasuryModalFeedState.expanded = false;
+        treasuryModalFeedState.limit = TREASURY_FEED_INITIAL_LIMIT;
+        renderFeedMount(false);
+      };
+    }
+  };
+
+  renderFeedMount(forceRefresh);
+
   const refreshBtn = body.querySelector('#btnRefreshTreasuryModal');
   if (refreshBtn) {
-    refreshBtn.onclick = () => renderTreasuryModalBody();
+    refreshBtn.onclick = () => {
+      invalidatePublicTreasuryCache();
+      renderTreasuryModalBody(true);
+    };
   }
 }
 
@@ -7078,7 +7160,6 @@ function syncAllCubesUI() {
     updateUserNavButton();
   }
   checkAndNotifyLevelStatusProgress();
-  syncUserLeaderboardEntry();
 }
 
 function buildLeaderboardPayload(uid, profileObj, displayNameOverride) {
@@ -7134,6 +7215,75 @@ function getLeaderboardPayloadSig(payload) {
   ]);
 }
 
+function readStoredLeaderboardCache() {
+  try {
+    const raw = localStorage.getItem(LEADERBOARD_CACHE_STORAGE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch (e) {
+    return {};
+  }
+}
+
+function writeStoredLeaderboardCache(mode, entry) {
+  try {
+    const allCache = readStoredLeaderboardCache();
+    allCache[mode] = entry;
+    localStorage.setItem(LEADERBOARD_CACHE_STORAGE_KEY, JSON.stringify(allCache));
+  } catch (e) {}
+}
+
+function clearStoredLeaderboardCache() {
+  try {
+    localStorage.removeItem(LEADERBOARD_CACHE_STORAGE_KEY);
+  } catch (e) {}
+}
+
+function sortLeaderboardRowsList(rows, mode) {
+  rows.sort((a, b) => {
+    const diff = mode === 'year'
+      ? (b.cubesYearEarned - a.cubesYearEarned)
+      : (b.cubesTotalEarned - a.cubesTotalEarned);
+    if (diff !== 0) return diff;
+    const tieDiff = b.cubesTotalEarned - a.cubesTotalEarned;
+    if (tieDiff !== 0) return tieDiff;
+    return b.expLevel - a.expLevel;
+  });
+}
+
+function patchStoredLeaderboardWithPayload(payload) {
+  if (!payload || !payload.uid) return;
+  const stored = readStoredLeaderboardCache();
+  let storedChanged = false;
+
+  ['year', 'all'].forEach(mode => {
+    const memRows = Array.isArray(leaderboardCache[mode]) ? leaderboardCache[mode] : null;
+    if (memRows) {
+      const idx = memRows.findIndex(r => r.uid === payload.uid);
+      if (idx >= 0) {
+        memRows[idx] = { ...memRows[idx], ...payload };
+        sortLeaderboardRowsList(memRows, mode);
+      }
+    }
+    const entry = stored[mode];
+    if (entry && Array.isArray(entry.rows)) {
+      const sIdx = entry.rows.findIndex(r => r.uid === payload.uid);
+      if (sIdx >= 0) {
+        entry.rows[sIdx] = { ...entry.rows[sIdx], ...payload };
+        sortLeaderboardRowsList(entry.rows, mode);
+        storedChanged = true;
+      }
+    }
+  });
+
+  if (storedChanged) {
+    try {
+      localStorage.setItem(LEADERBOARD_CACHE_STORAGE_KEY, JSON.stringify(stored));
+    } catch (e) {}
+  }
+}
+
 async function syncUserLeaderboardEntry(force = false) {
   if (!isFirebaseAuthSettled || !currentUser || !currentUser.uid || !firebaseDb) return false;
   if (currentUser.uid.length < 10) return false;
@@ -7141,10 +7291,15 @@ async function syncUserLeaderboardEntry(force = false) {
   const payload = buildLeaderboardPayload(currentUser.uid, userProfileSettings, currentUser.displayName);
   const nextSig = getLeaderboardPayloadSig(payload);
   const sigKey = `${LEADERBOARD_SIG_PREFIX}${currentUser.uid}`;
+  const syncDateKey = `${LEADERBOARD_SYNC_DATE_PREFIX}${currentUser.uid}`;
+  const todayKey = getLocalDateKey();
 
   if (!force) {
     try {
       if (localStorage.getItem(sigKey) === nextSig) {
+        return false;
+      }
+      if (localStorage.getItem(syncDateKey) === todayKey) {
         return false;
       }
     } catch (e) {}
@@ -7154,10 +7309,9 @@ async function syncUserLeaderboardEntry(force = false) {
     await firebaseDb.collection('leaderboard').doc(currentUser.uid).set(payload);
     try {
       localStorage.setItem(sigKey, nextSig);
+      localStorage.setItem(syncDateKey, todayKey);
     } catch (e) {}
-    leaderboardCache.year = null;
-    leaderboardCache.all = null;
-    leaderboardCache.fetchedAt = { year: 0, all: 0 };
+    patchStoredLeaderboardWithPayload(payload);
     return true;
   } catch (err) {
     return false;
@@ -7167,16 +7321,53 @@ async function syncUserLeaderboardEntry(force = false) {
 async function fetchLeaderboardEntries(mode = 'year', forceRefresh = false) {
   const safeMode = mode === 'all' ? 'all' : 'year';
   const now = Date.now();
-  if (!forceRefresh && leaderboardCache[safeMode] && (now - (leaderboardCache.fetchedAt[safeMode] || 0) < 60000)) {
-    return {
-      rows: leaderboardCache[safeMode],
-      rulesDenied: leaderboardCache.rulesDenied
-    };
+  const todayKey = getLocalDateKey();
+  const isAdmin = isAdminUser();
+
+  if (leaderboardCache[safeMode] && leaderboardCache.dateKey[safeMode] === todayKey) {
+    if (!forceRefresh) {
+      return {
+        rows: leaderboardCache[safeMode],
+        fetchedAt: leaderboardCache.fetchedAt[safeMode] || now,
+        dateKey: todayKey,
+        fromCache: true,
+        rulesDenied: leaderboardCache.rulesDenied
+      };
+    }
+    const lastManual = leaderboardCache.lastManualRefreshAt[safeMode] || 0;
+    if (!isAdmin && lastManual && (now - lastManual < LEADERBOARD_MANUAL_REFRESH_COOLDOWN_MS)) {
+      return {
+        rows: leaderboardCache[safeMode],
+        fetchedAt: leaderboardCache.fetchedAt[safeMode] || now,
+        dateKey: todayKey,
+        fromCache: true,
+        cooldownActive: true,
+        rulesDenied: leaderboardCache.rulesDenied
+      };
+    }
+  }
+
+  if (!forceRefresh) {
+    const stored = readStoredLeaderboardCache();
+    const cachedEntry = stored[safeMode];
+    if (cachedEntry && cachedEntry.dateKey === todayKey && Array.isArray(cachedEntry.rows)) {
+      leaderboardCache[safeMode] = cachedEntry.rows;
+      leaderboardCache.fetchedAt[safeMode] = Number(cachedEntry.fetchedAt) || now;
+      leaderboardCache.dateKey[safeMode] = todayKey;
+      leaderboardCache.rulesDenied = false;
+      return {
+        rows: cachedEntry.rows,
+        fetchedAt: Number(cachedEntry.fetchedAt) || now,
+        dateKey: todayKey,
+        fromCache: true,
+        rulesDenied: false
+      };
+    }
   }
 
   await ensureFirebaseLoaded();
   if (!firebaseDb) {
-    return { rows: [], rulesDenied: false };
+    return { rows: [], fetchedAt: 0, dateKey: '', rulesDenied: false };
   }
 
   const orderField = safeMode === 'year' ? 'cubesYearEarned' : 'cubesTotalEarned';
@@ -7208,24 +7399,21 @@ async function fetchLeaderboardEntries(mode = 'year', forceRefresh = false) {
       });
     });
 
-    rows.sort((a, b) => {
-      const diff = safeMode === 'year'
-        ? (b.cubesYearEarned - a.cubesYearEarned)
-        : (b.cubesTotalEarned - a.cubesTotalEarned);
-      if (diff !== 0) return diff;
-      const tieDiff = b.cubesTotalEarned - a.cubesTotalEarned;
-      if (tieDiff !== 0) return tieDiff;
-      return b.expLevel - a.expLevel;
-    });
+    sortLeaderboardRowsList(rows, safeMode);
 
     leaderboardCache[safeMode] = rows;
     leaderboardCache.fetchedAt[safeMode] = now;
+    leaderboardCache.dateKey[safeMode] = todayKey;
+    if (forceRefresh) {
+      leaderboardCache.lastManualRefreshAt[safeMode] = now;
+    }
     leaderboardCache.rulesDenied = false;
-    return { rows, rulesDenied: false };
+    writeStoredLeaderboardCache(safeMode, { rows, fetchedAt: now, dateKey: todayKey });
+    return { rows, fetchedAt: now, dateKey: todayKey, fromCache: false, rulesDenied: false };
   } catch (err) {
     const denied = Boolean(err && err.code === 'permission-denied');
     leaderboardCache.rulesDenied = denied;
-    return { rows: [], rulesDenied: denied };
+    return { rows: [], fetchedAt: 0, dateKey: '', rulesDenied: denied };
   }
 }
 
@@ -7255,6 +7443,9 @@ async function backfillLeaderboardFromUsers() {
   leaderboardCache.year = null;
   leaderboardCache.all = null;
   leaderboardCache.fetchedAt = { year: 0, all: 0 };
+  leaderboardCache.dateKey = { year: '', all: '' };
+  leaderboardCache.lastManualRefreshAt = { year: 0, all: 0 };
+  clearStoredLeaderboardCache();
   return payloads.length;
 }
 
@@ -7480,7 +7671,9 @@ async function performSectionCubeRoll(pageKey, cardEl) {
     cloudPromise = firebaseDb.collection('users').doc(currentUser.uid).set({
       profile: userProfileSettings,
       updatedAt: nowIso
-    }, { merge: true }).catch((err) => {
+    }, { merge: true }).then(() => {
+      markUserDocSyncedNow(currentUser.uid);
+    }).catch((err) => {
       console.warn('Не вдалося синхронізувати бонусний куб з хмарою:', err);
     });
   }
@@ -7862,7 +8055,9 @@ async function performDailyCubeRoll() {
     cloudWritePromise = firebaseDb.collection('users').doc(currentUser.uid).set({
       profile: userProfileSettings,
       updatedAt: nowIso
-    }, { merge: true }).catch((err) => {
+    }, { merge: true }).then(() => {
+      markUserDocSyncedNow(currentUser.uid);
+    }).catch((err) => {
       console.warn('Не вдалося синхронізувати куби з хмарою:', err);
     });
   }
@@ -7883,6 +8078,7 @@ async function performDailyCubeRoll() {
     isCubeRolling = false;
 
     syncAllCubesUI();
+    syncUserLeaderboardEntry(false).catch(() => {});
     renderBookmarksPage();
     const cabinetBackdrop = document.getElementById('userCabinetBackdrop');
     if (cabinetBackdrop && cabinetBackdrop.classList.contains('show')) {
@@ -8933,7 +9129,7 @@ async function renderLeaderboardTab(forceRefresh = false) {
   const safeMode = currentLeaderboardMode === 'all' ? 'all' : 'year';
 
   if (currentUser && isFirebaseAuthSettled) {
-    syncUserLeaderboardEntry().catch(() => {});
+    syncUserLeaderboardEntry(false).catch(() => {});
   }
 
   container.innerHTML = `
@@ -8941,7 +9137,7 @@ async function renderLeaderboardTab(forceRefresh = false) {
       <div class="cabinet-levels-header">
         <div>
           <h5 class="font-weight-bold mb-1"><i class="fas fa-trophy text-warning me-2"></i>Рейтинг активності (ТОП-${LEADERBOARD_FETCH_LIMIT})</h5>
-          <p class="text-muted small mb-0">Змагання спільноти: залікові куби за ${curYear} рік та загальний досвід за весь час.</p>
+          <p class="text-muted small mb-0">Змагання спільноти: залікові куби за ${curYear} рік та досвід за весь час (оновлюється 1 раз на добу).</p>
         </div>
         <div class="d-flex align-items-center gap-2 flex-wrap">
           <button type="button" class="btn btn-outline-secondary btn-sm" id="btnLbRefresh">
@@ -9021,7 +9217,11 @@ async function renderLeaderboardTab(forceRefresh = false) {
   const mount = container.querySelector('#lbContentMount');
   if (!mount || currentCabinetTab !== 'leaderboard') return;
 
-  const { rows, rulesDenied } = result;
+  if (forceRefresh && result.cooldownActive) {
+    showQuickToast('Таблиця вже оновлювалася нещодавно. Повторити ручне оновлення можна за 5 хв.', 'info');
+  }
+
+  const { rows, rulesDenied, fetchedAt } = result;
   const selfIdx = currentUser ? rows.findIndex(r => r.uid === currentUser.uid) : -1;
   const selfPayload = currentUser ? buildLeaderboardPayload(currentUser.uid, userProfileSettings, currentUser.displayName) : null;
 
@@ -9139,13 +9339,17 @@ async function renderLeaderboardTab(forceRefresh = false) {
       </div>
     `;
 
+  const cacheTimeStr = fetchedAt
+    ? new Date(fetchedAt).toLocaleTimeString('uk-UA', { hour: '2-digit', minute: '2-digit' })
+    : '';
+
   mount.innerHTML = `
     ${rulesHtml}
     ${selfCardHtml}
     ${listHtml}
     <div class="cabinet-levels-note mt-3">
       <i class="fas fa-award"></i>
-      <span><strong>Річні підсумки:</strong> рейтинг ${curYear} року враховує всі куби, зароблені з 1 січня до 31 грудня (витрати кубів на статуси не зменшують вашу позицію). Свою видимість (ім'я чи «Анонім») можна будь-коли змінити у вкладці «Налаштування».</span>
+      <span><strong>Річні підсумки:</strong> рейтинг ${curYear} року враховує всі куби з 1 січня до 31 грудня (витрати на статуси не зменшують позицію). Для економії ресурсів загальна таблиця оновлюється <strong>1 раз на добу</strong>${cacheTimeStr ? ` (знімок за сьогодні о ${cacheTimeStr})` : ''}, а вашу актуальну суму завжди видно у картці вище. Видимість імені можна змінити у вкладці «Налаштування».</span>
     </div>
   `;
 
@@ -9452,6 +9656,7 @@ function renderSettingsTab() {
             },
             updatedAt: new Date().toISOString()
           }, { merge: true });
+          markUserDocSyncedNow(currentUser.uid);
         }
         showQuickToast('Налаштування успішно збережено!', 'success');
         syncUserLeaderboardEntry(true);
@@ -10549,7 +10754,7 @@ function syncColumnsWithCards() {
   ];
 }
 
-async function loadUserBookmarksData() {
+async function loadUserBookmarksData(forceRemote = false) {
   const uid = currentUser ? currentUser.uid : null;
   if (currentUser) {
     loadCachedUserProfile();
@@ -10594,12 +10799,24 @@ async function loadUserBookmarksData() {
     }
   });
 
-  // 2. Хмарна синхронізація через Firebase Firestore (якщо доступно)
+  // 2. Хмарна синхронізація через Firebase Firestore (із кешуванням на 15 хв між переходами сторінок)
   if (!currentUser || !firebaseDb) return;
+  if (!forceRemote && userProfileSettings && userProfileSettings.cubesWelcomeClaimed) {
+    try {
+      const hasLocalProfile = Boolean(localStorage.getItem('user_profile_' + currentUser.uid));
+      const lastSyncAt = Number(localStorage.getItem(`${USER_DOC_SYNC_AT_PREFIX}${currentUser.uid}`)) || 0;
+      if (hasLocalProfile && lastSyncAt && (Date.now() - lastSyncAt < USER_DOC_SYNC_TTL_MS)) {
+        lastRemoteProfileCheckUid = currentUser.uid;
+        isNewCloudAccountSession = false;
+        return;
+      }
+    } catch (e) {}
+  }
   try {
     const fetchDocPromise = firebaseDb.collection('users').doc(currentUser.uid).get();
     const timeoutPromise = new Promise((_, reject) => setTimeout(() => reject(new Error('Firestore timeout')), 3500));
     const userDoc = await Promise.race([fetchDocPromise, timeoutPromise]);
+    markUserDocSyncedNow(currentUser.uid);
     lastRemoteProfileCheckUid = currentUser.uid;
     isNewCloudAccountSession = Boolean(userDoc && !userDoc.exists);
     if (userDoc && userDoc.exists) {
@@ -10761,6 +10978,7 @@ async function pushBookmarksToFirestore() {
       },
       updatedAt: new Date().toISOString()
     }, { merge: true });
+    markUserDocSyncedNow(currentUser.uid);
   } catch (e) {
     console.warn("Firestore save warning (дані збережено локально):", e);
   }
@@ -12472,11 +12690,19 @@ async function renderAdminOrdersTab() {
   }
 }
 
-async function renderAdminTreasuryPanel(container) {
+async function renderAdminTreasuryPanel(container, forceRefresh = false) {
   if (!container || !firebaseDb || !isAdminUser()) return;
   const yearKey = getTreasuryYearKey();
-  container.innerHTML = `${getAdminSubNavHtml('treasury')}<div class="text-center py-4 text-muted"><i class="fas fa-spinner fa-spin fa-2x"></i></div>`;
-  bindAdminSubNavEvents(container);
+  const now = Date.now();
+  const hasWarmCache = !forceRefresh
+    && adminTreasuryCache.stats
+    && adminTreasuryCache.yearKey === yearKey
+    && (now - adminTreasuryCache.fetchedAt < ADMIN_TREASURY_CACHE_TTL_MS);
+
+  if (!hasWarmCache) {
+    container.innerHTML = `${getAdminSubNavHtml('treasury')}<div class="text-center py-4 text-muted"><i class="fas fa-spinner fa-spin fa-2x"></i></div>`;
+    bindAdminSubNavEvents(container);
+  }
 
   let stats = {
     year: Number(yearKey),
@@ -12485,71 +12711,89 @@ async function renderAdminTreasuryPanel(container) {
     directTotal: 0,
     promoReserved: 0
   };
-  const usersList = [];
-  const promosList = [];
-  const grantsList = [];
+  let usersList = [];
+  let promosList = [];
+  let grantsList = [];
   let rulesWarning = false;
 
-  try {
-    const [statsSnap, usersSnap, promosSnap, grantsSnap] = await Promise.all([
-      firebaseDb.collection('treasury_stats').doc(yearKey).get(),
-      firebaseDb.collection('users').get().catch(err => {
-        if (err && err.code === 'permission-denied') rulesWarning = true;
-        return null;
-      }),
-      firebaseDb.collection('cube_promocodes').get().catch(err => {
-        if (err && err.code === 'permission-denied') rulesWarning = true;
-        return null;
-      }),
-      firebaseDb.collection('cube_grants').get().catch(err => {
-        if (err && err.code === 'permission-denied') rulesWarning = true;
-        return null;
-      })
-    ]);
+  if (hasWarmCache) {
+    stats = { ...adminTreasuryCache.stats };
+    usersList = [...adminTreasuryCache.usersList];
+    promosList = [...adminTreasuryCache.promosList];
+    grantsList = [...adminTreasuryCache.grantsList];
+    rulesWarning = Boolean(adminTreasuryCache.rulesWarning);
+  } else {
+    try {
+      const [statsSnap, usersSnap, promosSnap, grantsSnap] = await Promise.all([
+        firebaseDb.collection('treasury_stats').doc(yearKey).get(),
+        firebaseDb.collection('users').orderBy('lastLoginAt', 'desc').limit(50).get().catch(err => {
+          if (err && err.code === 'permission-denied') rulesWarning = true;
+          return null;
+        }),
+        firebaseDb.collection('cube_promocodes').orderBy('createdAt', 'desc').limit(25).get().catch(err => {
+          if (err && err.code === 'permission-denied') rulesWarning = true;
+          return null;
+        }),
+        firebaseDb.collection('cube_grants').orderBy('createdAt', 'desc').limit(25).get().catch(err => {
+          if (err && err.code === 'permission-denied') rulesWarning = true;
+          return null;
+        })
+      ]);
 
-    if (statsSnap && statsSnap.exists) {
-      const d = statsSnap.data() || {};
-      stats = {
-        year: Number(d.year) || Number(yearKey),
-        annualLimit: Number(d.annualLimit) || TREASURY_ANNUAL_LIMIT,
-        issuedTotal: Math.max(0, Number(d.issuedTotal) || 0),
-        directTotal: Math.max(0, Number(d.directTotal) || 0),
-        promoReserved: Math.max(0, Number(d.promoReserved) || 0)
-      };
-    }
+      if (statsSnap && statsSnap.exists) {
+        const d = statsSnap.data() || {};
+        stats = {
+          year: Number(d.year) || Number(yearKey),
+          annualLimit: Number(d.annualLimit) || TREASURY_ANNUAL_LIMIT,
+          issuedTotal: Math.max(0, Number(d.issuedTotal) || 0),
+          directTotal: Math.max(0, Number(d.directTotal) || 0),
+          promoReserved: Math.max(0, Number(d.promoReserved) || 0)
+        };
+      }
 
-    if (usersSnap) {
-      usersSnap.forEach(doc => {
-        const d = doc.data() || {};
-        const prof = d.profile || {};
-        usersList.push({
-          uid: doc.id,
-          email: d.email || '',
-          displayName: d.displayName || prof.displayName || '',
-          cubesBalance: Number(prof.cubesBalance) || 0,
-          cubesYearEarned: getUserCubesYearEarned(prof),
-          lastLoginAt: d.lastLoginAt || ''
+      if (usersSnap) {
+        usersSnap.forEach(doc => {
+          const d = doc.data() || {};
+          const prof = d.profile || {};
+          usersList.push({
+            uid: doc.id,
+            email: d.email || '',
+            displayName: d.displayName || prof.displayName || '',
+            cubesBalance: Number(prof.cubesBalance) || 0,
+            cubesYearEarned: getUserCubesYearEarned(prof),
+            lastLoginAt: d.lastLoginAt || ''
+          });
         });
-      });
-      usersList.sort((a, b) => String(b.lastLoginAt || '').localeCompare(String(a.lastLoginAt || '')));
-    }
+        usersList.sort((a, b) => String(b.lastLoginAt || '').localeCompare(String(a.lastLoginAt || '')));
+      }
 
-    if (promosSnap) {
-      promosSnap.forEach(doc => {
-        promosList.push({ code: doc.id, ...(doc.data() || {}) });
-      });
-      promosList.sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
-    }
+      if (promosSnap) {
+        promosSnap.forEach(doc => {
+          promosList.push({ code: doc.id, ...(doc.data() || {}) });
+        });
+        promosList.sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
+      }
 
-    if (grantsSnap) {
-      grantsSnap.forEach(doc => {
-        grantsList.push({ id: doc.id, ...(doc.data() || {}) });
-      });
-      grantsList.sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
-    }
-  } catch (err) {
-    if (err && err.code === 'permission-denied') {
-      rulesWarning = true;
+      if (grantsSnap) {
+        grantsSnap.forEach(doc => {
+          grantsList.push({ id: doc.id, ...(doc.data() || {}) });
+        });
+        grantsList.sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
+      }
+
+      adminTreasuryCache = {
+        fetchedAt: Date.now(),
+        yearKey,
+        stats: { ...stats },
+        usersList: [...usersList],
+        promosList: [...promosList],
+        grantsList: [...grantsList],
+        rulesWarning
+      };
+    } catch (err) {
+      if (err && err.code === 'permission-denied') {
+        rulesWarning = true;
+      }
     }
   }
 
@@ -12649,9 +12893,14 @@ async function renderAdminTreasuryPanel(container) {
       </div>
       <div class="treasury-budget-stats-row">
         <span>Використано/резерв: <strong>${stats.issuedTotal.toLocaleString('uk-UA')} / ${stats.annualLimit.toLocaleString('uk-UA')}</strong> (${usedPct}%)</span>
-        <button type="button" class="btn btn-sm btn-outline-primary py-0 px-2" id="btnAdminPreviewPublicTreasury">
-          <i class="fas fa-eye"></i> Як бачать користувачі
-        </button>
+        <div class="d-flex align-items-center gap-2 flex-wrap">
+          <button type="button" class="btn btn-sm btn-outline-secondary py-0 px-2" id="btnAdminRefreshTreasury" title="Оновити дані з бази">
+            <i class="fas fa-sync-alt"></i> Оновити
+          </button>
+          <button type="button" class="btn btn-sm btn-outline-primary py-0 px-2" id="btnAdminPreviewPublicTreasury">
+            <i class="fas fa-eye"></i> Як бачать користувачі
+          </button>
+        </div>
       </div>
     </div>
 
@@ -12660,16 +12909,22 @@ async function renderAdminTreasuryPanel(container) {
       <div class="admin-treasury-card">
         <h6 class="admin-treasury-card-title"><i class="fas fa-award text-primary"></i> Нагородити користувача</h6>
         <div class="admin-treasury-field">
-          <label>Пошук або вибір користувача (${usersList.length})</label>
-          <input type="text" id="adminGrantUserFilter" class="form-control form-control-sm mb-1" placeholder="Фільтр за ім'ям чи email...">
+          <label>Швидкий вибір (${usersList.length} останніх активних)</label>
+          <input type="text" id="adminGrantUserFilter" class="form-control form-control-sm mb-1" placeholder="Фільтр серед останніх активних...">
           <select id="adminGrantUserSelect" class="form-control form-control-sm">
-            <option value="">-- Оберіть зі списку або введіть email нижче --</option>
+            <option value="">-- Оберіть зі списку або знайдіть за email нижче --</option>
             ${userOptionsHtml}
           </select>
         </div>
         <div class="admin-treasury-field">
-          <label>Або Email отримувача (якщо ще не входив або вручну)</label>
-          <input type="email" id="adminGrantManualEmail" class="form-control form-control-sm" placeholder="user@gmail.com">
+          <label>Точний Email отримувача (пошук у всій базі або авансом)</label>
+          <div class="d-flex gap-2">
+            <input type="email" id="adminGrantManualEmail" class="form-control form-control-sm" placeholder="user@gmail.com">
+            <button type="button" class="btn btn-sm btn-outline-secondary flex-shrink-0" id="btnAdminLookupUserEmail" title="Знайти користувача в усій базі">
+              <i class="fas fa-search"></i> Знайти
+            </button>
+          </div>
+          <div class="small text-muted mt-1" id="adminLookupUserHint" style="display:none;"></div>
         </div>
         <div class="admin-treasury-field">
           <label>Причина (бачать усі в прозорому реєстрі)</label>
@@ -12706,7 +12961,7 @@ async function renderAdminTreasuryPanel(container) {
 
       <!-- Форма 2: Конструктор промокодів -->
       <div class="admin-treasury-card">
-        <h6 class="admin-treasury-card-title"><i class="fas fa-ticket-alt text-warning"></i> Створити промокод / Дроп на сайті</h6>
+        <h6 class="admin-treasury-card-title"><i class="fas fa-ticket-alt text-warning"></i> Створити промокод для Telegram / спільноти</h6>
         <div class="admin-treasury-field">
           <label>Промокод (латиниця/цифри)</label>
           <div class="d-flex gap-2">
@@ -12730,13 +12985,6 @@ async function renderAdminTreasuryPanel(container) {
           Резерв зі скарбниці: <strong>150 кубів</strong> (доступно: ${remaining})
         </div>
         <div class="admin-treasury-field">
-          <label>Спосіб роздачі</label>
-          <select id="adminPromoModeSelect" class="form-control form-control-sm">
-            <option value="telegram">💬 Для Telegram-чату / ручного вводу</option>
-            <option value="site_drop">⚡ Дроп на сайті (вискакує найшустрішим!)</option>
-          </select>
-        </div>
-        <div class="admin-treasury-field">
           <label>Назва / причина акції (у прозорий реєстр)</label>
           <input type="text" id="adminPromoReasonInput" class="form-control form-control-sm" placeholder="Напр., Розіграш у Telegram-чаті" value="Розіграш для активних користувачів">
         </div>
@@ -12748,7 +12996,7 @@ async function renderAdminTreasuryPanel(container) {
 
     <div class="admin-treasury-lists-wrap">
       <div class="admin-treasury-card">
-        <h6 class="admin-treasury-card-title"><i class="fas fa-bolt text-warning"></i> Промокоди та дропи на сайті (${promosList.length})</h6>
+        <h6 class="admin-treasury-card-title"><i class="fas fa-ticket-alt text-warning"></i> Створені промокоди (${promosList.length})</h6>
         <div class="admin-promos-list">${promosHtml}</div>
       </div>
 
@@ -12761,6 +13009,10 @@ async function renderAdminTreasuryPanel(container) {
 
   const previewBtn = container.querySelector('#btnAdminPreviewPublicTreasury');
   if (previewBtn) previewBtn.onclick = () => openTreasuryModal();
+  const refreshAdminTreasuryBtn = container.querySelector('#btnAdminRefreshTreasury');
+  if (refreshAdminTreasuryBtn) {
+    refreshAdminTreasuryBtn.onclick = () => renderAdminTreasuryPanel(container, true);
+  }
 
   // Фільтр списку користувачів
   const userFilterInput = container.querySelector('#adminGrantUserFilter');
@@ -12774,6 +13026,69 @@ async function renderAdminTreasuryPanel(container) {
         opt.hidden = Boolean(q && !txt.includes(q));
       });
     };
+  }
+
+  // Точковий пошук користувача за Email у всій базі (1 читання замість завантаження всіх юзерів)
+  const manualEmailInput = container.querySelector('#adminGrantManualEmail');
+  const lookupBtn = container.querySelector('#btnAdminLookupUserEmail');
+  const lookupHint = container.querySelector('#adminLookupUserHint');
+  if (lookupBtn && manualEmailInput && userSelect) {
+    const runEmailLookup = async () => {
+      const email = manualEmailInput.value.trim().toLowerCase();
+      if (!email || !email.includes('@')) {
+        showQuickToast('Введіть коректний Email для пошуку.', 'warning');
+        return;
+      }
+      lookupBtn.disabled = true;
+      lookupBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i>';
+      try {
+        const snap = await firebaseDb.collection('users').where('email', '==', email).limit(1).get();
+        if (snap.empty) {
+          userSelect.value = '';
+          if (lookupHint) {
+            lookupHint.style.display = 'block';
+            lookupHint.textContent = 'Акаунт ще не заходив на сайт - можна нарахувати авансом на цей email (зарахується при вході).';
+          }
+        } else {
+          const doc = snap.docs[0];
+          const d = doc.data() || {};
+          const prof = d.profile || {};
+          const uName = d.displayName || prof.displayName || 'Без імені';
+          const bal = Number(prof.cubesBalance) || 0;
+          const yr = getUserCubesYearEarned(prof);
+          const label = `${uName} (${d.email || email}) · ${bal} куб. (за ${yearKey}: ${yr})`;
+          let existingOpt = Array.from(userSelect.options).find(o => o.value === doc.id);
+          if (!existingOpt) {
+            existingOpt = document.createElement('option');
+            existingOpt.value = doc.id;
+            userSelect.appendChild(existingOpt);
+          }
+          existingOpt.setAttribute('data-email', d.email || email);
+          existingOpt.setAttribute('data-name', uName);
+          existingOpt.textContent = label;
+          existingOpt.hidden = false;
+          userSelect.value = doc.id;
+          if (lookupHint) {
+            lookupHint.style.display = 'block';
+            lookupHint.textContent = `Знайдено в базі: ${uName} · Гаманець: ${bal} куб. (за ${yearKey}: ${yr})`;
+          }
+        }
+      } catch (err) {
+        showQuickToast('Не вдалося виконати пошук користувача.', 'warning');
+      } finally {
+        if (document.body.contains(lookupBtn)) {
+          lookupBtn.disabled = false;
+          lookupBtn.innerHTML = '<i class="fas fa-search"></i> Знайти';
+        }
+      }
+    };
+    lookupBtn.onclick = runEmailLookup;
+    manualEmailInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        runEmailLookup();
+      }
+    });
   }
 
   // Пресети суми та автопідстановка за обраною причиною
@@ -12902,8 +13217,10 @@ async function renderAdminTreasuryPanel(container) {
         });
 
         showQuickToast(`Нагороду +${amount} кубів для «${recipientDisplay}» створено!`, 'success');
+        invalidateAdminTreasuryCache();
+        invalidatePublicTreasuryCache();
         if (targetUid === currentUser.uid || (currentUser.email && targetEmail === currentUser.email.toLowerCase())) {
-          await syncPendingAdminCubeGrants();
+          await syncPendingAdminCubeGrants(true);
         }
         renderAdminOrdersTab();
       } catch (err) {
@@ -12984,8 +13301,7 @@ async function renderAdminTreasuryPanel(container) {
         return;
       }
 
-      const mode = container.querySelector('#adminPromoModeSelect')?.value || 'telegram';
-      const isSiteDrop = mode === 'site_drop';
+      const isSiteDrop = false;
       const reason = (container.querySelector('#adminPromoReasonInput')?.value || '').trim();
       if (!reason) {
         showQuickToast('Вкажіть назву або причину акції.', 'warning');
@@ -13040,7 +13356,7 @@ async function renderAdminTreasuryPanel(container) {
 
           tx.set(firebaseDb.collection('treasury_ledger').doc(ledgerId), {
             type: 'promo_pool',
-            recipientDisplay: isSiteDrop ? `Дроп на сайті (${maxUses} місць)` : `Промокод ${rawCode} (${maxUses} місць)`,
+            recipientDisplay: `Промокод ${rawCode} (${maxUses} місць)`,
             amount: totalReserve,
             code: rawCode,
             reason: reason.slice(0, 140),
@@ -13050,12 +13366,11 @@ async function renderAdminTreasuryPanel(container) {
         });
 
         showQuickToast(
-          isSiteDrop
-            ? `Дроп «${rawCode}» активовано на сайті (+${amount} кубів × ${maxUses})!`
-            : `Промокод «${rawCode}» створено! Можете копіювати його в Telegram.`,
+          `Промокод «${rawCode}» створено! Можете копіювати його в Telegram.`,
           'success'
         );
-        syncSitePromoDropSpot();
+        invalidateAdminTreasuryCache();
+        invalidatePublicTreasuryCache();
         renderAdminOrdersTab();
       } catch (err) {
         if (err && err.message === 'PROMO_EXISTS') {
@@ -13134,7 +13449,8 @@ async function renderAdminTreasuryPanel(container) {
             : `Код ${code} завершено.`,
           'info'
         );
-        syncSitePromoDropSpot();
+        invalidateAdminTreasuryCache();
+        invalidatePublicTreasuryCache();
         renderAdminOrdersTab();
       } catch (err) {
         showQuickToast('Не вдалося закрити промокод: ' + (err.message || err), 'warning');
