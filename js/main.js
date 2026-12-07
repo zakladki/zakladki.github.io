@@ -5663,6 +5663,8 @@ const DEFAULT_USER_PROFILE_SETTINGS = {
   showSectionCubes: true,
   cubesBalance: 0,
   cubesTotalEarned: 0,
+  cubesYearEarned: 0,
+  cubesEarnedYear: '',
   cubesWelcomeClaimed: false,
   cubesLastRollDate: '',
   cubesStreakStep: 0,
@@ -5821,6 +5823,42 @@ function getUserCubesTotalEarned() {
   const totalNum = Number(rawTotal);
   const safeTotal = Number.isFinite(totalNum) && totalNum > 0 ? Math.floor(totalNum) : 0;
   return Math.max(safeTotal, getUserCubesBalance());
+}
+
+function getCurrentCubesYearKey() {
+  return String(new Date().getFullYear());
+}
+
+function getUserCubesYearEarned(sourceObj) {
+  const src = sourceObj || userProfileSettings || {};
+  const curYear = getCurrentCubesYearKey();
+  const savedYear = String(src.cubesEarnedYear || '').trim();
+  if (savedYear === curYear) {
+    const rawYear = Number(src.cubesYearEarned);
+    return Number.isFinite(rawYear) && rawYear > 0 ? Math.floor(rawYear) : 0;
+  }
+  // Для існуючих профілів 2026 року до появи поля річної статистики весь поточний досвід належить 2026 року
+  if (!savedYear && curYear === '2026') {
+    const totalNum = Number(src.cubesTotalEarned);
+    const balNum = Number(src.cubesBalance);
+    const fallbackTotal = Math.max(
+      Number.isFinite(totalNum) && totalNum > 0 ? Math.floor(totalNum) : 0,
+      Number.isFinite(balNum) && balNum > 0 ? Math.floor(balNum) : 0
+    );
+    return fallbackTotal;
+  }
+  return 0;
+}
+
+function buildEarnedCubesIncrementPatch(deltaAmount) {
+  const delta = Math.max(0, Math.floor(Number(deltaAmount) || 0));
+  const curYear = getCurrentCubesYearKey();
+  return {
+    cubesBalance: getUserCubesBalance() + delta,
+    cubesTotalEarned: getUserCubesTotalEarned() + delta,
+    cubesEarnedYear: curYear,
+    cubesYearEarned: getUserCubesYearEarned() + delta
+  };
 }
 
 function getUserLevelConfig(statusRankNum) {
@@ -6146,13 +6184,10 @@ function claimWelcomeCubesIfEligible(expectedUid) {
   if (lastRemoteProfileCheckUid !== expectedUid) return false;
   if (userProfileSettings.cubesWelcomeClaimed) return false;
 
-  const baseBalance = getUserCubesBalance();
-  const baseTotal = getUserCubesTotalEarned();
   userProfileSettings = {
     ...userProfileSettings,
     cubesWelcomeClaimed: true,
-    cubesBalance: baseBalance + 10,
-    cubesTotalEarned: baseTotal + 10,
+    ...buildEarnedCubesIncrementPatch(10),
     updatedAt: new Date().toISOString()
   };
   saveLocalUserProfile();
@@ -6301,8 +6336,7 @@ async function syncInviterReferralClaims(forceRefresh = false) {
     if (newlyClaimedCount > 0) {
       userProfileSettings = {
         ...userProfileSettings,
-        cubesBalance: getUserCubesBalance() + creditedTotal,
-        cubesTotalEarned: getUserCubesTotalEarned() + creditedTotal,
+        ...buildEarnedCubesIncrementPatch(creditedTotal),
         referralStats: nextStats,
         updatedAt: nowIso
       };
@@ -6458,8 +6492,7 @@ async function syncPendingAdminCubeGrants() {
       loadCachedUserProfile();
       userProfileSettings = {
         ...userProfileSettings,
-        cubesBalance: getUserCubesBalance() + addedTotal,
-        cubesTotalEarned: getUserCubesTotalEarned() + addedTotal,
+        ...buildEarnedCubesIncrementPatch(addedTotal),
         updatedAt: nowIso
       };
       saveLocalUserProfile();
@@ -6568,8 +6601,7 @@ async function redeemTreasuryPromocode(rawCode, source = 'manual') {
     loadCachedUserProfile();
     userProfileSettings = {
       ...userProfileSettings,
-      cubesBalance: getUserCubesBalance() + result.amount,
-      cubesTotalEarned: getUserCubesTotalEarned() + result.amount,
+      ...buildEarnedCubesIncrementPatch(result.amount),
       updatedAt: nowIso
     };
     saveLocalUserProfile();
@@ -7230,8 +7262,7 @@ async function performSectionCubeRoll(pageKey, cardEl) {
 
   userProfileSettings = {
     ...userProfileSettings,
-    cubesBalance: getUserCubesBalance() + reward,
-    cubesTotalEarned: getUserCubesTotalEarned() + reward,
+    ...buildEarnedCubesIncrementPatch(reward),
     cubesDailyFoundDate: todayKey,
     cubesDailyFoundPages: nextFoundPages,
     updatedAt: nowIso
@@ -7421,6 +7452,8 @@ function renderCubesRollModalBody(justLanded) {
   loadCachedUserProfile();
   const balance = getUserCubesBalance();
   const totalEarned = getUserCubesTotalEarned();
+  const yearEarned = getUserCubesYearEarned();
+  const currentYearKey = getCurrentCubesYearKey();
   const readyToday = canRollCubesToday();
   const nextInfo = getNextCubeRollInfo();
   const lastDate = userProfileSettings.cubesLastRollDate || '';
@@ -7474,6 +7507,10 @@ function renderCubesRollModalBody(justLanded) {
       <div class="cubes-stat-box">
         <span class="cubes-stat-label">Доступно зараз</span>
         <span class="cubes-stat-value" id="cubesModalBalanceVal">${balance} <small>кубів</small></span>
+      </div>
+      <div class="cubes-stat-box">
+        <span class="cubes-stat-label">За ${currentYearKey} рік</span>
+        <span class="cubes-stat-value" id="cubesModalYearVal">${yearEarned} <small>кубів</small></span>
       </div>
       <div class="cubes-stat-box">
         <span class="cubes-stat-label">За весь час</span>
@@ -7597,8 +7634,7 @@ async function performDailyCubeRoll() {
 
   userProfileSettings = {
     ...userProfileSettings,
-    cubesBalance: getUserCubesBalance() + reward + referralBonus,
-    cubesTotalEarned: getUserCubesTotalEarned() + reward + referralBonus,
+    ...buildEarnedCubesIncrementPatch(reward + referralBonus),
     cubesLastRollDate: todayKey,
     cubesStreakStep: (rollConfig.step + 1) % 7,
     cubesLastRollTier: rollConfig.tier,
@@ -7915,6 +7951,8 @@ function renderDashboardTab() {
   const dailyActionsCount = getDailyActionsCount();
   const userCubes = getUserCubesBalance();
   const userCubesTotal = getUserCubesTotalEarned();
+  const userCubesYear = getUserCubesYearEarned();
+  const currentYearKey = getCurrentCubesYearKey();
   const readyToday = canRollCubesToday();
   const nextRollInfo = getNextCubeRollInfo();
   const todayKey = getLocalDateKey();
@@ -7981,8 +8019,8 @@ function renderDashboardTab() {
             <div class="dash-metric-hint ${readyToday ? 'text-warning font-weight-bold' : 'text-muted'}">
               ${currentUser
                 ? (readyToday
-                  ? `Всього: ${userCubesTotal} · Доступний ${nextRollInfo.tierShort.toLowerCase()} кидок!`
-                  : `Всього за весь час: ${userCubesTotal}`)
+                  ? `За ${currentYearKey} р.: ${userCubesYear} · Доступний ${nextRollInfo.tierShort.toLowerCase()} кидок!`
+                  : `За ${currentYearKey} р.: ${userCubesYear} · За весь час: ${userCubesTotal}`)
                 : 'Натисніть, щоб дізнатися деталі'}
             </div>
           </div>
@@ -8431,6 +8469,8 @@ function renderLevelsAndStatusesTab() {
   loadCachedUserProfile();
   const state = getStatusUpgradeState(userProfileSettings);
   const { statusLevel, currentStatus, nextStatus, expInfo, balance } = state;
+  const currentYearKey = getCurrentCubesYearKey();
+  const yearEarned = getUserCubesYearEarned();
 
   let runningCostSum = 0;
   const ladderHtml = USER_LEVELS_CONFIG.map(cfg => {
@@ -8537,6 +8577,10 @@ function renderLevelsAndStatusesTab() {
             <div class="level-summary-stat">
               <span>Досвід за весь час</span>
               <strong>${expInfo.totalEarned.toLocaleString('uk-UA')} куб.</strong>
+            </div>
+            <div class="level-summary-stat">
+              <span>Зібрано за ${currentYearKey} рік</span>
+              <strong>${yearEarned.toLocaleString('uk-UA')} куб.</strong>
             </div>
             <div class="level-summary-stat">
               <span>Поточний рівень</span>
@@ -10166,9 +10210,14 @@ async function loadUserBookmarksData() {
         const remoteProfile = data.profile;
         const localProfile = { ...userProfileSettings };
         const mergedProfile = { ...DEFAULT_USER_PROFILE_SETTINGS, ...localProfile, ...remoteProfile };
+        const curYearKey = getCurrentCubesYearKey();
+        const localYearVal = getUserCubesYearEarned(localProfile);
+        const remoteYearVal = getUserCubesYearEarned(remoteProfile);
         if ((Number(localProfile.cubesRollsCount) || 0) > (Number(remoteProfile.cubesRollsCount) || 0)) {
           mergedProfile.cubesBalance = localProfile.cubesBalance;
           mergedProfile.cubesTotalEarned = Math.max(Number(localProfile.cubesTotalEarned) || 0, Number(remoteProfile.cubesTotalEarned) || 0);
+          mergedProfile.cubesEarnedYear = curYearKey;
+          mergedProfile.cubesYearEarned = Math.max(localYearVal, remoteYearVal);
           mergedProfile.cubesLastRollDate = localProfile.cubesLastRollDate;
           mergedProfile.cubesStreakStep = localProfile.cubesStreakStep;
           mergedProfile.cubesLastRollTier = localProfile.cubesLastRollTier;
@@ -10176,11 +10225,16 @@ async function loadUserBookmarksData() {
           mergedProfile.cubesLastRollReward = localProfile.cubesLastRollReward;
           mergedProfile.cubesRollsCount = localProfile.cubesRollsCount;
           needsSyncBackToCloud = true;
+        } else {
+          mergedProfile.cubesEarnedYear = curYearKey;
+          mergedProfile.cubesYearEarned = Math.max(localYearVal, remoteYearVal);
         }
         if (localProfile.cubesWelcomeClaimed && !remoteProfile.cubesWelcomeClaimed) {
           mergedProfile.cubesWelcomeClaimed = true;
           mergedProfile.cubesBalance = Math.max(Number(localProfile.cubesBalance) || 0, Number(remoteProfile.cubesBalance) || 0);
           mergedProfile.cubesTotalEarned = Math.max(Number(localProfile.cubesTotalEarned) || 0, Number(remoteProfile.cubesTotalEarned) || 0);
+          mergedProfile.cubesEarnedYear = curYearKey;
+          mergedProfile.cubesYearEarned = Math.max(localYearVal, remoteYearVal);
         }
         const localStatusLvl = getUserPurchasedStatusLevel(localProfile);
         const remoteStatusLvl = getUserPurchasedStatusLevel(remoteProfile);
@@ -12003,6 +12057,7 @@ async function renderAdminTreasuryPanel(container) {
           email: d.email || '',
           displayName: d.displayName || prof.displayName || '',
           cubesBalance: Number(prof.cubesBalance) || 0,
+          cubesYearEarned: getUserCubesYearEarned(prof),
           lastLoginAt: d.lastLoginAt || ''
         });
       });
@@ -12032,7 +12087,7 @@ async function renderAdminTreasuryPanel(container) {
   const usedPct = stats.annualLimit > 0 ? Math.min(100, Math.round((stats.issuedTotal / stats.annualLimit) * 100)) : 0;
 
   const userOptionsHtml = usersList.map(u => {
-    const label = `${u.displayName || 'Без імені'} (${u.email || u.uid}) · ${u.cubesBalance} кубів`;
+    const label = `${u.displayName || 'Без імені'} (${u.email || u.uid}) · ${u.cubesBalance} куб. (за ${yearKey}: ${u.cubesYearEarned})`;
     return `<option value="${escapeHtml(u.uid)}" data-email="${escapeHtml(u.email)}" data-name="${escapeHtml(u.displayName || '')}">${escapeHtml(label)}</option>`;
   }).join('');
 
@@ -12147,27 +12202,29 @@ async function renderAdminTreasuryPanel(container) {
           <input type="email" id="adminGrantManualEmail" class="form-control form-control-sm" placeholder="user@gmail.com">
         </div>
         <div class="admin-treasury-field">
+          <label>Причина (бачать усі в прозорому реєстрі)</label>
+          <select id="adminGrantReasonPreset" class="form-control form-control-sm mb-1">
+            <option value="Знайдений баг" data-amount="50" data-hint="Коротке уточнення (напр., баг у мобільному меню)">🐛 Знайдений баг (50 куб.)</option>
+            <option value="Виправлене бите посилання" data-amount="15" data-hint="Напр., непрацююче посилання у картці «...»">🔗 Бите / неробоче посилання (15 куб.)</option>
+            <option value="Допомога проєкту" data-amount="40" data-hint="Напр., корисна ідея або новий ресурс у каталог">🤝 Допомога проєкту (40 куб.)</option>
+            <option value="Перемога в конкурсі" data-amount="100" data-hint="Напр., конкурс у Telegram-чаті">🏆 Перемога в конкурсі (100 куб.)</option>
+            <option value="Технічна компенсація" data-amount="25" data-hint="Напр., компенсація за технічний збій">🛠️ Технічна компенсація (25 куб.)</option>
+            <option value="" data-amount="20" data-hint="Обов'язково вкажіть свою причину нагороди">✍️ Своя причина (20 куб.)</option>
+          </select>
+          <input type="text" id="adminGrantReasonText" class="form-control form-control-sm" placeholder="Коротке уточнення (напр., баг у мобільному меню)">
+        </div>
+        <div class="admin-treasury-field">
           <label>Кількість кубів (макс. ${TREASURY_SINGLE_GRANT_MAX} за 1 раз)</label>
           <div class="d-flex align-items-center gap-2 flex-wrap">
-            <input type="number" id="adminGrantAmount" class="form-control form-control-sm" style="width: 100px;" min="1" max="${TREASURY_SINGLE_GRANT_MAX}" value="25">
+            <input type="number" id="adminGrantAmount" class="form-control form-control-sm" style="width: 100px;" min="1" max="${TREASURY_SINGLE_GRANT_MAX}" value="50">
             <div class="admin-preset-chips">
-              <button type="button" class="admin-preset-chip" data-grant-amt="10">+10</button>
+              <button type="button" class="admin-preset-chip" data-grant-amt="15">+15</button>
               <button type="button" class="admin-preset-chip" data-grant-amt="25">+25</button>
-              <button type="button" class="admin-preset-chip" data-grant-amt="50">+50</button>
+              <button type="button" class="admin-preset-chip" data-grant-amt="40">+40</button>
+              <button type="button" class="admin-preset-chip is-active" data-grant-amt="50">+50</button>
               <button type="button" class="admin-preset-chip" data-grant-amt="100">+100</button>
             </div>
           </div>
-        </div>
-        <div class="admin-treasury-field">
-          <label>Причина (бачать усі в прозорому реєстрі)</label>
-          <select id="adminGrantReasonPreset" class="form-control form-control-sm mb-1">
-            <option value="Знайдений баг">🐛 Знайдений баг</option>
-            <option value="Допомога проєкту">🤝 Допомога проєкту</option>
-            <option value="Перемога в конкурсі">🏆 Перемога в конкурсі</option>
-            <option value="Технічна компенсація">🛠️ Технічна компенсація</option>
-            <option value="">✍️ Своя причина</option>
-          </select>
-          <input type="text" id="adminGrantReasonText" class="form-control form-control-sm" placeholder="Коротке уточнення (напр., баг у мобільному меню)">
         </div>
         <button type="button" class="btn btn-primary btn-sm font-weight-bold w-100" id="btnAdminIssueGrant">
           <i class="fas fa-paper-plane mr-1"></i> Нарахувати зі скарбниці
@@ -12246,11 +12303,41 @@ async function renderAdminTreasuryPanel(container) {
     };
   }
 
-  // Пресети суми
+  // Пресети суми та автопідстановка за обраною причиною
   const grantAmtInput = container.querySelector('#adminGrantAmount');
+  const reasonPresetSelect = container.querySelector('#adminGrantReasonPreset');
+  const reasonTextInput = container.querySelector('#adminGrantReasonText');
+  const syncPresetChipHighlight = (valStr) => {
+    const numStr = String(Math.floor(Number(valStr) || 0));
+    container.querySelectorAll('.admin-preset-chip').forEach(chip => {
+      chip.classList.toggle('is-active', chip.getAttribute('data-grant-amt') === numStr);
+    });
+  };
+  if (grantAmtInput) {
+    syncPresetChipHighlight(grantAmtInput.value);
+    grantAmtInput.oninput = () => syncPresetChipHighlight(grantAmtInput.value);
+  }
+  if (reasonPresetSelect) {
+    reasonPresetSelect.onchange = () => {
+      const selOpt = reasonPresetSelect.selectedOptions && reasonPresetSelect.selectedOptions[0];
+      if (!selOpt) return;
+      const presetAmt = selOpt.getAttribute('data-amount') || '20';
+      const presetHint = selOpt.getAttribute('data-hint') || '';
+      if (grantAmtInput) {
+        grantAmtInput.value = presetAmt;
+        syncPresetChipHighlight(presetAmt);
+      }
+      if (reasonTextInput) {
+        if (presetHint) reasonTextInput.placeholder = presetHint;
+        if (!reasonPresetSelect.value) reasonTextInput.focus();
+      }
+    };
+  }
   container.querySelectorAll('.admin-preset-chip').forEach(chip => {
     chip.onclick = () => {
-      if (grantAmtInput) grantAmtInput.value = chip.getAttribute('data-grant-amt') || '25';
+      const amt = chip.getAttribute('data-grant-amt') || '50';
+      if (grantAmtInput) grantAmtInput.value = amt;
+      syncPresetChipHighlight(amt);
     };
   });
 
