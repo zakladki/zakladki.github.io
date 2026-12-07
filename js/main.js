@@ -5212,17 +5212,36 @@ async function initFirebaseAuthAndDb() {
         syncAllCatalogHeartButtons();
         renderBookmarksPage();
         if (currentUser && firebaseDb) {
-          const loginMetaPayload = {
-            uid: currentUser.uid,
-            email: currentUser.email || '',
-            displayName: currentUser.displayName || '',
-            photoURL: currentUser.photoURL || '',
-            lastLoginAt: new Date().toISOString()
-          };
-          if (welcomeGranted || refAttached) {
-            loginMetaPayload.profile = userProfileSettings;
+          const todayMetaKey = typeof getLocalDateKey === 'function' ? getLocalDateKey() : new Date().toISOString().slice(0, 10);
+          const metaSigStorageKey = `topz_login_meta_sig_${currentUser.uid}`;
+          const nextMetaSig = `${todayMetaKey}|${currentUser.email || ''}|${currentUser.displayName || ''}|${currentUser.photoURL || ''}`;
+          let needsLoginMetaWrite = Boolean(welcomeGranted || refAttached);
+          if (!needsLoginMetaWrite) {
+            try {
+              needsLoginMetaWrite = localStorage.getItem(metaSigStorageKey) !== nextMetaSig;
+            } catch (e) {
+              needsLoginMetaWrite = true;
+            }
           }
-          firebaseDb.collection('users').doc(currentUser.uid).set(loginMetaPayload, { merge: true }).catch(() => {});
+          if (needsLoginMetaWrite) {
+            const loginMetaPayload = {
+              uid: currentUser.uid,
+              email: currentUser.email || '',
+              displayName: currentUser.displayName || '',
+              photoURL: currentUser.photoURL || '',
+              lastLoginAt: new Date().toISOString()
+            };
+            if (welcomeGranted || refAttached) {
+              loginMetaPayload.profile = userProfileSettings;
+            }
+            firebaseDb.collection('users').doc(currentUser.uid).set(loginMetaPayload, { merge: true })
+              .then(() => {
+                try {
+                  localStorage.setItem(metaSigStorageKey, nextMetaSig);
+                } catch (e) {}
+              })
+              .catch(() => {});
+          }
           if (welcomeGranted && refAttached) {
             showQuickToast('Вітаємо! +10 стартових кубів нараховано. Зробіть 1-й кидок кубика, щоб ви та ваш друг отримали ще +50 кубів!', 'success');
           } else if (welcomeGranted) {
