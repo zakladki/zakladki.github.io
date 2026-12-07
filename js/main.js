@@ -12206,7 +12206,9 @@ async function renderAdminTreasuryPanel(container) {
           <select id="adminGrantReasonPreset" class="form-control form-control-sm mb-1">
             <option value="Знайдений баг" data-amount="50" data-hint="Коротке уточнення (напр., баг у мобільному меню)">🐛 Знайдений баг (50 куб.)</option>
             <option value="Виправлене бите посилання" data-amount="15" data-hint="Напр., непрацююче посилання у картці «...»">🔗 Бите / неробоче посилання (15 куб.)</option>
-            <option value="Допомога проєкту" data-amount="40" data-hint="Напр., корисна ідея або новий ресурс у каталог">🤝 Допомога проєкту (40 куб.)</option>
+            <option value="Корисний сайт у каталог" data-amount="20" data-hint="Напр., сайт ... у розділ ...">🌐 Корисний сайт у каталог (20 куб.)</option>
+            <option value="Поширення / активність у спільноті" data-amount="20" data-hint="Напр., відгук, репост або допомога в Telegram-чаті">📣 Поширення / активність у спільноті (20 куб.)</option>
+            <option value="Допомога проєкту" data-amount="40" data-hint="Напр., корисна ідея або тестування нової функції">🤝 Допомога проєкту (40 куб.)</option>
             <option value="Перемога в конкурсі" data-amount="100" data-hint="Напр., конкурс у Telegram-чаті">🏆 Перемога в конкурсі (100 куб.)</option>
             <option value="Технічна компенсація" data-amount="25" data-hint="Напр., компенсація за технічний збій">🛠️ Технічна компенсація (25 куб.)</option>
             <option value="" data-amount="20" data-hint="Обов'язково вкажіть свою причину нагороди">✍️ Своя причина (20 куб.)</option>
@@ -12219,6 +12221,7 @@ async function renderAdminTreasuryPanel(container) {
             <input type="number" id="adminGrantAmount" class="form-control form-control-sm" style="width: 100px;" min="1" max="${TREASURY_SINGLE_GRANT_MAX}" value="50">
             <div class="admin-preset-chips">
               <button type="button" class="admin-preset-chip" data-grant-amt="15">+15</button>
+              <button type="button" class="admin-preset-chip" data-grant-amt="20">+20</button>
               <button type="button" class="admin-preset-chip" data-grant-amt="25">+25</button>
               <button type="button" class="admin-preset-chip" data-grant-amt="40">+40</button>
               <button type="button" class="admin-preset-chip is-active" data-grant-amt="50">+50</button>
