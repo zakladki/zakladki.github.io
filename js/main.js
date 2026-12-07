@@ -19479,6 +19479,29 @@ function renderPulseDrawerLayout(container, options = {}) {
     }, { passive: true });
   }
 
+  // Єдиний debounced-синхронізатор локаційних налаштувань Пульсу (погода + екологія + пальне в 1 запис)
+  let pulseLocSyncTimer = null;
+  let pulseLocPendingPatch = {};
+  const schedulePulseLocationCloudSync = (patch) => {
+    if (!patch || typeof patch !== 'object') return;
+    Object.assign(pulseLocPendingPatch, patch);
+    clearTimeout(pulseLocSyncTimer);
+    pulseLocSyncTimer = setTimeout(() => {
+      const payload = { ...pulseLocPendingPatch };
+      pulseLocPendingPatch = {};
+      if (currentUser && firebaseDb && Object.keys(payload).length > 0) {
+        const uid = currentUser.uid;
+        firebaseDb.collection('users').doc(uid).set(payload, { merge: true })
+          .then(() => {
+            if (typeof markUserDocSyncedNow === 'function') {
+              markUserDocSyncedNow(uid);
+            }
+          })
+          .catch(() => {});
+      }
+    }, 600);
+  };
+
   // Обробник вибору міста для погоди (Open-Meteo)
   const weatherCitySelect = container.querySelector('#pulseWeatherCitySelect');
   const savedWeatherCity = localStorage.getItem('pulse_weather_city') || 'novomyrhorod';
@@ -19488,11 +19511,7 @@ function renderPulseDrawerLayout(container, options = {}) {
     localStorage.setItem('pulse_weather_city', chosen);
     if (weatherCitySelect && weatherCitySelect.value !== chosen) weatherCitySelect.value = chosen;
     loadPulseWeatherData(false);
-    if (currentUser && firebaseDb) {
-      firebaseDb.collection('users').doc(currentUser.uid).set({
-        weatherCity: chosen
-      }, { merge: true }).catch(() => {});
-    }
+    schedulePulseLocationCloudSync({ weatherCity: chosen });
     // Автосинхронізація з вибором регіону для Екології
     if (ecoRegionSelect && chosen !== 'custom_geo') {
       const matchingEco = UKRAINE_ECO_REGIONS.find(r => r.id === chosen);
@@ -19500,11 +19519,7 @@ function renderPulseDrawerLayout(container, options = {}) {
         ecoRegionSelect.value = chosen;
         localStorage.setItem('pulse_eco_region', chosen);
         loadPulseEcoData(false);
-        if (currentUser && firebaseDb) {
-          firebaseDb.collection('users').doc(currentUser.uid).set({
-            ecoRegion: chosen
-          }, { merge: true }).catch(() => {});
-        }
+        schedulePulseLocationCloudSync({ ecoRegion: chosen });
       }
     }
     // М'яка синхронізація області для Цін на пальне
@@ -19569,11 +19584,7 @@ function renderPulseDrawerLayout(container, options = {}) {
       const chosen = e.target.value;
       localStorage.setItem('pulse_eco_region', chosen);
       loadPulseEcoData(false);
-      if (currentUser && firebaseDb) {
-        firebaseDb.collection('users').doc(currentUser.uid).set({
-          ecoRegion: chosen
-        }, { merge: true }).catch(() => {});
-      }
+      schedulePulseLocationCloudSync({ ecoRegion: chosen });
       // Автосинхронізація з вибором міста для Погоди
       if (weatherCitySelect) {
         const matchingWeather = UKRAINE_WEATHER_CITIES.find(c => c.id === chosen);
@@ -19581,11 +19592,7 @@ function renderPulseDrawerLayout(container, options = {}) {
           weatherCitySelect.value = chosen;
           localStorage.setItem('pulse_weather_city', chosen);
           loadPulseWeatherData(false);
-          if (currentUser && firebaseDb) {
-            firebaseDb.collection('users').doc(currentUser.uid).set({
-              weatherCity: chosen
-            }, { merge: true }).catch(() => {});
-          }
+          schedulePulseLocationCloudSync({ weatherCity: chosen });
         }
       }
     };
@@ -19688,21 +19695,13 @@ function renderPulseDrawerLayout(container, options = {}) {
   // Обробник вибору регіону цін на пальне (з плавним debounce хмарного збереження)
   const fuelRegionSelect = container.querySelector('#pulseFuelRegionSelect');
   const savedRegion = localStorage.getItem('user_fuel_region') || 'ua';
-  let fuelRegionSaveDebounce = null;
   const saveFuelRegionSelection = (chosen, isManual = false) => {
     localStorage.setItem('user_fuel_region', chosen);
     if (isManual) {
       localStorage.setItem('user_fuel_region_manual', '1');
     }
     renderPulseFuelTable(chosen);
-    clearTimeout(fuelRegionSaveDebounce);
-    fuelRegionSaveDebounce = setTimeout(() => {
-      if (currentUser && firebaseDb) {
-        firebaseDb.collection('users').doc(currentUser.uid).set({
-          fuelRegion: chosen
-        }, { merge: true }).catch(() => {});
-      }
-    }, 500);
+    schedulePulseLocationCloudSync({ fuelRegion: chosen });
   };
   if (fuelRegionSelect) {
     fuelRegionSelect.value = savedRegion;
