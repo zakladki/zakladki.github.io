@@ -5748,6 +5748,15 @@ let sectionCubeSpotInterval = null;
 let isFirebaseAuthSettled = false;
 let isUpgradingUserStatus = false;
 let statusProgressNotifyTimer = null;
+const LEADERBOARD_FETCH_LIMIT = 100;
+const LEADERBOARD_SIG_PREFIX = 'topz_lb_sig_';
+let currentLeaderboardMode = 'year';
+let leaderboardCache = {
+  year: null,
+  all: null,
+  fetchedAt: { year: 0, all: 0 },
+  rulesDenied: false
+};
 
 function getLocalDateKey(dateObj) {
   const d = dateObj || new Date();
@@ -7050,6 +7059,184 @@ function syncAllCubesUI() {
     updateUserNavButton();
   }
   checkAndNotifyLevelStatusProgress();
+  syncUserLeaderboardEntry();
+}
+
+function buildLeaderboardPayload(uid, profileObj, displayNameOverride) {
+  const safeUid = String(uid || '').trim();
+  const prof = profileObj && typeof profileObj === 'object' ? profileObj : {};
+  const showName = prof.showInLeaderboard !== false;
+  const rawName = String(displayNameOverride || prof.displayName || '').trim();
+  const anonCode = (safeUid || 'USER').slice(0, 5).toUpperCase();
+  const displayLabel = showName
+    ? (rawName || 'Користувач').slice(0, 80)
+    : `Анонім #${anonCode}`;
+
+  const rawTotal = Number(prof.cubesTotalEarned);
+  const rawBal = Number(prof.cubesBalance);
+  const totalEarned = Math.min(1000000, Math.max(
+    Number.isFinite(rawTotal) && rawTotal > 0 ? Math.floor(rawTotal) : 0,
+    Number.isFinite(rawBal) && rawBal > 0 ? Math.floor(rawBal) : 0
+  ));
+  const curYear = getCurrentCubesYearKey();
+  const yearEarned = Math.min(500000, getUserCubesYearEarned(prof));
+  const expInfo = getUserExperienceLevelInfo(totalEarned);
+  const statusLevel = getUserPurchasedStatusLevel(prof);
+  const statusCfg = getUserLevelConfig(statusLevel);
+  const statusIcon = /^fa-[a-z0-9-]+$/.test(statusCfg.icon || '') ? statusCfg.icon : 'fa-user';
+  const statusTier = /^[a-z0-9-]+$/.test(statusCfg.tier || '') ? statusCfg.tier : 'base';
+
+  return {
+    uid: safeUid,
+    displayLabel,
+    isAnonymous: !showName,
+    cubesYearEarned: yearEarned,
+    cubesEarnedYear: curYear,
+    cubesTotalEarned: totalEarned,
+    expLevel: Math.max(1, Math.min(MAX_USER_EXPERIENCE_LEVEL, Number(expInfo.expLevel) || 1)),
+    statusLevel: Math.max(1, Math.min(USER_LEVELS_CONFIG.length, Number(statusCfg.level) || 1)),
+    statusName: String(statusCfg.name || 'Учасник').slice(0, 40),
+    statusIcon,
+    statusTier,
+    updatedAt: new Date().toISOString()
+  };
+}
+
+function getLeaderboardPayloadSig(payload) {
+  return JSON.stringify([
+    payload.displayLabel,
+    payload.isAnonymous,
+    payload.cubesYearEarned,
+    payload.cubesEarnedYear,
+    payload.cubesTotalEarned,
+    payload.expLevel,
+    payload.statusLevel,
+    payload.statusName
+  ]);
+}
+
+async function syncUserLeaderboardEntry(force = false) {
+  if (!isFirebaseAuthSettled || !currentUser || !currentUser.uid || !firebaseDb) return false;
+  if (currentUser.uid.length < 10) return false;
+
+  const payload = buildLeaderboardPayload(currentUser.uid, userProfileSettings, currentUser.displayName);
+  const nextSig = getLeaderboardPayloadSig(payload);
+  const sigKey = `${LEADERBOARD_SIG_PREFIX}${currentUser.uid}`;
+
+  if (!force) {
+    try {
+      if (localStorage.getItem(sigKey) === nextSig) {
+        return false;
+      }
+    } catch (e) {}
+  }
+
+  try {
+    await firebaseDb.collection('leaderboard').doc(currentUser.uid).set(payload);
+    try {
+      localStorage.setItem(sigKey, nextSig);
+    } catch (e) {}
+    leaderboardCache.year = null;
+    leaderboardCache.all = null;
+    leaderboardCache.fetchedAt = { year: 0, all: 0 };
+    return true;
+  } catch (err) {
+    return false;
+  }
+}
+
+async function fetchLeaderboardEntries(mode = 'year', forceRefresh = false) {
+  const safeMode = mode === 'all' ? 'all' : 'year';
+  const now = Date.now();
+  if (!forceRefresh && leaderboardCache[safeMode] && (now - (leaderboardCache.fetchedAt[safeMode] || 0) < 60000)) {
+    return {
+      rows: leaderboardCache[safeMode],
+      rulesDenied: leaderboardCache.rulesDenied
+    };
+  }
+
+  await ensureFirebaseLoaded();
+  if (!firebaseDb) {
+    return { rows: [], rulesDenied: false };
+  }
+
+  const orderField = safeMode === 'year' ? 'cubesYearEarned' : 'cubesTotalEarned';
+  const curYear = getCurrentCubesYearKey();
+
+  try {
+    const snap = await firebaseDb
+      .collection('leaderboard')
+      .orderBy(orderField, 'desc')
+      .limit(LEADERBOARD_FETCH_LIMIT)
+      .get();
+
+    const rows = [];
+    snap.forEach(doc => {
+      const d = doc.data() || {};
+      const yearScore = d.cubesEarnedYear === curYear ? Math.max(0, Math.floor(Number(d.cubesYearEarned) || 0)) : 0;
+      const totalScore = Math.max(0, Math.floor(Number(d.cubesTotalEarned) || 0));
+      rows.push({
+        uid: doc.id,
+        displayLabel: String(d.displayLabel || 'Користувач'),
+        isAnonymous: Boolean(d.isAnonymous),
+        cubesYearEarned: yearScore,
+        cubesTotalEarned: totalScore,
+        expLevel: Math.max(1, Math.min(MAX_USER_EXPERIENCE_LEVEL, Math.floor(Number(d.expLevel) || 1))),
+        statusLevel: Math.max(1, Math.floor(Number(d.statusLevel) || 1)),
+        statusName: String(d.statusName || 'Учасник'),
+        statusIcon: /^fa-[a-z0-9-]+$/.test(d.statusIcon || '') ? d.statusIcon : 'fa-user',
+        statusTier: /^[a-z0-9-]+$/.test(d.statusTier || '') ? d.statusTier : 'base'
+      });
+    });
+
+    rows.sort((a, b) => {
+      const diff = safeMode === 'year'
+        ? (b.cubesYearEarned - a.cubesYearEarned)
+        : (b.cubesTotalEarned - a.cubesTotalEarned);
+      if (diff !== 0) return diff;
+      const tieDiff = b.cubesTotalEarned - a.cubesTotalEarned;
+      if (tieDiff !== 0) return tieDiff;
+      return b.expLevel - a.expLevel;
+    });
+
+    leaderboardCache[safeMode] = rows;
+    leaderboardCache.fetchedAt[safeMode] = now;
+    leaderboardCache.rulesDenied = false;
+    return { rows, rulesDenied: false };
+  } catch (err) {
+    const denied = Boolean(err && err.code === 'permission-denied');
+    leaderboardCache.rulesDenied = denied;
+    return { rows: [], rulesDenied: denied };
+  }
+}
+
+async function backfillLeaderboardFromUsers() {
+  if (!isAdminUser() || !firebaseDb) return 0;
+  const usersSnap = await firebaseDb.collection('users').get();
+  const payloads = [];
+  usersSnap.forEach(doc => {
+    if (!doc.id || doc.id.length < 10) return;
+    const d = doc.data() || {};
+    const prof = d.profile || {};
+    payloads.push({
+      id: doc.id,
+      data: buildLeaderboardPayload(doc.id, prof, d.displayName || '')
+    });
+  });
+
+  const chunkSize = 400;
+  for (let i = 0; i < payloads.length; i += chunkSize) {
+    const batch = firebaseDb.batch();
+    payloads.slice(i, i + chunkSize).forEach(item => {
+      batch.set(firebaseDb.collection('leaderboard').doc(item.id), item.data);
+    });
+    await batch.commit();
+  }
+
+  leaderboardCache.year = null;
+  leaderboardCache.all = null;
+  leaderboardCache.fetchedAt = { year: 0, all: 0 };
+  return payloads.length;
 }
 
 function getCurrentSectionCubePageKey() {
@@ -7724,6 +7911,12 @@ function renderUserCabinetContent() {
       desc: `Шкала досвіду (1-${MAX_USER_EXPERIENCE_LEVEL}) і ${USER_LEVELS_CONFIG.length} віхових статусів`
     },
     {
+      id: 'leaderboard',
+      name: 'Рейтинг активності',
+      icon: '<i class="fas fa-trophy text-warning"></i>',
+      desc: 'ТОП-100 учасників за поточний рік та за весь час'
+    },
+    {
       id: 'hints',
       name: 'Підказки',
       icon: '<i class="fas fa-lightbulb text-warning"></i>',
@@ -7928,6 +8121,8 @@ function renderUserCabinetContent() {
     renderDashboardTab();
   } else if (currentCabinetTab === 'levels') {
     renderLevelsAndStatusesTab();
+  } else if (currentCabinetTab === 'leaderboard') {
+    renderLeaderboardTab();
   } else if (currentCabinetTab === 'hints') {
     renderHintsTab();
   } else if (currentCabinetTab === 'settings') {
@@ -8175,6 +8370,14 @@ function renderDashboardTab() {
             </button>
           `}
 
+          <button type="button" class="cabinet-dash-action-btn action-leaderboard" id="btnDashOpenLeaderboard">
+            <div class="action-btn-icon"><i class="fas fa-trophy"></i></div>
+            <div class="action-btn-text">
+              <span class="action-btn-title">Рейтинг активності</span>
+              <span class="action-btn-sub">ТОП-100 року та за весь час</span>
+            </div>
+          </button>
+
           <button type="button" class="cabinet-dash-action-btn action-settings" id="btnDashOpenSettings">
             <div class="action-btn-icon" style="background: rgba(100, 116, 139, 0.12); color: #475569;"><i class="fas fa-cog"></i></div>
             <div class="action-btn-text">
@@ -8377,6 +8580,14 @@ function renderDashboardTab() {
   const dashTreasuryBtn = container.querySelector('#btnDashOpenTreasury');
   if (dashTreasuryBtn) {
     dashTreasuryBtn.onclick = () => openTreasuryModal();
+  }
+
+  const dashLeaderboardBtn = container.querySelector('#btnDashOpenLeaderboard');
+  if (dashLeaderboardBtn) {
+    dashLeaderboardBtn.onclick = () => {
+      currentCabinetTab = 'leaderboard';
+      renderUserCabinetContent();
+    };
   }
 
   const settingsBtn = container.querySelector('#btnDashOpenSettings');
@@ -8693,6 +8904,245 @@ function renderLevelsAndStatusesTab() {
   }
 }
 
+// 0.06 Вкладка: Рейтинг активності (ТОП-100 року та за весь час)
+async function renderLeaderboardTab(forceRefresh = false) {
+  const container = document.getElementById('cabinetTabContent');
+  if (!container) return;
+
+  const curYear = getCurrentCubesYearKey();
+  const isAdmin = isAdminUser();
+  const safeMode = currentLeaderboardMode === 'all' ? 'all' : 'year';
+
+  if (currentUser && isFirebaseAuthSettled) {
+    syncUserLeaderboardEntry().catch(() => {});
+  }
+
+  container.innerHTML = `
+    <div class="cabinet-leaderboard-wrap">
+      <div class="cabinet-levels-header">
+        <div>
+          <h5 class="font-weight-bold mb-1"><i class="fas fa-trophy text-warning me-2"></i>Рейтинг активності (ТОП-${LEADERBOARD_FETCH_LIMIT})</h5>
+          <p class="text-muted small mb-0">Змагання спільноти: залікові куби за ${curYear} рік та загальний досвід за весь час.</p>
+        </div>
+        <div class="d-flex align-items-center gap-2 flex-wrap">
+          <button type="button" class="btn btn-outline-secondary btn-sm" id="btnLbRefresh">
+            <i class="fas fa-sync-alt me-1"></i> Оновити
+          </button>
+          <button type="button" class="btn btn-outline-secondary btn-sm" id="btnLbBackDash">
+            <i class="fas fa-tachometer-alt me-1"></i> На Дашборд
+          </button>
+        </div>
+      </div>
+
+      <div class="lb-toolbar-row">
+        <div class="lb-mode-tabs" role="tablist">
+          <button type="button" class="lb-mode-btn ${safeMode === 'year' ? 'active' : ''}" data-lb-mode="year">
+            <i class="fas fa-calendar-alt"></i> Рейтинг ${curYear} року
+          </button>
+          <button type="button" class="lb-mode-btn ${safeMode === 'all' ? 'active' : ''}" data-lb-mode="all">
+            <i class="fas fa-crown"></i> За весь час
+          </button>
+        </div>
+        ${isAdmin ? `
+          <button type="button" class="btn btn-sm btn-outline-primary font-weight-bold" id="btnAdminBackfillLb" title="Заповнити рейтинг з наявних профілів користувачів">
+            <i class="fas fa-users-cog me-1"></i> Синхронізувати базу
+          </button>
+        ` : ''}
+      </div>
+
+      <div id="lbContentMount">
+        <div class="text-center py-4 text-muted"><i class="fas fa-spinner fa-spin fa-2x"></i></div>
+      </div>
+    </div>
+  `;
+
+  const backBtn = container.querySelector('#btnLbBackDash');
+  if (backBtn) {
+    backBtn.onclick = () => {
+      currentCabinetTab = 'dashboard';
+      renderUserCabinetContent();
+    };
+  }
+
+  const refreshBtn = container.querySelector('#btnLbRefresh');
+  if (refreshBtn) {
+    refreshBtn.onclick = () => renderLeaderboardTab(true);
+  }
+
+  container.querySelectorAll('.lb-mode-btn').forEach(btn => {
+    btn.onclick = () => {
+      const m = btn.getAttribute('data-lb-mode');
+      if (m && m !== currentLeaderboardMode) {
+        currentLeaderboardMode = m;
+        renderLeaderboardTab(false);
+      }
+    };
+  });
+
+  const adminBackfillBtn = container.querySelector('#btnAdminBackfillLb');
+  if (adminBackfillBtn && isAdmin) {
+    adminBackfillBtn.onclick = async () => {
+      adminBackfillBtn.disabled = true;
+      adminBackfillBtn.innerHTML = '<i class="fas fa-spinner fa-spin me-1"></i> Синхронізація...';
+      try {
+        const cnt = await backfillLeaderboardFromUsers();
+        showQuickToast(`Синхронізовано учасників у рейтинг: ${cnt}`, 'success');
+        renderLeaderboardTab(true);
+      } catch (err) {
+        showQuickToast('Помилка синхронізації рейтингу. Перевірте правила Firestore.', 'warning');
+        if (document.body.contains(adminBackfillBtn)) {
+          adminBackfillBtn.disabled = false;
+          adminBackfillBtn.innerHTML = '<i class="fas fa-users-cog me-1"></i> Синхронізувати базу';
+        }
+      }
+    };
+  }
+
+  const result = await fetchLeaderboardEntries(safeMode, forceRefresh);
+  const mount = container.querySelector('#lbContentMount');
+  if (!mount || currentCabinetTab !== 'leaderboard') return;
+
+  const { rows, rulesDenied } = result;
+  const selfIdx = currentUser ? rows.findIndex(r => r.uid === currentUser.uid) : -1;
+  const selfPayload = currentUser ? buildLeaderboardPayload(currentUser.uid, userProfileSettings, currentUser.displayName) : null;
+
+  const selfCardHtml = currentUser && selfPayload ? `
+    <div class="lb-self-card">
+      <div class="lb-self-left">
+        <div class="lb-self-rank ${selfIdx >= 0 && selfIdx < 3 ? `is-top-${selfIdx + 1}` : ''}">
+          ${selfIdx >= 0 ? `#${selfIdx + 1}` : `100+`}
+        </div>
+        <div class="lb-self-info">
+          <div class="lb-self-name-line">
+            <strong>${escapeHtml(selfPayload.displayLabel)}</strong>
+            <span class="lb-privacy-pill ${selfPayload.isAnonymous ? 'is-anon' : 'is-public'}">
+              <i class="fas ${selfPayload.isAnonymous ? 'fa-user-secret' : 'fa-eye'}"></i>
+              ${selfPayload.isAnonymous ? 'Анонімно' : 'Публічне ім\'я'}
+            </span>
+          </div>
+          <div class="lb-self-sub">
+            <span class="lb-status-chip tier-${selfPayload.statusTier}">
+              <i class="fas ${selfPayload.statusIcon}"></i> ${escapeHtml(selfPayload.statusName)}
+            </span>
+            <span>Рівень ${selfPayload.expLevel}/${MAX_USER_EXPERIENCE_LEVEL}</span>
+            <button type="button" class="lb-privacy-link" id="btnLbGoSettings">Змінити видимість</button>
+          </div>
+        </div>
+      </div>
+      <div class="lb-self-scores">
+        <div class="lb-self-score-box ${safeMode === 'year' ? 'is-primary' : ''}">
+          <span>За ${curYear} рік</span>
+          <strong>${selfPayload.cubesYearEarned.toLocaleString('uk-UA')} куб.</strong>
+        </div>
+        <div class="lb-self-score-box ${safeMode === 'all' ? 'is-primary' : ''}">
+          <span>За весь час</span>
+          <strong>${selfPayload.cubesTotalEarned.toLocaleString('uk-UA')} куб.</strong>
+        </div>
+      </div>
+    </div>
+  ` : `
+    <div class="lb-guest-banner">
+      <div>
+        <strong>Хочете потрапити в ТОП-${LEADERBOARD_FETCH_LIMIT} року?</strong>
+        <div class="small text-muted">Увійдіть через Google, отримуйте куби активності та змагайтеся з іншими учасниками (за бажанням можна приховати ім'я під кодом «Анонім»).</div>
+      </div>
+      <button type="button" class="btn btn-primary btn-sm font-weight-bold" id="btnLbGuestLogin">Увійти</button>
+    </div>
+  `;
+
+  const rulesHtml = rulesDenied ? `
+    <div class="alert alert-warning small mb-3">
+      <i class="fas fa-exclamation-triangle me-1"></i>
+      ${isAdmin
+        ? 'Опублікуйте оновлені правила з <code>firestore.rules</code> у консолі Firebase (Firestore -> Rules), щоб відкрити публічну таблицю <code>leaderboard</code>.'
+        : 'Рейтинг активності тимчасово оновлюється адміністратором. Спробуйте зайти трохи пізніше.'}
+    </div>
+  ` : '';
+
+  const listHtml = rows.length === 0
+    ? `
+      <div class="lb-empty-state">
+        <i class="fas fa-trophy"></i>
+        <h6>Рейтинг ще формується</h6>
+        <p class="mb-0">${isAdmin ? 'Натисніть «Синхронізувати базу» вгорі, щоб заповнити таблицю учасниками.' : 'Зробіть перший кидок або зберіть кубики в розділах, щоб очолити таблицю!'}</p>
+      </div>
+    `
+    : `
+      <div class="lb-list-card">
+        <div class="lb-list-head">
+          <span>Місце та учасник</span>
+          <span>Статус і рівень</span>
+          <span class="text-end">${safeMode === 'year' ? `За ${curYear} рік` : 'За весь час'}</span>
+        </div>
+        <div class="lb-rows-wrap">
+          ${rows.map((row, idx) => {
+            const rank = idx + 1;
+            const isSelf = Boolean(currentUser && row.uid === currentUser.uid);
+            const medalHtml = rank === 1
+              ? '<span class="lb-rank-medal rank-1" title="1 місце">🥇</span>'
+              : (rank === 2
+                ? '<span class="lb-rank-medal rank-2" title="2 місце">🥈</span>'
+                : (rank === 3
+                  ? '<span class="lb-rank-medal rank-3" title="3 місце">🥉</span>'
+                  : `<span class="lb-rank-num">#${rank}</span>`));
+            const primaryVal = safeMode === 'year' ? row.cubesYearEarned : row.cubesTotalEarned;
+            const secondaryLabel = safeMode === 'year'
+              ? `усього ${row.cubesTotalEarned.toLocaleString('uk-UA')}`
+              : `за ${curYear}: ${row.cubesYearEarned.toLocaleString('uk-UA')}`;
+
+            return `
+              <div class="lb-row ${isSelf ? 'is-self' : ''} ${rank <= 3 ? `is-podium-${rank}` : ''}">
+                <div class="lb-col-user">
+                  ${medalHtml}
+                  <div class="lb-user-text">
+                    <div class="lb-user-name-row">
+                      <span class="lb-user-name ${row.isAnonymous ? 'is-anon' : ''}">
+                        ${row.isAnonymous ? '<i class="fas fa-user-secret me-1"></i>' : ''}${escapeHtml(row.displayLabel)}
+                      </span>
+                      ${isSelf ? '<span class="lb-you-pill">Ви</span>' : ''}
+                    </div>
+                  </div>
+                </div>
+                <div class="lb-col-status">
+                  <span class="lb-status-chip tier-${row.statusTier}">
+                    <i class="fas ${row.statusIcon}"></i> ${escapeHtml(row.statusName)}
+                  </span>
+                  <span class="lb-lvl-tag">Рів. ${row.expLevel}</span>
+                </div>
+                <div class="lb-col-score">
+                  <strong>${primaryVal.toLocaleString('uk-UA')} <small>куб.</small></strong>
+                  <span>${secondaryLabel}</span>
+                </div>
+              </div>
+            `;
+          }).join('')}
+        </div>
+      </div>
+    `;
+
+  mount.innerHTML = `
+    ${rulesHtml}
+    ${selfCardHtml}
+    ${listHtml}
+    <div class="cabinet-levels-note mt-3">
+      <i class="fas fa-award"></i>
+      <span><strong>Річні підсумки:</strong> рейтинг ${curYear} року враховує всі куби, зароблені з 1 січня до 31 грудня (витрати кубів на статуси не зменшують вашу позицію). Свою видимість (ім'я чи «Анонім») можна будь-коли змінити у вкладці «Налаштування».</span>
+    </div>
+  `;
+
+  const goSettingsBtn = mount.querySelector('#btnLbGoSettings');
+  if (goSettingsBtn) {
+    goSettingsBtn.onclick = () => {
+      currentCabinetTab = 'settings';
+      renderUserCabinetContent();
+    };
+  }
+  const guestLoginBtn = mount.querySelector('#btnLbGuestLogin');
+  if (guestLoginBtn) {
+    guestLoginBtn.onclick = loginWithGoogle;
+  }
+}
+
 // 0.2 Вкладка: Налаштування профілю користувача
 function renderSettingsTab() {
   const container = document.getElementById('cabinetTabContent');
@@ -8985,6 +9435,7 @@ function renderSettingsTab() {
           }, { merge: true });
         }
         showQuickToast('Налаштування успішно збережено!', 'success');
+        syncUserLeaderboardEntry(true);
         renderUserCabinetContent();
       } catch (err) {
         console.warn('Помилка збереження налаштувань:', err);

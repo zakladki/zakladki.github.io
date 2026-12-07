@@ -162,6 +162,89 @@ service cloud.firestore {
       allow update, delete: if false;
     }
 
+    function isValidLeaderboardId(id) {
+      return id is string && id.size() >= 10 && id.size() <= 128 && id.matches('^[A-Za-z0-9_-]+$');
+    }
+
+    function isValidLeaderboardEntry(userId, data) {
+      return data.keys().hasAll([
+          'uid', 'displayLabel', 'isAnonymous', 'cubesYearEarned', 'cubesEarnedYear',
+          'cubesTotalEarned', 'expLevel', 'statusLevel', 'statusName', 'statusIcon',
+          'statusTier', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'displayLabel', 'isAnonymous', 'cubesYearEarned', 'cubesEarnedYear',
+          'cubesTotalEarned', 'expLevel', 'statusLevel', 'statusName', 'statusIcon',
+          'statusTier', 'updatedAt'
+        ])
+        && data.uid == userId
+        && data.displayLabel is string
+        && data.displayLabel.size() >= 1
+        && data.displayLabel.size() <= 80
+        && data.isAnonymous is bool
+        && data.cubesYearEarned is int
+        && data.cubesYearEarned >= 0
+        && data.cubesYearEarned <= 500000
+        && data.cubesEarnedYear is string
+        && data.cubesEarnedYear.matches('^[0-9]{4}$')
+        && data.cubesTotalEarned is int
+        && data.cubesTotalEarned >= 0
+        && data.cubesTotalEarned <= 1000000
+        && data.expLevel is int
+        && data.expLevel >= 1
+        && data.expLevel <= 100
+        && data.statusLevel is int
+        && data.statusLevel >= 1
+        && data.statusLevel <= 25
+        && data.statusName is string
+        && data.statusName.size() >= 1
+        && data.statusName.size() <= 40
+        && data.statusIcon is string
+        && data.statusIcon.size() >= 4
+        && data.statusIcon.size() <= 40
+        && data.statusIcon.matches('^fa-[a-z0-9-]+$')
+        && data.statusTier is string
+        && data.statusTier.size() >= 2
+        && data.statusTier.size() <= 24
+        && data.statusTier.matches('^[a-z0-9-]+$')
+        && data.updatedAt is string
+        && data.updatedAt.size() >= 10
+        && data.updatedAt.size() <= 40;
+    }
+
+    function validLeaderboardDelta(existing, incoming) {
+      return incoming.cubesTotalEarned <= existing.cubesTotalEarned + 1000
+        && (
+          incoming.cubesEarnedYear == existing.cubesEarnedYear
+            ? incoming.cubesYearEarned <= existing.cubesYearEarned + 1000
+            : incoming.cubesYearEarned <= 1000
+        );
+    }
+
+    // 8. Публічний рейтинг активності (ТОП-100 без персональних контактних даних)
+    match /leaderboard/{userId} {
+      allow get: if isValidLeaderboardId(userId);
+      allow list: if true;
+      allow create: if isAdmin() || (
+        request.auth != null
+        && isValidLeaderboardId(userId)
+        && request.auth.uid == userId
+        && isValidLeaderboardEntry(userId, request.resource.data)
+      );
+      allow update: if isAdmin() || (
+        request.auth != null
+        && isValidLeaderboardId(userId)
+        && request.auth.uid == userId
+        && isValidLeaderboardEntry(userId, request.resource.data)
+        && validLeaderboardDelta(resource.data, request.resource.data)
+      );
+      allow delete: if isAdmin() || (
+        request.auth != null
+        && isValidLeaderboardId(userId)
+        && request.auth.uid == userId
+      );
+    }
+
     // Заборона доступу до всіх інших неоголошених колекцій
     match /{document=**} {
       allow read, write: if false;
