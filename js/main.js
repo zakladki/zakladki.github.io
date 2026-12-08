@@ -5772,9 +5772,10 @@ let isFirebaseAuthSettled = false;
 let isUpgradingUserStatus = false;
 let statusProgressNotifyTimer = null;
 const LEADERBOARD_FETCH_LIMIT = 100;
-const LEADERBOARD_SIG_PREFIX = 'topz_lb_sig_';
-const LEADERBOARD_SYNC_DATE_PREFIX = 'topz_lb_sync_date_';
-const LEADERBOARD_CACHE_STORAGE_KEY = 'topz_lb_cache_v1';
+const LEADERBOARD_SNAPSHOT_DOC_ID = 'leaderboard_v1';
+const LEADERBOARD_QUICK_YEAR_LIMIT = 150;
+const LEADERBOARD_QUICK_TOTAL_LIMIT = 120;
+const LEADERBOARD_CACHE_STORAGE_KEY = 'topz_lb_snapshot_v1';
 const LEADERBOARD_MANUAL_REFRESH_COOLDOWN_MS = 5 * 60 * 1000;
 const USER_DOC_SYNC_AT_PREFIX = 'topz_user_doc_sync_at_';
 const USER_DOC_SYNC_TTL_MS = 15 * 60 * 1000;
@@ -5804,11 +5805,10 @@ let adminTreasuryCache = {
   rulesWarning: false
 };
 let leaderboardCache = {
-  year: null,
-  all: null,
-  fetchedAt: { year: 0, all: 0 },
-  dateKey: { year: '', all: '' },
-  lastManualRefreshAt: { year: 0, all: 0 },
+  snapshot: null,
+  fetchedAt: 0,
+  dateKey: '',
+  lastManualRefreshAt: 0,
   rulesDenied: false
 };
 
@@ -7202,35 +7202,36 @@ function buildLeaderboardPayload(uid, profileObj, displayNameOverride) {
   };
 }
 
-function getLeaderboardPayloadSig(payload) {
-  return JSON.stringify([
-    payload.displayLabel,
-    payload.isAnonymous,
-    payload.cubesYearEarned,
-    payload.cubesEarnedYear,
-    payload.cubesTotalEarned,
-    payload.expLevel,
-    payload.statusLevel,
-    payload.statusName
-  ]);
+
+function toCompactSnapshotRow(payload) {
+  return {
+    uid: String(payload.uid || ''),
+    displayLabel: String(payload.displayLabel || 'Користувач').slice(0, 80),
+    isAnonymous: Boolean(payload.isAnonymous),
+    cubesYearEarned: Math.max(0, Math.floor(Number(payload.cubesYearEarned) || 0)),
+    cubesTotalEarned: Math.max(0, Math.floor(Number(payload.cubesTotalEarned) || 0)),
+    expLevel: Math.max(1, Math.min(MAX_USER_EXPERIENCE_LEVEL, Math.floor(Number(payload.expLevel) || 1))),
+    statusLevel: Math.max(1, Math.floor(Number(payload.statusLevel) || 1)),
+    statusName: String(payload.statusName || 'Учасник').slice(0, 40),
+    statusIcon: /^fa-[a-z0-9-]+$/.test(payload.statusIcon || '') ? payload.statusIcon : 'fa-user',
+    statusTier: /^[a-z0-9-]+$/.test(payload.statusTier || '') ? payload.statusTier : 'base'
+  };
 }
 
 function readStoredLeaderboardCache() {
   try {
     const raw = localStorage.getItem(LEADERBOARD_CACHE_STORAGE_KEY);
-    if (!raw) return {};
+    if (!raw) return null;
     const parsed = JSON.parse(raw);
-    return parsed && typeof parsed === 'object' ? parsed : {};
+    return parsed && typeof parsed === 'object' ? parsed : null;
   } catch (e) {
-    return {};
+    return null;
   }
 }
 
-function writeStoredLeaderboardCache(mode, entry) {
+function writeStoredLeaderboardCache(entry) {
   try {
-    const allCache = readStoredLeaderboardCache();
-    allCache[mode] = entry;
-    localStorage.setItem(LEADERBOARD_CACHE_STORAGE_KEY, JSON.stringify(allCache));
+    localStorage.setItem(LEADERBOARD_CACHE_STORAGE_KEY, JSON.stringify(entry));
   } catch (e) {}
 }
 
@@ -7252,70 +7253,71 @@ function sortLeaderboardRowsList(rows, mode) {
   });
 }
 
-function patchStoredLeaderboardWithPayload(payload) {
-  if (!payload || !payload.uid) return;
-  const stored = readStoredLeaderboardCache();
-  let storedChanged = false;
-
-  ['year', 'all'].forEach(mode => {
-    const memRows = Array.isArray(leaderboardCache[mode]) ? leaderboardCache[mode] : null;
-    if (memRows) {
-      const idx = memRows.findIndex(r => r.uid === payload.uid);
-      if (idx >= 0) {
-        memRows[idx] = { ...memRows[idx], ...payload };
-        sortLeaderboardRowsList(memRows, mode);
-      }
-    }
-    const entry = stored[mode];
-    if (entry && Array.isArray(entry.rows)) {
-      const sIdx = entry.rows.findIndex(r => r.uid === payload.uid);
-      if (sIdx >= 0) {
-        entry.rows[sIdx] = { ...entry.rows[sIdx], ...payload };
-        sortLeaderboardRowsList(entry.rows, mode);
-        storedChanged = true;
-      }
-    }
-  });
-
-  if (storedChanged) {
-    try {
-      localStorage.setItem(LEADERBOARD_CACHE_STORAGE_KEY, JSON.stringify(stored));
-    } catch (e) {}
-  }
+function normalizeSnapshotRows(list) {
+  if (!Array.isArray(list)) return [];
+  return list.map(d => toCompactSnapshotRow(d || {}));
 }
 
-async function syncUserLeaderboardEntry(force = false) {
-  if (!isFirebaseAuthSettled || !currentUser || !currentUser.uid || !firebaseDb) return false;
+function normalizeLeaderboardSnapshotDoc(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const topYear = normalizeSnapshotRows(raw.topYear);
+  const topAll = normalizeSnapshotRows(raw.topAll);
+  const rawStats = raw.stats && typeof raw.stats === 'object' ? raw.stats : {};
+  return {
+    year: String(raw.year || getCurrentCubesYearKey()),
+    mode: raw.mode === 'full' ? 'full' : 'quick',
+    periodLabel: String(raw.periodLabel || 'Поточний зріз рейтингу'),
+    generatedAt: String(raw.generatedAt || ''),
+    readsSpent: Number(raw.readsSpent) || 0,
+    stats: {
+      totalParticipants: Number.isFinite(Number(rawStats.totalParticipants)) ? Number(rawStats.totalParticipants) : null,
+      activeYearParticipants: Number.isFinite(Number(rawStats.activeYearParticipants)) ? Number(rawStats.activeYearParticipants) : null,
+      sumYearCubes: Number.isFinite(Number(rawStats.sumYearCubes)) ? Number(rawStats.sumYearCubes) : null,
+      sumTotalCubes: Number.isFinite(Number(rawStats.sumTotalCubes)) ? Number(rawStats.sumTotalCubes) : null
+    },
+    topYear,
+    topAll
+  };
+}
+
+function patchStoredLeaderboardWithPayload(payload) {
+  if (!payload || !payload.uid) return;
+  const compact = toCompactSnapshotRow(payload);
+  let patched = false;
+
+  const applyToSnap = (snapObj) => {
+    if (!snapObj || typeof snapObj !== 'object') return false;
+    let changed = false;
+    ['topYear', 'topAll'].forEach((arrKey, idx) => {
+      const list = Array.isArray(snapObj[arrKey]) ? snapObj[arrKey] : null;
+      if (!list) return;
+      const foundIdx = list.findIndex(r => r && r.uid === compact.uid);
+      if (foundIdx >= 0) {
+        list[foundIdx] = compact;
+        sortLeaderboardRowsList(list, idx === 0 ? 'year' : 'all');
+        changed = true;
+      }
+    });
+    return changed;
+  };
+
+  if (leaderboardCache.snapshot) {
+    if (applyToSnap(leaderboardCache.snapshot)) patched = true;
+  }
+  const stored = readStoredLeaderboardCache();
+  if (stored && stored.snapshot && applyToSnap(stored.snapshot)) {
+    writeStoredLeaderboardCache(stored);
+    patched = true;
+  }
+  return patched;
+}
+
+// У режимі єдиного адмін-зрізу гравці не витрачають записи в Firestore - оновлюємо лише локальний кеш
+async function syncUserLeaderboardEntry() {
+  if (!isFirebaseAuthSettled || !currentUser || !currentUser.uid) return false;
   if (currentUser.uid.length < 10) return false;
-
   const payload = buildLeaderboardPayload(currentUser.uid, userProfileSettings, currentUser.displayName);
-  const nextSig = getLeaderboardPayloadSig(payload);
-  const sigKey = `${LEADERBOARD_SIG_PREFIX}${currentUser.uid}`;
-  const syncDateKey = `${LEADERBOARD_SYNC_DATE_PREFIX}${currentUser.uid}`;
-  const todayKey = getLocalDateKey();
-
-  if (!force) {
-    try {
-      if (localStorage.getItem(sigKey) === nextSig) {
-        return false;
-      }
-      if (localStorage.getItem(syncDateKey) === todayKey) {
-        return false;
-      }
-    } catch (e) {}
-  }
-
-  try {
-    await firebaseDb.collection('leaderboard').doc(currentUser.uid).set(payload);
-    try {
-      localStorage.setItem(sigKey, nextSig);
-      localStorage.setItem(syncDateKey, todayKey);
-    } catch (e) {}
-    patchStoredLeaderboardWithPayload(payload);
-    return true;
-  } catch (err) {
-    return false;
-  }
+  return patchStoredLeaderboardWithPayload(payload);
 }
 
 async function fetchLeaderboardEntries(mode = 'year', forceRefresh = false) {
@@ -7324,21 +7326,30 @@ async function fetchLeaderboardEntries(mode = 'year', forceRefresh = false) {
   const todayKey = getLocalDateKey();
   const isAdmin = isAdminUser();
 
-  if (leaderboardCache[safeMode] && leaderboardCache.dateKey[safeMode] === todayKey) {
+  const extractRows = (snapObj) => {
+    if (!snapObj) return [];
+    return safeMode === 'year'
+      ? (Array.isArray(snapObj.topYear) ? snapObj.topYear : [])
+      : (Array.isArray(snapObj.topAll) ? snapObj.topAll : []);
+  };
+
+  if (leaderboardCache.snapshot && leaderboardCache.dateKey === todayKey) {
     if (!forceRefresh) {
       return {
-        rows: leaderboardCache[safeMode],
-        fetchedAt: leaderboardCache.fetchedAt[safeMode] || now,
+        rows: extractRows(leaderboardCache.snapshot),
+        snapshot: leaderboardCache.snapshot,
+        fetchedAt: leaderboardCache.fetchedAt || now,
         dateKey: todayKey,
         fromCache: true,
         rulesDenied: leaderboardCache.rulesDenied
       };
     }
-    const lastManual = leaderboardCache.lastManualRefreshAt[safeMode] || 0;
+    const lastManual = leaderboardCache.lastManualRefreshAt || 0;
     if (!isAdmin && lastManual && (now - lastManual < LEADERBOARD_MANUAL_REFRESH_COOLDOWN_MS)) {
       return {
-        rows: leaderboardCache[safeMode],
-        fetchedAt: leaderboardCache.fetchedAt[safeMode] || now,
+        rows: extractRows(leaderboardCache.snapshot),
+        snapshot: leaderboardCache.snapshot,
+        fetchedAt: leaderboardCache.fetchedAt || now,
         dateKey: todayKey,
         fromCache: true,
         cooldownActive: true,
@@ -7349,104 +7360,180 @@ async function fetchLeaderboardEntries(mode = 'year', forceRefresh = false) {
 
   if (!forceRefresh) {
     const stored = readStoredLeaderboardCache();
-    const cachedEntry = stored[safeMode];
-    if (cachedEntry && cachedEntry.dateKey === todayKey && Array.isArray(cachedEntry.rows)) {
-      leaderboardCache[safeMode] = cachedEntry.rows;
-      leaderboardCache.fetchedAt[safeMode] = Number(cachedEntry.fetchedAt) || now;
-      leaderboardCache.dateKey[safeMode] = todayKey;
-      leaderboardCache.rulesDenied = false;
-      return {
-        rows: cachedEntry.rows,
-        fetchedAt: Number(cachedEntry.fetchedAt) || now,
-        dateKey: todayKey,
-        fromCache: true,
-        rulesDenied: false
-      };
+    if (stored && stored.dateKey === todayKey && stored.snapshot) {
+      const normalized = normalizeLeaderboardSnapshotDoc(stored.snapshot);
+      if (normalized) {
+        leaderboardCache.snapshot = normalized;
+        leaderboardCache.fetchedAt = Number(stored.fetchedAt) || now;
+        leaderboardCache.dateKey = todayKey;
+        leaderboardCache.rulesDenied = false;
+        return {
+          rows: extractRows(normalized),
+          snapshot: normalized,
+          fetchedAt: leaderboardCache.fetchedAt,
+          dateKey: todayKey,
+          fromCache: true,
+          rulesDenied: false
+        };
+      }
     }
   }
 
   await ensureFirebaseLoaded();
   if (!firebaseDb) {
-    return { rows: [], fetchedAt: 0, dateKey: '', rulesDenied: false };
+    return { rows: [], snapshot: null, fetchedAt: 0, dateKey: '', rulesDenied: false };
   }
 
-  const orderField = safeMode === 'year' ? 'cubesYearEarned' : 'cubesTotalEarned';
-  const curYear = getCurrentCubesYearKey();
-
   try {
-    const snap = await firebaseDb
-      .collection('leaderboard')
-      .orderBy(orderField, 'desc')
-      .limit(LEADERBOARD_FETCH_LIMIT)
+    // Лише 1 читання на добу для обох вкладок («За рік» і «За весь час»)
+    const docSnap = await firebaseDb
+      .collection('site_snapshots')
+      .doc(LEADERBOARD_SNAPSHOT_DOC_ID)
       .get();
 
-    const rows = [];
-    snap.forEach(doc => {
-      const d = doc.data() || {};
-      const yearScore = d.cubesEarnedYear === curYear ? Math.max(0, Math.floor(Number(d.cubesYearEarned) || 0)) : 0;
-      const totalScore = Math.max(0, Math.floor(Number(d.cubesTotalEarned) || 0));
-      rows.push({
-        uid: doc.id,
-        displayLabel: String(d.displayLabel || 'Користувач'),
-        isAnonymous: Boolean(d.isAnonymous),
-        cubesYearEarned: yearScore,
-        cubesTotalEarned: totalScore,
-        expLevel: Math.max(1, Math.min(MAX_USER_EXPERIENCE_LEVEL, Math.floor(Number(d.expLevel) || 1))),
-        statusLevel: Math.max(1, Math.floor(Number(d.statusLevel) || 1)),
-        statusName: String(d.statusName || 'Учасник'),
-        statusIcon: /^fa-[a-z0-9-]+$/.test(d.statusIcon || '') ? d.statusIcon : 'fa-user',
-        statusTier: /^[a-z0-9-]+$/.test(d.statusTier || '') ? d.statusTier : 'base'
-      });
-    });
-
-    sortLeaderboardRowsList(rows, safeMode);
-
-    leaderboardCache[safeMode] = rows;
-    leaderboardCache.fetchedAt[safeMode] = now;
-    leaderboardCache.dateKey[safeMode] = todayKey;
+    const snapshot = docSnap.exists ? normalizeLeaderboardSnapshotDoc(docSnap.data()) : null;
+    leaderboardCache.snapshot = snapshot;
+    leaderboardCache.fetchedAt = now;
+    leaderboardCache.dateKey = todayKey;
     if (forceRefresh) {
-      leaderboardCache.lastManualRefreshAt[safeMode] = now;
+      leaderboardCache.lastManualRefreshAt = now;
     }
     leaderboardCache.rulesDenied = false;
-    writeStoredLeaderboardCache(safeMode, { rows, fetchedAt: now, dateKey: todayKey });
-    return { rows, fetchedAt: now, dateKey: todayKey, fromCache: false, rulesDenied: false };
+    if (snapshot) {
+      writeStoredLeaderboardCache({ snapshot, fetchedAt: now, dateKey: todayKey });
+    }
+    return {
+      rows: extractRows(snapshot),
+      snapshot,
+      fetchedAt: now,
+      dateKey: todayKey,
+      fromCache: false,
+      rulesDenied: false
+    };
   } catch (err) {
     const denied = Boolean(err && err.code === 'permission-denied');
     leaderboardCache.rulesDenied = denied;
-    return { rows: [], fetchedAt: 0, dateKey: '', rulesDenied: denied };
+    return { rows: [], snapshot: null, fetchedAt: 0, dateKey: '', rulesDenied: denied };
   }
 }
 
-async function backfillLeaderboardFromUsers() {
-  if (!isAdminUser() || !firebaseDb) return 0;
-  const usersSnap = await firebaseDb.collection('users').get();
-  const payloads = [];
-  usersSnap.forEach(doc => {
-    if (!doc.id || doc.id.length < 10) return;
-    const d = doc.data() || {};
-    const prof = d.profile || {};
-    payloads.push({
-      id: doc.id,
-      data: buildLeaderboardPayload(doc.id, prof, d.displayName || '')
-    });
-  });
+async function generateLeaderboardSnapshot({ mode = 'quick', periodLabel = '' } = {}) {
+  if (!isAdminUser() || !firebaseDb) {
+    throw new Error('Потрібні права адміністратора');
+  }
+  const safeMode = mode === 'full' ? 'full' : 'quick';
+  const curYear = getCurrentCubesYearKey();
+  const docsMap = new Map();
+  let readsSpent = 0;
+  let countedTotalUsers = null;
 
-  const chunkSize = 400;
-  for (let i = 0; i < payloads.length; i += chunkSize) {
-    const batch = firebaseDb.batch();
-    payloads.slice(i, i + chunkSize).forEach(item => {
-      batch.set(firebaseDb.collection('leaderboard').doc(item.id), item.data);
+  if (safeMode === 'full') {
+    const usersSnap = await firebaseDb.collection('users').get();
+    readsSpent = usersSnap.size || 1;
+    usersSnap.forEach(doc => {
+      if (!doc.id || doc.id.length < 10) return;
+      docsMap.set(doc.id, doc.data() || {});
     });
-    await batch.commit();
+  } else {
+    const usersCol = firebaseDb.collection('users');
+    const [topTotalSnap, topYearSnap, countSnap] = await Promise.all([
+      usersCol.orderBy('profile.cubesTotalEarned', 'desc').limit(LEADERBOARD_QUICK_TOTAL_LIMIT).get(),
+      usersCol.orderBy('profile.cubesYearEarned', 'desc').limit(LEADERBOARD_QUICK_YEAR_LIMIT).get(),
+      typeof usersCol.count === 'function' ? usersCol.count().get().catch(() => null) : Promise.resolve(null)
+    ]);
+    readsSpent = (topTotalSnap ? topTotalSnap.size : 0) + (topYearSnap ? topYearSnap.size : 0) + (countSnap ? 1 : 0);
+    if (countSnap && typeof countSnap.data === 'function') {
+      const cVal = Number(countSnap.data().count);
+      if (Number.isFinite(cVal) && cVal >= 0) countedTotalUsers = cVal;
+    }
+    [topTotalSnap, topYearSnap].forEach(snap => {
+      if (!snap) return;
+      snap.forEach(doc => {
+        if (!doc.id || doc.id.length < 10) return;
+        if (!docsMap.has(doc.id)) {
+          docsMap.set(doc.id, doc.data() || {});
+        }
+      });
+    });
   }
 
-  leaderboardCache.year = null;
-  leaderboardCache.all = null;
-  leaderboardCache.fetchedAt = { year: 0, all: 0 };
-  leaderboardCache.dateKey = { year: '', all: '' };
-  leaderboardCache.lastManualRefreshAt = { year: 0, all: 0 };
-  clearStoredLeaderboardCache();
-  return payloads.length;
+  const allRows = [];
+  let activeYearParticipants = 0;
+  let sumYearCubes = 0;
+  let sumTotalCubes = 0;
+
+  docsMap.forEach((d, uid) => {
+    const prof = d.profile || {};
+    const payload = buildLeaderboardPayload(uid, prof, d.displayName || '');
+    const row = toCompactSnapshotRow(payload);
+    allRows.push(row);
+    if (safeMode === 'full') {
+      if (row.cubesYearEarned > 0) activeYearParticipants += 1;
+      sumYearCubes += row.cubesYearEarned;
+      sumTotalCubes += row.cubesTotalEarned;
+    }
+  });
+
+  const yearPool = allRows.filter(r => r.cubesYearEarned > 0);
+  const topYear = [...(yearPool.length > 0 ? yearPool : allRows)];
+  sortLeaderboardRowsList(topYear, 'year');
+
+  const allPool = allRows.filter(r => r.cubesTotalEarned > 0);
+  const topAll = [...(allPool.length > 0 ? allPool : allRows)];
+  sortLeaderboardRowsList(topAll, 'all');
+
+  const defaultLabel = safeMode === 'full'
+    ? `Повний звіт спільноти (${curYear})`
+    : `Оперативний зріз ТОП-${LEADERBOARD_FETCH_LIMIT}`;
+
+  const snapshotPayload = {
+    year: curYear,
+    mode: safeMode,
+    periodLabel: (String(periodLabel || '').trim() || defaultLabel).slice(0, 80),
+    generatedAt: new Date().toISOString(),
+    readsSpent,
+    stats: {
+      totalParticipants: safeMode === 'full' ? allRows.length : countedTotalUsers,
+      activeYearParticipants: safeMode === 'full' ? activeYearParticipants : null,
+      sumYearCubes: safeMode === 'full' ? sumYearCubes : null,
+      sumTotalCubes: safeMode === 'full' ? sumTotalCubes : null
+    },
+    topYear: topYear.slice(0, LEADERBOARD_FETCH_LIMIT),
+    topAll: topAll.slice(0, LEADERBOARD_FETCH_LIMIT)
+  };
+
+  await firebaseDb
+    .collection('site_snapshots')
+    .doc(LEADERBOARD_SNAPSHOT_DOC_ID)
+    .set(snapshotPayload);
+
+  const normalized = normalizeLeaderboardSnapshotDoc(snapshotPayload);
+  const now = Date.now();
+  const todayKey = getLocalDateKey();
+  leaderboardCache.snapshot = normalized;
+  leaderboardCache.fetchedAt = now;
+  leaderboardCache.dateKey = todayKey;
+  leaderboardCache.lastManualRefreshAt = now;
+  leaderboardCache.rulesDenied = false;
+  writeStoredLeaderboardCache({ snapshot: normalized, fetchedAt: now, dateKey: todayKey });
+  return normalized;
+}
+
+function downloadLeaderboardSnapshotJson(snapshot) {
+  if (!snapshot) return false;
+  const datePart = (snapshot.generatedAt || new Date().toISOString()).slice(0, 10);
+  const fileName = `topzakladki-rating-${datePart}.json`;
+  const jsonText = JSON.stringify(snapshot, null, 2);
+  const blob = new Blob([jsonText], { type: 'application/json;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = fileName;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  setTimeout(() => URL.revokeObjectURL(url), 1500);
+  return true;
 }
 
 function getCurrentSectionCubePageKey() {
@@ -9119,7 +9206,7 @@ function renderLevelsAndStatusesTab() {
   }
 }
 
-// 0.06 Вкладка: Рейтинг активності (ТОП-100 року та за весь час)
+// 0.06 Вкладка: Рейтинг активності (ТОП-100 року та за весь час з єдиного зрізу)
 async function renderLeaderboardTab(forceRefresh = false) {
   const container = document.getElementById('cabinetTabContent');
   if (!container) return;
@@ -9128,16 +9215,12 @@ async function renderLeaderboardTab(forceRefresh = false) {
   const isAdmin = isAdminUser();
   const safeMode = currentLeaderboardMode === 'all' ? 'all' : 'year';
 
-  if (currentUser && isFirebaseAuthSettled) {
-    syncUserLeaderboardEntry(false).catch(() => {});
-  }
-
   container.innerHTML = `
     <div class="cabinet-leaderboard-wrap">
       <div class="cabinet-levels-header">
         <div>
           <h5 class="font-weight-bold mb-1"><i class="fas fa-trophy text-warning me-2"></i>Рейтинг активності (ТОП-${LEADERBOARD_FETCH_LIMIT})</h5>
-          <p class="text-muted small mb-0">Змагання спільноти: залікові куби за ${curYear} рік та досвід за весь час (оновлюється 1 раз на добу).</p>
+          <p class="text-muted small mb-0">Змагання спільноти: залікові куби за ${curYear} рік та досвід за весь час (формується зрізами).</p>
         </div>
         <div class="d-flex align-items-center gap-2 flex-wrap">
           <button type="button" class="btn btn-outline-secondary btn-sm" id="btnLbRefresh">
@@ -9159,9 +9242,14 @@ async function renderLeaderboardTab(forceRefresh = false) {
           </button>
         </div>
         ${isAdmin ? `
-          <button type="button" class="btn btn-sm btn-outline-primary font-weight-bold" id="btnAdminBackfillLb" title="Заповнити рейтинг з наявних профілів користувачів">
-            <i class="fas fa-users-cog me-1"></i> Синхронізувати базу
-          </button>
+          <div class="d-flex align-items-center gap-2 flex-wrap">
+            <button type="button" class="btn btn-sm btn-outline-primary font-weight-bold" id="btnAdminQuickSnapshotLb" title="Оновити єдиний зріз ТОП-100 (~270 читань і 1 запис)">
+              <i class="fas fa-bolt me-1"></i> Оновити зріз
+            </button>
+            <button type="button" class="btn btn-sm btn-outline-secondary" id="btnAdminOpenStatsTab" title="Перейти до панелі звітів у Адмінці">
+              <i class="fas fa-sliders-h me-1"></i> Звіти в адмінці
+            </button>
+          </div>
         ` : ''}
       </div>
 
@@ -9194,22 +9282,31 @@ async function renderLeaderboardTab(forceRefresh = false) {
     };
   });
 
-  const adminBackfillBtn = container.querySelector('#btnAdminBackfillLb');
-  if (adminBackfillBtn && isAdmin) {
-    adminBackfillBtn.onclick = async () => {
-      adminBackfillBtn.disabled = true;
-      adminBackfillBtn.innerHTML = '<i class="fas fa-spinner fa-spin me-1"></i> Синхронізація...';
+  const adminQuickBtn = container.querySelector('#btnAdminQuickSnapshotLb');
+  if (adminQuickBtn && isAdmin) {
+    adminQuickBtn.onclick = async () => {
+      adminQuickBtn.disabled = true;
+      adminQuickBtn.innerHTML = '<i class="fas fa-spinner fa-spin me-1"></i> Оновлення...';
       try {
-        const cnt = await backfillLeaderboardFromUsers();
-        showQuickToast(`Синхронізовано учасників у рейтинг: ${cnt}`, 'success');
-        renderLeaderboardTab(true);
+        const snap = await generateLeaderboardSnapshot({ mode: 'quick' });
+        showQuickToast(`Зріз рейтингу оновлено (ТОП-${snap.topAll.length}, витрачено ~${snap.readsSpent} читань).`, 'success');
+        renderLeaderboardTab(false);
       } catch (err) {
-        showQuickToast('Помилка синхронізації рейтингу. Перевірте правила Firestore.', 'warning');
-        if (document.body.contains(adminBackfillBtn)) {
-          adminBackfillBtn.disabled = false;
-          adminBackfillBtn.innerHTML = '<i class="fas fa-users-cog me-1"></i> Синхронізувати базу';
+        showQuickToast('Помилка формування зрізу. Перевірте правила Firestore.', 'warning');
+        if (document.body.contains(adminQuickBtn)) {
+          adminQuickBtn.disabled = false;
+          adminQuickBtn.innerHTML = '<i class="fas fa-bolt me-1"></i> Оновити зріз';
         }
       }
+    };
+  }
+
+  const adminStatsTabBtn = container.querySelector('#btnAdminOpenStatsTab');
+  if (adminStatsTabBtn && isAdmin) {
+    adminStatsTabBtn.onclick = () => {
+      currentCabinetTab = 'admin';
+      currentAdminSubTab = 'stats';
+      renderUserCabinetContent();
     };
   }
 
@@ -9221,7 +9318,7 @@ async function renderLeaderboardTab(forceRefresh = false) {
     showQuickToast('Таблиця вже оновлювалася нещодавно. Повторити ручне оновлення можна за 5 хв.', 'info');
   }
 
-  const { rows, rulesDenied, fetchedAt } = result;
+  const { rows, snapshot, rulesDenied } = result;
   const selfIdx = currentUser ? rows.findIndex(r => r.uid === currentUser.uid) : -1;
   const selfPayload = currentUser ? buildLeaderboardPayload(currentUser.uid, userProfileSettings, currentUser.displayName) : null;
 
@@ -9269,11 +9366,29 @@ async function renderLeaderboardTab(forceRefresh = false) {
     </div>
   `;
 
+  const snapshotDateStr = snapshot && snapshot.generatedAt
+    ? new Date(snapshot.generatedAt).toLocaleString('uk-UA', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })
+    : '';
+
+  const summaryStripHtml = snapshot ? `
+    <div class="lb-snapshot-strip">
+      <div class="lb-snapshot-meta">
+        <i class="fas ${snapshot.mode === 'full' ? 'fa-chart-pie text-success' : 'fa-camera text-primary'}"></i>
+        <span><strong>${escapeHtml(snapshot.periodLabel)}</strong> · оновлено ${escapeHtml(snapshotDateStr || 'нещодавно')}</span>
+      </div>
+      <div class="lb-snapshot-pills">
+        ${snapshot.stats && snapshot.stats.totalParticipants !== null ? `<span><i class="fas fa-users"></i> Учасників: <strong>${snapshot.stats.totalParticipants.toLocaleString('uk-UA')}</strong></span>` : ''}
+        ${snapshot.stats && snapshot.stats.activeYearParticipants !== null ? `<span><i class="fas fa-fire text-warning"></i> Активних за рік: <strong>${snapshot.stats.activeYearParticipants.toLocaleString('uk-UA')}</strong></span>` : ''}
+        ${snapshot.stats && snapshot.stats.sumYearCubes !== null ? `<span><i class="fas fa-cube text-primary"></i> За ${escapeHtml(snapshot.year)}: <strong>${snapshot.stats.sumYearCubes.toLocaleString('uk-UA')}</strong> куб.</span>` : ''}
+      </div>
+    </div>
+  ` : '';
+
   const rulesHtml = rulesDenied ? `
     <div class="alert alert-warning small mb-3">
       <i class="fas fa-exclamation-triangle me-1"></i>
       ${isAdmin
-        ? 'Опублікуйте оновлені правила з <code>firestore.rules</code> у консолі Firebase (Firestore -> Rules), щоб відкрити публічну таблицю <code>leaderboard</code>.'
+        ? 'Опублікуйте оновлені правила з <code>firestore.rules</code> у консолі Firebase (Firestore -> Rules), щоб відкрити єдиний зріз <code>site_snapshots</code>.'
         : 'Рейтинг активності тимчасово оновлюється адміністратором. Спробуйте зайти трохи пізніше.'}
     </div>
   ` : '';
@@ -9282,8 +9397,8 @@ async function renderLeaderboardTab(forceRefresh = false) {
     ? `
       <div class="lb-empty-state">
         <i class="fas fa-trophy"></i>
-        <h6>Рейтинг ще формується</h6>
-        <p class="mb-0">${isAdmin ? 'Натисніть «Синхронізувати базу» вгорі, щоб заповнити таблицю учасниками.' : 'Зробіть перший кидок або зберіть кубики в розділах, щоб очолити таблицю!'}</p>
+        <h6>Зріз рейтингу ще не сформовано</h6>
+        <p class="mb-0">${isAdmin ? 'Натисніть «Оновити зріз» вгорі або перейдіть у «Звіти в адмінці», щоб створити перший знімок таблиці.' : 'Адміністратор формує офіційний зріз рейтингу щомісяця. Зазирніть трохи згодом!'}</p>
       </div>
     `
     : `
@@ -9339,17 +9454,14 @@ async function renderLeaderboardTab(forceRefresh = false) {
       </div>
     `;
 
-  const cacheTimeStr = fetchedAt
-    ? new Date(fetchedAt).toLocaleTimeString('uk-UA', { hour: '2-digit', minute: '2-digit' })
-    : '';
-
   mount.innerHTML = `
     ${rulesHtml}
     ${selfCardHtml}
+    ${summaryStripHtml}
     ${listHtml}
     <div class="cabinet-levels-note mt-3">
       <i class="fas fa-award"></i>
-      <span><strong>Річні підсумки:</strong> рейтинг ${curYear} року враховує всі куби з 1 січня до 31 грудня (витрати на статуси не зменшують позицію). Для економії ресурсів загальна таблиця оновлюється <strong>1 раз на добу</strong>${cacheTimeStr ? ` (знімок за сьогодні о ${cacheTimeStr})` : ''}, а вашу актуальну суму завжди видно у картці вище. Видимість імені можна змінити у вкладці «Налаштування».</span>
+      <span><strong>Річні підсумки:</strong> рейтинг ${curYear} року враховує всі куби з 1 січня до 31 грудня (витрати на статуси не зменшують позицію). Загальна таблиця зберігається в єдиному зрізі${snapshotDateStr ? ` (знімок від ${escapeHtml(snapshotDateStr)})` : ''}, а вашу поточну кількість кубів завжди видно у картці вище. Видимість імені можна змінити у вкладці «Налаштування».</span>
     </div>
   `;
 
@@ -12479,6 +12591,9 @@ function getAdminSubNavHtml(activeSubTab) {
       <button type="button" class="cabinet-admin-subtab-btn ${activeSubTab === 'treasury' ? 'active' : ''}" data-admin-sub="treasury">
         <i class="fas fa-landmark"></i> Скарбниця і Куби (${TREASURY_ANNUAL_LIMIT.toLocaleString('uk-UA')}/рік)
       </button>
+      <button type="button" class="cabinet-admin-subtab-btn ${activeSubTab === 'stats' ? 'active' : ''}" data-admin-sub="stats">
+        <i class="fas fa-chart-bar"></i> Рейтинг і Статистика
+      </button>
     </div>
   `;
 }
@@ -12506,6 +12621,10 @@ async function renderAdminOrdersTab() {
 
   if (currentAdminSubTab === 'treasury') {
     await renderAdminTreasuryPanel(container);
+    return;
+  }
+  if (currentAdminSubTab === 'stats') {
+    await renderAdminStatsPanel(container);
     return;
   }
 
@@ -12687,6 +12806,259 @@ async function renderAdminOrdersTab() {
   } catch (err) {
     container.innerHTML = `${getAdminSubNavHtml('orders')}<div class="alert alert-danger">Помилка завантаження адмін-панелі: ${err.message}</div>`;
     bindAdminSubNavEvents(container);
+  }
+}
+
+async function renderAdminStatsPanel(container, forceRefresh = false) {
+  if (!container || !firebaseDb || !isAdminUser()) return;
+  container.innerHTML = `${getAdminSubNavHtml('stats')}<div class="text-center py-4 text-muted"><i class="fas fa-spinner fa-spin fa-2x"></i></div>`;
+  bindAdminSubNavEvents(container);
+
+  const curYear = getCurrentCubesYearKey();
+  const res = await fetchLeaderboardEntries('year', forceRefresh);
+  if (!document.body.contains(container) || currentAdminSubTab !== 'stats') return;
+
+  const snap = res.snapshot;
+  const rulesDenied = Boolean(res.rulesDenied);
+  const nowDate = new Date();
+  const uaMonths = ['Січень', 'Лютий', 'Березень', 'Квітень', 'Травень', 'Червень', 'Липень', 'Серпень', 'Вересень', 'Жовтень', 'Листопад', 'Грудень'];
+  const curMonthIdx = nowDate.getMonth();
+  const prevMonthIdx = (curMonthIdx + 11) % 12;
+  const prevMonthYear = curMonthIdx === 0 ? (Number(curYear) - 1) : Number(curYear);
+  const curMonthPreset = `Підсумки за ${uaMonths[curMonthIdx]} ${curYear}`;
+  const prevMonthPreset = `Підсумки за ${uaMonths[prevMonthIdx]} ${prevMonthYear}`;
+  const yearEndPreset = `Річний звіт ${curYear} року`;
+
+  const snapDateStr = snap && snap.generatedAt
+    ? new Date(snap.generatedAt).toLocaleString('uk-UA', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })
+    : 'ще не формувався';
+
+  const statsObj = (snap && snap.stats) || {};
+  const kpiTotalUsers = statsObj.totalParticipants !== null && statsObj.totalParticipants !== undefined
+    ? statsObj.totalParticipants.toLocaleString('uk-UA')
+    : '-';
+  const kpiActiveYear = statsObj.activeYearParticipants !== null && statsObj.activeYearParticipants !== undefined
+    ? statsObj.activeYearParticipants.toLocaleString('uk-UA')
+    : '-';
+  const kpiSumYear = statsObj.sumYearCubes !== null && statsObj.sumYearCubes !== undefined
+    ? `${statsObj.sumYearCubes.toLocaleString('uk-UA')} куб.`
+    : '-';
+  const kpiSumTotal = statsObj.sumTotalCubes !== null && statsObj.sumTotalCubes !== undefined
+    ? `${statsObj.sumTotalCubes.toLocaleString('uk-UA')} куб.`
+    : '-';
+
+  const renderPreviewList = (rows, scoreKey) => {
+    if (!Array.isArray(rows) || rows.length === 0) {
+      return '<div class="text-muted small py-2">Дані ще відсутні.</div>';
+    }
+    return rows.slice(0, 5).map((r, i) => `
+      <div class="admin-stats-preview-row">
+        <span class="text-truncate"><strong>#${i + 1}</strong> ${escapeHtml(r.displayLabel)} <span class="text-muted">(Рів. ${r.expLevel})</span></span>
+        <strong class="flex-shrink-0">${(Number(r[scoreKey]) || 0).toLocaleString('uk-UA')} куб.</strong>
+      </div>
+    `).join('');
+  };
+
+  container.innerHTML = `
+    ${getAdminSubNavHtml('stats')}
+
+    ${rulesDenied ? `
+      <div class="alert alert-warning small mb-3">
+        <i class="fas fa-exclamation-triangle mr-1"></i>
+        Опублікуйте оновлені правила з <code>firestore.rules</code> у консолі Firebase (Firestore -> Rules), щоб запрацював єдиний документ зрізів <code>site_snapshots</code>.
+      </div>
+    ` : ''}
+
+    <div class="admin-treasury-card mb-3">
+      <div class="d-flex align-items-center justify-content-between flex-wrap gap-2">
+        <div>
+          <h6 class="admin-treasury-card-title mb-1"><i class="fas fa-database text-primary"></i> Поточний єдиний зріз на сайті</h6>
+          <div class="small text-muted">
+            ${snap ? `<strong>${escapeHtml(snap.periodLabel)}</strong> · ${snap.mode === 'full' ? 'Повний звіт' : 'Оперативний зріз'} ·` : 'Зріз ще не створено ·'}
+            оновлено: <strong>${escapeHtml(snapDateStr)}</strong>
+            ${snap && snap.readsSpent ? ` · витрачено ~${snap.readsSpent} читань` : ''}
+          </div>
+        </div>
+        <div class="d-flex align-items-center gap-2 flex-wrap">
+          <button type="button" class="btn btn-sm btn-outline-secondary" id="btnAdminRefreshStatsCard" title="Перечитати 1 документ зрізу з бази">
+            <i class="fas fa-sync-alt"></i> Перевірити
+          </button>
+          <button type="button" class="btn btn-sm btn-outline-primary" id="btnAdminDownloadSnapJson" ${!snap ? 'disabled' : ''} title="Скачати JSON-архів із пам'яті без жодного читання бази">
+            <i class="fas fa-download"></i> JSON-архів (0 чит.)
+          </button>
+          <button type="button" class="btn btn-sm btn-outline-success" id="btnAdminGoPublicLeaderboard">
+            <i class="fas fa-trophy"></i> Відкрити на сайті
+          </button>
+        </div>
+      </div>
+
+      <div class="admin-stats-kpis mt-2">
+        <div class="admin-stats-kpi-box">
+          <span>Усього гравців</span>
+          <strong>${kpiTotalUsers}</strong>
+        </div>
+        <div class="admin-stats-kpi-box">
+          <span>Активних за ${escapeHtml(curYear)} рік</span>
+          <strong>${kpiActiveYear}</strong>
+        </div>
+        <div class="admin-stats-kpi-box">
+          <span>Сума кубів за ${escapeHtml(curYear)}</span>
+          <strong>${kpiSumYear}</strong>
+        </div>
+        <div class="admin-stats-kpi-box">
+          <span>Загальний досвід спільноти</span>
+          <strong>${kpiSumTotal}</strong>
+        </div>
+      </div>
+    </div>
+
+    <div class="admin-treasury-forms-grid">
+      <div class="admin-treasury-card">
+        <div class="d-flex align-items-center justify-content-between flex-wrap gap-2">
+          <h6 class="admin-treasury-card-title mb-0"><i class="fas fa-bolt text-success"></i> Оперативний ТОП-100</h6>
+          <span class="admin-stats-cost-badge is-eco"><i class="fas fa-leaf"></i> ~270 чит. + 1 зап.</span>
+        </div>
+        <p class="small text-muted mb-1">
+          Бере лише верхівку лідерів за рік і за весь час без читання всієї бази. Безпечно оновлювати хоч щотижня навіть при 20 000+ акаунтах.
+        </p>
+        <div class="admin-treasury-field">
+          <label>Підпис таблиці на сайті</label>
+          <input type="text" id="adminQuickSnapLabel" class="form-control form-control-sm" value="Оперативний зріз ТОП-${LEADERBOARD_FETCH_LIMIT}" maxlength="80">
+        </div>
+        <button type="button" class="btn btn-success btn-sm font-weight-bold w-100 mt-auto" id="btnAdminBuildQuickSnap">
+          <i class="fas fa-bolt mr-1"></i> Оновити поточний ТОП-100
+        </button>
+      </div>
+
+      <div class="admin-treasury-card">
+        <div class="d-flex align-items-center justify-content-between flex-wrap gap-2">
+          <h6 class="admin-treasury-card-title mb-0"><i class="fas fa-chart-pie text-warning"></i> Повний звіт місяця / року</h6>
+          <span class="admin-stats-cost-badge is-heavy"><i class="fas fa-users"></i> Вся база + 1 зап.</span>
+        </div>
+        <p class="small text-muted mb-1">
+          Перечитує всіх користувачів (1 читання на акаунт) для 100% точної загальної статистики та призерів. Рекомендовано 1-10 числа щомісяця та на початку року.
+        </p>
+        <div class="admin-treasury-field">
+          <label>Період звіту (пресет або свій текст)</label>
+          <select id="adminFullSnapPreset" class="form-control form-control-sm mb-1">
+            <option value="${escapeHtml(prevMonthPreset)}">${escapeHtml(prevMonthPreset)} (1-10 число)</option>
+            <option value="${escapeHtml(curMonthPreset)}">${escapeHtml(curMonthPreset)}</option>
+            <option value="${escapeHtml(yearEndPreset)}">${escapeHtml(yearEndPreset)}</option>
+            <option value="">Ввести власну назву...</option>
+          </select>
+          <input type="text" id="adminFullSnapLabel" class="form-control form-control-sm" value="${escapeHtml(prevMonthPreset)}" maxlength="80">
+        </div>
+        <button type="button" class="btn btn-warning btn-sm font-weight-bold w-100 text-dark mt-auto" id="btnAdminBuildFullSnap">
+          <i class="fas fa-file-invoice mr-1"></i> Сформувати повний звіт
+        </button>
+        <div class="admin-stats-confirm-box mt-2" id="adminFullSnapConfirmBox" style="display:none;">
+          <div class="mb-2"><strong>Підтвердження:</strong> зараз буде прочитано всю колекцію користувачів (1 читання на кожен акаунт) і перезаписано зріз. Продовжити?</div>
+          <div class="d-flex gap-2">
+            <button type="button" class="btn btn-sm btn-warning font-weight-bold flex-fill text-dark" id="btnAdminConfirmFullSnap">Так, сформувати</button>
+            <button type="button" class="btn btn-sm btn-outline-secondary" id="btnAdminCancelFullSnap">Скасувати</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="admin-treasury-forms-grid">
+      <div class="admin-treasury-card">
+        <h6 class="admin-treasury-card-title"><i class="fas fa-calendar-alt text-primary"></i> ТОП-5 за ${escapeHtml(curYear)} рік (у зрізі)</h6>
+        <div>${renderPreviewList(snap ? snap.topYear : [], 'cubesYearEarned')}</div>
+      </div>
+      <div class="admin-treasury-card">
+        <h6 class="admin-treasury-card-title"><i class="fas fa-crown text-warning"></i> ТОП-5 за весь час (у зрізі)</h6>
+        <div>${renderPreviewList(snap ? snap.topAll : [], 'cubesTotalEarned')}</div>
+      </div>
+    </div>
+  `;
+
+  const refreshStatsBtn = container.querySelector('#btnAdminRefreshStatsCard');
+  if (refreshStatsBtn) {
+    refreshStatsBtn.onclick = () => renderAdminStatsPanel(container, true);
+  }
+
+  const downloadBtn = container.querySelector('#btnAdminDownloadSnapJson');
+  if (downloadBtn && snap) {
+    downloadBtn.onclick = () => {
+      downloadLeaderboardSnapshotJson(snap);
+      showQuickToast('JSON-архів зрізу завантажено (0 читань бази).', 'success');
+    };
+  }
+
+  const goPublicBtn = container.querySelector('#btnAdminGoPublicLeaderboard');
+  if (goPublicBtn) {
+    goPublicBtn.onclick = () => {
+      currentCabinetTab = 'leaderboard';
+      renderUserCabinetContent();
+    };
+  }
+
+  const quickBtn = container.querySelector('#btnAdminBuildQuickSnap');
+  const quickLabelInput = container.querySelector('#adminQuickSnapLabel');
+  if (quickBtn) {
+    quickBtn.onclick = async () => {
+      quickBtn.disabled = true;
+      quickBtn.innerHTML = '<i class="fas fa-spinner fa-spin mr-1"></i> Формування...';
+      try {
+        const label = quickLabelInput ? quickLabelInput.value.trim() : '';
+        const newSnap = await generateLeaderboardSnapshot({ mode: 'quick', periodLabel: label });
+        showQuickToast(`Оперативний ТОП-100 оновлено (~${newSnap.readsSpent} чит., 1 зап.).`, 'success');
+        renderAdminStatsPanel(container, false);
+      } catch (err) {
+        showQuickToast('Не вдалося сформувати зріз. Перевірте правила Firestore.', 'warning');
+        if (document.body.contains(quickBtn)) {
+          quickBtn.disabled = false;
+          quickBtn.innerHTML = '<i class="fas fa-bolt mr-1"></i> Оновити поточний ТОП-100';
+        }
+      }
+    };
+  }
+
+  const fullPresetSelect = container.querySelector('#adminFullSnapPreset');
+  const fullLabelInput = container.querySelector('#adminFullSnapLabel');
+  if (fullPresetSelect && fullLabelInput) {
+    fullPresetSelect.onchange = () => {
+      if (fullPresetSelect.value) {
+        fullLabelInput.value = fullPresetSelect.value;
+      } else {
+        fullLabelInput.value = '';
+        fullLabelInput.focus();
+      }
+    };
+  }
+
+  const fullTriggerBtn = container.querySelector('#btnAdminBuildFullSnap');
+  const fullConfirmBox = container.querySelector('#adminFullSnapConfirmBox');
+  const fullConfirmBtn = container.querySelector('#btnAdminConfirmFullSnap');
+  const fullCancelBtn = container.querySelector('#btnAdminCancelFullSnap');
+  if (fullTriggerBtn && fullConfirmBox && fullConfirmBtn && fullCancelBtn) {
+    fullTriggerBtn.onclick = () => {
+      fullConfirmBox.style.display = 'block';
+      fullTriggerBtn.style.display = 'none';
+    };
+    fullCancelBtn.onclick = () => {
+      fullConfirmBox.style.display = 'none';
+      fullTriggerBtn.style.display = 'block';
+    };
+    fullConfirmBtn.onclick = async () => {
+      fullConfirmBtn.disabled = true;
+      fullCancelBtn.disabled = true;
+      fullConfirmBtn.innerHTML = '<i class="fas fa-spinner fa-spin mr-1"></i> Рахуємо...';
+      try {
+        const label = fullLabelInput ? fullLabelInput.value.trim() : '';
+        const newSnap = await generateLeaderboardSnapshot({ mode: 'full', periodLabel: label });
+        showQuickToast(`Повний звіт сформовано! Учасників: ${newSnap.stats.totalParticipants}, витрачено ~${newSnap.readsSpent} чит.`, 'success');
+        renderAdminStatsPanel(container, false);
+      } catch (err) {
+        showQuickToast('Помилка формування повного звіту. Перевірте правила Firestore.', 'warning');
+        if (document.body.contains(fullConfirmBtn)) {
+          fullConfirmBtn.disabled = false;
+          fullCancelBtn.disabled = false;
+          fullConfirmBtn.innerHTML = 'Так, сформувати';
+        }
+      }
+    };
   }
 }
 

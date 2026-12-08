@@ -22658,5 +22658,130 @@ body.dark-mode .lb-col-score strong small {
   }
 }
 
+.lb-snapshot-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 14px;
+  flex-wrap: wrap;
+  padding: 9px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--border-color, #e2e8f0);
+  background: rgba(15, 23, 42, 0.025);
+  font-size: 0.76rem;
+  color: var(--text-muted, #64748b);
+}
+body.dark-mode .lb-snapshot-strip {
+  background: rgba(15, 23, 42, 0.45);
+  border-color: rgba(255, 255, 255, 0.09);
+  color: #94a3b8;
+}
+.lb-snapshot-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.lb-snapshot-meta strong {
+  color: var(--text-main, #0f172a);
+}
+body.dark-mode .lb-snapshot-meta strong {
+  color: #f1f5f9;
+}
+.lb-snapshot-pills {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.lb-snapshot-pills strong {
+  color: var(--text-main, #0f172a);
+}
+body.dark-mode .lb-snapshot-pills strong {
+  color: #f8fafc;
+}
+
+.admin-stats-kpis {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+@media (max-width: 767px) {
+  .admin-stats-kpis {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+.admin-stats-kpi-box {
+  padding: 9px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border-color, #e2e8f0);
+  background: rgba(15, 23, 42, 0.025);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+body.dark-mode .admin-stats-kpi-box {
+  background: rgba(15, 23, 42, 0.5);
+  border-color: rgba(255, 255, 255, 0.08);
+}
+.admin-stats-kpi-box span {
+  font-size: 0.69rem;
+  color: var(--text-muted, #64748b);
+}
+.admin-stats-kpi-box strong {
+  font-size: 0.96rem;
+  font-weight: 800;
+  color: var(--text-main, #0f172a);
+  font-variant-numeric: tabular-nums;
+}
+body.dark-mode .admin-stats-kpi-box span {
+  color: #94a3b8;
+}
+body.dark-mode .admin-stats-kpi-box strong {
+  color: #f8fafc;
+}
+.admin-stats-cost-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 8px;
+  border-radius: 6px;
+  font-size: 0.71rem;
+  font-weight: 700;
+}
+.admin-stats-cost-badge.is-eco {
+  background: rgba(16, 185, 129, 0.12);
+  color: #047857;
+}
+.admin-stats-cost-badge.is-heavy {
+  background: rgba(245, 158, 11, 0.14);
+  color: #b45309;
+}
+body.dark-mode .admin-stats-cost-badge.is-eco {
+  color: #34d399;
+}
+body.dark-mode .admin-stats-cost-badge.is-heavy {
+  color: #fbbf24;
+}
+.admin-stats-confirm-box {
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: 1px solid rgba(245, 158, 11, 0.45);
+  background: rgba(245, 158, 11, 0.08);
+  font-size: 0.76rem;
+}
+.admin-stats-preview-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 5px 0;
+  border-bottom: 1px dashed rgba(148, 163, 184, 0.25);
+  font-size: 0.78rem;
+}
+.admin-stats-preview-row:last-child {
+  border-bottom: none;
+}
+
+
 
 
