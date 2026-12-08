@@ -5811,6 +5811,7 @@ let leaderboardCache = {
   lastManualRefreshAt: 0,
   rulesDenied: false
 };
+let lastAdminFullReportExport = null;
 
 function invalidatePublicTreasuryCache() {
   treasuryModalFeedState.items = null;
@@ -7482,9 +7483,10 @@ async function generateLeaderboardSnapshot({ mode = 'quick', periodLabel = '' } 
   const topAll = [...(allPool.length > 0 ? allPool : allRows)];
   sortLeaderboardRowsList(topAll, 'all');
 
+  const todayDdMm = `${String(new Date().getDate()).padStart(2, '0')}.${String(new Date().getMonth() + 1).padStart(2, '0')}`;
   const defaultLabel = safeMode === 'full'
-    ? `Повний звіт спільноти (${curYear})`
-    : `Оперативний зріз ТОП-${LEADERBOARD_FETCH_LIMIT}`;
+    ? `Повний звіт (${curYear}: 01.01 - ${todayDdMm} та за весь час)`
+    : `Оперативний ТОП-${LEADERBOARD_FETCH_LIMIT} (${curYear} + весь час)`;
 
   const snapshotPayload = {
     year: curYear,
@@ -7508,6 +7510,14 @@ async function generateLeaderboardSnapshot({ mode = 'quick', periodLabel = '' } 
     .set(snapshotPayload);
 
   const normalized = normalizeLeaderboardSnapshotDoc(snapshotPayload);
+  if (safeMode === 'full') {
+    const fullSorted = [...allRows];
+    sortLeaderboardRowsList(fullSorted, 'all');
+    lastAdminFullReportExport = {
+      generatedAt: normalized.generatedAt,
+      participantsAll: fullSorted
+    };
+  }
   const now = Date.now();
   const todayKey = getLocalDateKey();
   leaderboardCache.snapshot = normalized;
@@ -7523,7 +7533,15 @@ function downloadLeaderboardSnapshotJson(snapshot) {
   if (!snapshot) return false;
   const datePart = (snapshot.generatedAt || new Date().toISOString()).slice(0, 10);
   const fileName = `topzakladki-rating-${datePart}.json`;
-  const jsonText = JSON.stringify(snapshot, null, 2);
+  const exportObj = { ...snapshot };
+  if (
+    lastAdminFullReportExport
+    && lastAdminFullReportExport.generatedAt === snapshot.generatedAt
+    && Array.isArray(lastAdminFullReportExport.participantsAll)
+  ) {
+    exportObj.participantsAll = lastAdminFullReportExport.participantsAll;
+  }
+  const jsonText = JSON.stringify(exportObj, null, 2);
   const blob = new Blob([jsonText], { type: 'application/json;charset=utf-8' });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
@@ -9398,7 +9416,7 @@ async function renderLeaderboardTab(forceRefresh = false) {
       <div class="lb-empty-state">
         <i class="fas fa-trophy"></i>
         <h6>Зріз рейтингу ще не сформовано</h6>
-        <p class="mb-0">${isAdmin ? 'Натисніть «Оновити зріз» вгорі або перейдіть у «Звіти в адмінці», щоб створити перший знімок таблиці.' : 'Адміністратор формує офіційний зріз рейтингу щомісяця. Зазирніть трохи згодом!'}</p>
+        <p class="mb-0">${isAdmin ? 'Натисніть «Оновити зріз» вгорі або перейдіть у «Звіти в адмінці», щоб створити перший знімок таблиці.' : 'Адміністратор періодично оновлює загальний зріз рейтингу. Зазирніть трохи згодом!'}</p>
       </div>
     `
     : `
@@ -12821,13 +12839,9 @@ async function renderAdminStatsPanel(container, forceRefresh = false) {
   const snap = res.snapshot;
   const rulesDenied = Boolean(res.rulesDenied);
   const nowDate = new Date();
-  const uaMonths = ['Січень', 'Лютий', 'Березень', 'Квітень', 'Травень', 'Червень', 'Липень', 'Серпень', 'Вересень', 'Жовтень', 'Листопад', 'Грудень'];
-  const curMonthIdx = nowDate.getMonth();
-  const prevMonthIdx = (curMonthIdx + 11) % 12;
-  const prevMonthYear = curMonthIdx === 0 ? (Number(curYear) - 1) : Number(curYear);
-  const curMonthPreset = `Підсумки за ${uaMonths[curMonthIdx]} ${curYear}`;
-  const prevMonthPreset = `Підсумки за ${uaMonths[prevMonthIdx]} ${prevMonthYear}`;
-  const yearEndPreset = `Річний звіт ${curYear} року`;
+  const todayDdMm = `${String(nowDate.getDate()).padStart(2, '0')}.${String(nowDate.getMonth() + 1).padStart(2, '0')}`;
+  const ytdPreset = `Звіт ${curYear} (01.01 - ${todayDdMm}) та за весь час`;
+  const yearEndPreset = `Підсумковий звіт ${curYear} року + за весь час`;
 
   const snapDateStr = snap && snap.generatedAt
     ? new Date(snap.generatedAt).toLocaleString('uk-UA', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })
@@ -12846,6 +12860,13 @@ async function renderAdminStatsPanel(container, forceRefresh = false) {
   const kpiSumTotal = statsObj.sumTotalCubes !== null && statsObj.sumTotalCubes !== undefined
     ? `${statsObj.sumTotalCubes.toLocaleString('uk-UA')} куб.`
     : '-';
+
+  const hasFullParticipantExport = Boolean(
+    lastAdminFullReportExport
+    && snap
+    && lastAdminFullReportExport.generatedAt === snap.generatedAt
+    && Array.isArray(lastAdminFullReportExport.participantsAll)
+  );
 
   const renderPreviewList = (rows, scoreKey) => {
     if (!Array.isArray(rows) || rows.length === 0) {
@@ -12883,8 +12904,8 @@ async function renderAdminStatsPanel(container, forceRefresh = false) {
           <button type="button" class="btn btn-sm btn-outline-secondary" id="btnAdminRefreshStatsCard" title="Перечитати 1 документ зрізу з бази">
             <i class="fas fa-sync-alt"></i> Перевірити
           </button>
-          <button type="button" class="btn btn-sm btn-outline-primary" id="btnAdminDownloadSnapJson" ${!snap ? 'disabled' : ''} title="Скачати JSON-архів із пам'яті без жодного читання бази">
-            <i class="fas fa-download"></i> JSON-архів (0 чит.)
+          <button type="button" class="btn btn-sm btn-outline-primary" id="btnAdminDownloadSnapJson" ${!snap ? 'disabled' : ''} title="${hasFullParticipantExport ? 'Скачати повний JSON-звіт усіх користувачів (0 чит.)' : 'Скачати JSON-архів поточного зрізу (0 чит.)'}">
+            <i class="fas fa-download"></i> ${hasFullParticipantExport ? 'Повний JSON (0 чит.)' : 'JSON-архів (0 чит.)'}
           </button>
           <button type="button" class="btn btn-sm btn-outline-success" id="btnAdminGoPublicLeaderboard">
             <i class="fas fa-trophy"></i> Відкрити на сайті
@@ -12894,19 +12915,19 @@ async function renderAdminStatsPanel(container, forceRefresh = false) {
 
       <div class="admin-stats-kpis mt-2">
         <div class="admin-stats-kpi-box">
-          <span>Усього гравців</span>
+          <span>Усього гравців (весь час)</span>
           <strong>${kpiTotalUsers}</strong>
         </div>
         <div class="admin-stats-kpi-box">
-          <span>Активних за ${escapeHtml(curYear)} рік</span>
+          <span>Активних з 01.01.${escapeHtml(curYear)}</span>
           <strong>${kpiActiveYear}</strong>
         </div>
         <div class="admin-stats-kpi-box">
-          <span>Сума кубів за ${escapeHtml(curYear)}</span>
+          <span>Зібрано з 01.01.${escapeHtml(curYear)}</span>
           <strong>${kpiSumYear}</strong>
         </div>
         <div class="admin-stats-kpi-box">
-          <span>Загальний досвід спільноти</span>
+          <span>Загалом за весь час</span>
           <strong>${kpiSumTotal}</strong>
         </div>
       </div>
@@ -12919,11 +12940,11 @@ async function renderAdminStatsPanel(container, forceRefresh = false) {
           <span class="admin-stats-cost-badge is-eco"><i class="fas fa-leaf"></i> ~270 чит. + 1 зап.</span>
         </div>
         <p class="small text-muted mb-1">
-          Бере лише верхівку лідерів за рік і за весь час без читання всієї бази. Безпечно оновлювати хоч щотижня навіть при 20 000+ акаунтах.
+          Бере лише верхівку лідерів (з початку ${escapeHtml(curYear)} року та за весь час) без читання всієї бази. Можна тиснути часто.
         </p>
         <div class="admin-treasury-field">
           <label>Підпис таблиці на сайті</label>
-          <input type="text" id="adminQuickSnapLabel" class="form-control form-control-sm" value="Оперативний зріз ТОП-${LEADERBOARD_FETCH_LIMIT}" maxlength="80">
+          <input type="text" id="adminQuickSnapLabel" class="form-control form-control-sm" value="Оперативний ТОП-${LEADERBOARD_FETCH_LIMIT} (${escapeHtml(curYear)} + весь час)" maxlength="80">
         </div>
         <button type="button" class="btn btn-success btn-sm font-weight-bold w-100 mt-auto" id="btnAdminBuildQuickSnap">
           <i class="fas fa-bolt mr-1"></i> Оновити поточний ТОП-100
@@ -12932,27 +12953,26 @@ async function renderAdminStatsPanel(container, forceRefresh = false) {
 
       <div class="admin-treasury-card">
         <div class="d-flex align-items-center justify-content-between flex-wrap gap-2">
-          <h6 class="admin-treasury-card-title mb-0"><i class="fas fa-chart-pie text-warning"></i> Повний звіт місяця / року</h6>
+          <h6 class="admin-treasury-card-title mb-0"><i class="fas fa-chart-pie text-warning"></i> Повний звіт (рік + весь час)</h6>
           <span class="admin-stats-cost-badge is-heavy"><i class="fas fa-users"></i> Вся база + 1 зап.</span>
         </div>
         <p class="small text-muted mb-1">
-          Перечитує всіх користувачів (1 читання на акаунт) для 100% точної загальної статистики та призерів. Рекомендовано 1-10 числа щомісяця та на початку року.
+          Перечитує всіх користувачів і фіксує 100% точну статистику з 01.01.${escapeHtml(curYear)} до моменту звіту та за весь час (плюс повний список у JSON).
         </p>
         <div class="admin-treasury-field">
-          <label>Період звіту (пресет або свій текст)</label>
+          <label>Назва зафіксованого звіту</label>
           <select id="adminFullSnapPreset" class="form-control form-control-sm mb-1">
-            <option value="${escapeHtml(prevMonthPreset)}">${escapeHtml(prevMonthPreset)} (1-10 число)</option>
-            <option value="${escapeHtml(curMonthPreset)}">${escapeHtml(curMonthPreset)}</option>
+            <option value="${escapeHtml(ytdPreset)}">${escapeHtml(ytdPreset)}</option>
             <option value="${escapeHtml(yearEndPreset)}">${escapeHtml(yearEndPreset)}</option>
             <option value="">Ввести власну назву...</option>
           </select>
-          <input type="text" id="adminFullSnapLabel" class="form-control form-control-sm" value="${escapeHtml(prevMonthPreset)}" maxlength="80">
+          <input type="text" id="adminFullSnapLabel" class="form-control form-control-sm" value="${escapeHtml(ytdPreset)}" maxlength="80">
         </div>
         <button type="button" class="btn btn-warning btn-sm font-weight-bold w-100 text-dark mt-auto" id="btnAdminBuildFullSnap">
           <i class="fas fa-file-invoice mr-1"></i> Сформувати повний звіт
         </button>
         <div class="admin-stats-confirm-box mt-2" id="adminFullSnapConfirmBox" style="display:none;">
-          <div class="mb-2"><strong>Підтвердження:</strong> зараз буде прочитано всю колекцію користувачів (1 читання на кожен акаунт) і перезаписано зріз. Продовжити?</div>
+          <div class="mb-2"><strong>Підтвердження:</strong> зараз буде прочитано всіх користувачів (1 читання на акаунт) і зафіксовано зріз з початку року та за весь час. Продовжити?</div>
           <div class="d-flex gap-2">
             <button type="button" class="btn btn-sm btn-warning font-weight-bold flex-fill text-dark" id="btnAdminConfirmFullSnap">Так, сформувати</button>
             <button type="button" class="btn btn-sm btn-outline-secondary" id="btnAdminCancelFullSnap">Скасувати</button>
