@@ -3657,19 +3657,19 @@
     "name": "CCleaner",
     "url": "https://drive.google.com/file/d/1qz9TpAwm7OmKtgmhabX0apFhmIrMviQ5",
     "desc": "заархівовано/пароль: zakladki",
-    "card": "Очищення комп'ютера (автозапуск)"
+    "card": "Очищення комп'ютера (autorun)"
   },
   {
     "name": "Reg Organizer",
     "url": "https://drive.google.com/file/d/1NJK8SbbM_ldadVRaPE4DIMotOk5WMPmq",
     "desc": "заархівовано/пароль: zakladki",
-    "card": "Очищення комп'ютера (автозапуск)"
+    "card": "Очищення комп'ютера (autorun)"
   },
   {
     "name": "Revo Uninstaller",
     "url": "https://www.revouninstaller.com/revo-uninstaller-free-download/",
     "desc": "Утиліта для повного та чистого видалення програм та залишкових файлів з системи.",
-    "card": "Очищення комп'ютера (автозапуск)"
+    "card": "Очищення комп'ютера (autorun)"
   },
   {
     "name": "AIDA64-Business · Portable",

@@ -5151,11 +5151,15 @@ async function ensureFirebaseLoaded() {
     if (!window.firebase) {
       await loadExternalScript("https://www.gstatic.com/firebasejs/10.12.0/firebase-app-compat.js");
     }
+    const subLoads = [];
     if (!window.firebase.auth) {
-      await loadExternalScript("https://www.gstatic.com/firebasejs/10.12.0/firebase-auth-compat.js");
+      subLoads.push(loadExternalScript("https://www.gstatic.com/firebasejs/10.12.0/firebase-auth-compat.js"));
     }
     if (!window.firebase.firestore) {
-      await loadExternalScript("https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore-compat.js");
+      subLoads.push(loadExternalScript("https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore-compat.js"));
+    }
+    if (subLoads.length > 0) {
+      await Promise.all(subLoads);
     }
     return true;
   } catch (e) {
@@ -7633,13 +7637,10 @@ function canShowSectionCubeSpotForPage(pageKey, dateKey) {
     if (!activePages.includes(pageKey)) return false;
   }
 
-  // Поки Firebase Auth ще ініціалізується, перевіряємо миттєвий кеш останнього авторизованого стану,
-  // щоб вже забрана плашка не блимала на 3-5 секунд при переході між сторінками.
+  // Поки Firebase Auth ще ініціалізується, перевіряємо миттєвий кеш останнього авторизованого стану:
+  // вже забрана плашка прихована одразу без блимання, а ще не забрана - показується миттєво.
   if (!currentUser) {
     const cached = getCachedSectionCubeState();
-    if (cached && cached.uid && !isFirebaseAuthSettled) {
-      return false;
-    }
     if (cached && getDailyFoundSectionPages(cached, todayKey).includes(pageKey)) {
       return false;
     }
@@ -7652,6 +7653,19 @@ function canShowSectionCubeSpotForPage(pageKey, dateKey) {
 function removeSectionCubeSpotElement() {
   document.querySelectorAll('.section-cube-spot-card').forEach(el => {
     el.remove();
+  });
+}
+
+function waitForSectionCubeAuthSettled(timeoutMs = 5000) {
+  if (isFirebaseAuthSettled) return Promise.resolve();
+  return new Promise((resolve) => {
+    const startAt = Date.now();
+    const timer = setInterval(() => {
+      if (isFirebaseAuthSettled || Date.now() - startAt >= timeoutMs) {
+        clearInterval(timer);
+        resolve();
+      }
+    }, 60);
   });
 }
 
@@ -7672,9 +7686,13 @@ function syncSectionCubeSpot() {
   const gridRow = document.querySelector('main .tab-content .row.fixed-columns') || document.querySelector('main .tab-content .row');
   if (!gridRow) return;
 
+  const cachedState = !currentUser ? getCachedSectionCubeState() : null;
+  const isAuthLikelyLoggedIn = Boolean(currentUser || (!isFirebaseAuthSettled && cachedState && cachedState.uid));
+  const authModeSig = currentUser ? 'auth' : (isAuthLikelyLoggedIn ? 'auth_pending' : 'guest');
+
   const holiday = getSectionCubeHolidayInfo(todayKey);
   const holidaySig = holiday ? `${holiday.tier}_${holiday.id}` : 'std';
-  const signature = `${todayKey}|${pageKey}|${currentUser ? 'auth' : 'guest'}|${holidaySig}`;
+  const signature = `${todayKey}|${pageKey}|${authModeSig}|${holidaySig}`;
   const existing = gridRow.querySelector('.section-cube-spot-card');
   if (existing && existing.getAttribute('data-spot-signature') === signature) {
     return;
@@ -7705,7 +7723,7 @@ function syncSectionCubeSpot() {
   const titleText = holiday
     ? escapeHtml(holiday.title)
     : (isHome ? 'Куб дня на Головній!' : 'Бонусний куб!');
-  const subText = currentUser
+  const subText = isAuthLikelyLoggedIn
     ? (holiday ? `${holiday.tierLabel} (×${holiday.multiplier})` : 'Подарунок: +1 куб')
     : 'Увійдіть через Google';
 
@@ -7729,7 +7747,14 @@ function syncSectionCubeSpot() {
 
   const rollBtn = cardEl.querySelector('#btnSectionCubeRoll');
   if (rollBtn) {
-    rollBtn.onclick = () => {
+    rollBtn.onclick = async () => {
+      if (!currentUser && !isFirebaseAuthSettled && isAuthLikelyLoggedIn) {
+        rollBtn.disabled = true;
+        rollBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i><span>Вхід...</span>';
+        await waitForSectionCubeAuthSettled();
+        rollBtn.disabled = false;
+        rollBtn.innerHTML = `<i class="fas ${isHoliday ? 'fa-dice-d6' : 'fa-gift'}"></i><span>${isHoliday ? 'Кинути' : 'Забрати'}</span>`;
+      }
       if (!currentUser) {
         showQuickToast(
           holiday
