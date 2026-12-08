@@ -5444,6 +5444,7 @@ async function saveOrderToFirestore(orderData) {
       docPayload.createdAt = nowIso;
     }
     await firebaseDb.collection('orders').doc(cleanId).set(docPayload, { merge: true });
+    if (typeof invalidateAdminOrdersCache === 'function') invalidateAdminOrdersCache();
     console.log("Замовлення збережено у Firestore:", cleanId);
   } catch (err) {
     console.warn("Не вдалося записати замовлення в Firestore:", err);
@@ -5786,6 +5787,8 @@ const TREASURY_PUBLIC_CACHE_TTL_MS = 5 * 60 * 1000;
 const TREASURY_FEED_INITIAL_LIMIT = 5;
 const TREASURY_FEED_EXPANDED_LIMIT = 15;
 const ADMIN_TREASURY_CACHE_TTL_MS = 3 * 60 * 1000;
+const ADMIN_ORDERS_CACHE_TTL_MS = 3 * 60 * 1000;
+const ADMIN_ORDERS_FETCH_LIMIT = 25;
 let currentLeaderboardMode = 'year';
 let treasuryModalFeedState = {
   expanded: false,
@@ -5803,6 +5806,12 @@ let adminTreasuryCache = {
   promosList: [],
   grantsList: [],
   rulesWarning: false
+};
+let adminOrdersCache = {
+  fetchedAt: 0,
+  orders: [],
+  lastDoc: null,
+  hasMore: false
 };
 let leaderboardCache = {
   snapshot: null,
@@ -5828,6 +5837,13 @@ function invalidateAdminTreasuryCache() {
   adminTreasuryCache.usersList = [];
   adminTreasuryCache.promosList = [];
   adminTreasuryCache.grantsList = [];
+}
+
+function invalidateAdminOrdersCache() {
+  adminOrdersCache.fetchedAt = 0;
+  adminOrdersCache.orders = [];
+  adminOrdersCache.lastDoc = null;
+  adminOrdersCache.hasMore = false;
 }
 
 function markUserDocSyncedNow(uid) {
@@ -8357,7 +8373,7 @@ function renderUserCabinetContent() {
         </div>
         <div class="cabinet-menu-dropdown-items">
           ${cabinetTabsList.map(tab => `
-            <button type="button" class="cabinet-menu-dropdown-item ${currentCabinetTab === tab.id ? 'active' : ''}" data-tab="${tab.id}">
+            <button type="button" class="cabinet-menu-dropdown-item ${currentCabinetTab === tab.id ? 'active' : ''} ${tab.id === 'admin' ? 'admin-ctrl-accent' : ''}" data-tab="${tab.id}">
               <div class="cabinet-dropdown-item-header">
                 <span class="cabinet-dropdown-item-icon">${tab.icon}</span>
                 <span class="cabinet-dropdown-item-title">${tab.name}</span>
@@ -9261,10 +9277,10 @@ async function renderLeaderboardTab(forceRefresh = false) {
         </div>
         ${isAdmin ? `
           <div class="d-flex align-items-center gap-2 flex-wrap">
-            <button type="button" class="btn btn-sm btn-outline-primary font-weight-bold" id="btnAdminQuickSnapshotLb" title="Оновити єдиний зріз ТОП-100 (~270 читань і 1 запис)">
+            <button type="button" class="btn btn-sm btn-outline-primary font-weight-bold admin-ctrl-accent" id="btnAdminQuickSnapshotLb" title="Оновити єдиний зріз ТОП-100 (~270 читань і 1 запис)">
               <i class="fas fa-bolt me-1"></i> Оновити зріз
             </button>
-            <button type="button" class="btn btn-sm btn-outline-secondary" id="btnAdminOpenStatsTab" title="Перейти до панелі звітів у Адмінці">
+            <button type="button" class="btn btn-sm btn-outline-secondary admin-ctrl-accent" id="btnAdminOpenStatsTab" title="Перейти до панелі звітів у Адмінці">
               <i class="fas fa-sliders-h me-1"></i> Звіти в адмінці
             </button>
           </div>
@@ -12603,13 +12619,13 @@ window.toggleHeroPanelCollapse = toggleHeroPanelCollapse;
 function getAdminSubNavHtml(activeSubTab) {
   return `
     <div class="cabinet-admin-subnav">
-      <button type="button" class="cabinet-admin-subtab-btn ${activeSubTab === 'orders' ? 'active' : ''}" data-admin-sub="orders">
+      <button type="button" class="cabinet-admin-subtab-btn admin-ctrl-accent ${activeSubTab === 'orders' ? 'active' : ''}" data-admin-sub="orders">
         <i class="fas fa-box-open"></i> Замовлення реклами
       </button>
-      <button type="button" class="cabinet-admin-subtab-btn ${activeSubTab === 'treasury' ? 'active' : ''}" data-admin-sub="treasury">
+      <button type="button" class="cabinet-admin-subtab-btn admin-ctrl-accent ${activeSubTab === 'treasury' ? 'active' : ''}" data-admin-sub="treasury">
         <i class="fas fa-landmark"></i> Скарбниця і Куби (${TREASURY_ANNUAL_LIMIT.toLocaleString('uk-UA')}/рік)
       </button>
-      <button type="button" class="cabinet-admin-subtab-btn ${activeSubTab === 'stats' ? 'active' : ''}" data-admin-sub="stats">
+      <button type="button" class="cabinet-admin-subtab-btn admin-ctrl-accent ${activeSubTab === 'stats' ? 'active' : ''}" data-admin-sub="stats">
         <i class="fas fa-chart-bar"></i> Рейтинг і Статистика
       </button>
     </div>
@@ -12628,7 +12644,113 @@ function bindAdminSubNavEvents(container) {
   });
 }
 
-async function renderAdminOrdersTab() {
+function buildAdminOrdersListHtml(ordersList) {
+  const list = Array.isArray(ordersList) ? ordersList : [];
+  const filtered = list.filter(o => {
+    if (adminStatusFilter !== 'all') {
+      const st = o.status || 'pending';
+      if (st !== adminStatusFilter) return false;
+    }
+    if (adminSearchQuery) {
+      const q = adminSearchQuery.toLowerCase();
+      const str = `${o.orderId} ${o.siteName} ${o.siteUrl} ${o.userEmail} ${o.contacts ? o.contacts.email : ''} ${o.contacts ? o.contacts.tg : ''}`.toLowerCase();
+      if (!str.includes(q)) return false;
+    }
+    return true;
+  });
+
+  if (filtered.length === 0) {
+    return `<div class="text-center py-4 text-muted">Замовлень за вказаними фільтрами не знайдено.</div>`;
+  }
+
+  return filtered.map(order => {
+    const dateStr = order.createdAt ? new Date(order.createdAt).toLocaleDateString('uk-UA', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '';
+    const currentStatus = order.status || 'pending';
+    const safeOrderId = escapeHtml(order.orderId || '');
+    const rawEmail = order.userEmail || (order.contacts ? order.contacts.email : '') || '';
+    const safeEmail = escapeHtml(rawEmail);
+    const rawTg = order.contacts && order.contacts.tg ? order.contacts.tg.replace('@', '').replace(/[^A-Za-z0-9_]/g, '') : '';
+    const safeTg = escapeHtml(rawTg);
+    const safePhone = escapeHtml(order.contacts && order.contacts.phone ? order.contacts.phone : '');
+    const safeSiteName = escapeHtml(order.siteName || '');
+    const safeSiteUrl = sanitizeHttpUrl(order.siteUrl || '');
+    const safeSiteUrlText = escapeHtml(order.siteUrl || '');
+    const safeSiteDesc = escapeHtml(order.siteDesc || '');
+    const safeUah = escapeHtml(order.pricing ? String(order.pricing.finalUah ?? '') : '');
+    const safeUsdt = escapeHtml(order.pricing ? String(order.pricing.finalUsdt ?? '') : '');
+    const safeTermLabel = escapeHtml(order.pricing ? (order.pricing.termLabel || '') : '');
+    const safePaymentMethod = escapeHtml(order.paymentMethod || '');
+
+    let placementsListHtml = '';
+    if (order.placements && order.placements.length) {
+      placementsListHtml = order.placements.map(p => `• ${escapeHtml(p.section || '')} > ${escapeHtml(p.card || '')} (${escapeHtml(p.locationLabel || '')}) [${escapeHtml(String(p.monthlyRate ?? ''))} грн]`).join('<br>');
+    }
+
+    return `
+      <div class="cabinet-order-card" style="border-left: 4px solid #3b82f6;">
+        <div class="cabinet-order-header">
+          <div>
+            <span class="cabinet-order-id">${safeOrderId}</span>
+            <span class="cabinet-order-date ms-2">• ${escapeHtml(dateStr)}</span>
+          </div>
+          <div class="d-flex align-items-center gap-2">
+            <span class="text-muted small">Статус:</span>
+            <select class="cabinet-status-select admin-order-status-select" data-order-id="${safeOrderId}">
+              <option value="pending" ${currentStatus === 'pending' ? 'selected' : ''}>🟡 Очікує оплати</option>
+              <option value="paid" ${currentStatus === 'paid' ? 'selected' : ''}>🔵 Оплачено (перевірити)</option>
+              <option value="active" ${currentStatus === 'active' ? 'selected' : ''}>🟢 Розміщено (активно)</option>
+              <option value="completed" ${currentStatus === 'completed' ? 'selected' : ''}>⚪ Завершено</option>
+              <option value="cancelled" ${currentStatus === 'cancelled' ? 'selected' : ''}>🔴 Скасовано</option>
+            </select>
+          </div>
+        </div>
+        <div class="cabinet-order-details">
+          <div class="cabinet-order-row">
+            <strong>Клієнт:</strong> 
+            <span class="text-primary font-weight-bold">${safeEmail}</span>
+            ${safeTg ? ` | TG: <a href="https://t.me/${encodeURIComponent(rawTg)}" target="_blank" rel="noopener noreferrer">@${safeTg}</a>` : ''}
+            ${safePhone ? ` | Тел: ${safePhone}` : ''}
+          </div>
+          <div class="cabinet-order-row">
+            <strong>Сайт:</strong> ${safeSiteName} - <a href="${escapeHtml(safeSiteUrl)}" target="_blank" rel="noopener noreferrer" class="text-primary font-weight-bold">${safeSiteUrlText} <i class="fas fa-external-link-alt" style="font-size:0.7rem;"></i></a>
+          </div>
+          ${safeSiteDesc ? `<div class="cabinet-order-row text-muted small"><strong>Опис:</strong> ${safeSiteDesc}</div>` : ''}
+          ${placementsListHtml ? `<div class="cabinet-order-row mt-1"><strong>Обрані місця:</strong><br><span class="text-muted small">${placementsListHtml}</span></div>` : ''}
+          <div class="cabinet-order-row mt-1">
+            <strong>До сплати:</strong> <span class="text-success font-weight-bold">${safeUah} грн</span> (~ $${safeUsdt} USDT)
+            <span class="text-muted small ms-2">• Термін: ${safeTermLabel}</span>
+            <span class="text-muted small ms-2">• Оплата: ${safePaymentMethod}</span>
+          </div>
+        </div>
+        <div class="cabinet-order-actions">
+          <button type="button" class="ad-sub-copy-btn admin-copy-order-btn" data-order-id="${safeOrderId}">
+            <i class="far fa-copy"></i> Скопіювати чек
+          </button>
+          ${safeTg ? `
+            <a href="https://t.me/${encodeURIComponent(rawTg)}" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-outline-info font-weight-bold" style="border-radius: 5px; font-size: 0.78rem;">
+              <i class="fab fa-telegram-plane"></i> Написати клієнту
+            </a>
+          ` : ''}
+          <a href="mailto:${encodeURIComponent(rawEmail)}?subject=${encodeURIComponent('Розміщення сайту ' + (order.siteName || '') + ' (Замовлення ' + (order.orderId || '') + ')')}" class="btn btn-sm btn-outline-secondary font-weight-bold" style="border-radius: 5px; font-size: 0.78rem;">
+            <i class="far fa-envelope"></i> Email клієнту
+          </a>
+        </div>
+      </div>
+    `;
+  }).join('');
+}
+
+function bindAdminOrdersListEvents(rootEl) {
+  if (!rootEl) return;
+  rootEl.querySelectorAll('.admin-order-status-select').forEach(sel => {
+    sel.onchange = () => changeOrderStatus(sel.getAttribute('data-order-id') || '', sel.value);
+  });
+  rootEl.querySelectorAll('.admin-copy-order-btn').forEach(btn => {
+    btn.onclick = () => copyOrderDetails(btn.getAttribute('data-order-id') || '', btn);
+  });
+}
+
+async function renderAdminOrdersTab(forceRefresh = false) {
   const container = document.getElementById('cabinetTabContent');
   if (!container || !isAdminUser()) return;
 
@@ -12647,14 +12769,37 @@ async function renderAdminOrdersTab() {
   }
 
   try {
-    const snap = await firebaseDb.collection('orders').get();
-    adminOrdersList = [];
-    snap.forEach(doc => {
-      adminOrdersList.push(doc.data());
-    });
+    const hasWarmOrdersCache = !forceRefresh
+      && Array.isArray(adminOrdersCache.orders)
+      && adminOrdersCache.fetchedAt > 0
+      && (Date.now() - adminOrdersCache.fetchedAt < ADMIN_ORDERS_CACHE_TTL_MS);
 
-    // Сортування від найновіших до старіших
-    adminOrdersList.sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0));
+    if (hasWarmOrdersCache) {
+      adminOrdersList = [...adminOrdersCache.orders];
+    } else {
+      let snap;
+      let canPaginate = true;
+      try {
+        snap = await firebaseDb.collection('orders').orderBy('createdAt', 'desc').limit(ADMIN_ORDERS_FETCH_LIMIT).get();
+      } catch (orderErr) {
+        canPaginate = false;
+        snap = await firebaseDb.collection('orders').limit(ADMIN_ORDERS_FETCH_LIMIT).get();
+      }
+      if (!document.body.contains(container) || currentCabinetTab !== 'admin' || currentAdminSubTab !== 'orders') return;
+      adminOrdersList = [];
+      const docsArr = Array.isArray(snap.docs) ? snap.docs : [];
+      docsArr.forEach(doc => {
+        adminOrdersList.push(doc.data());
+      });
+      // Сортування від найновіших до старіших
+      adminOrdersList.sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0));
+      adminOrdersCache = {
+        fetchedAt: Date.now(),
+        orders: [...adminOrdersList],
+        lastDoc: canPaginate && docsArr.length > 0 ? docsArr[docsArr.length - 1] : null,
+        hasMore: Boolean(canPaginate && docsArr.length === ADMIN_ORDERS_FETCH_LIMIT)
+      };
+    }
 
     // Розрахунок статистики
     const totalOrders = adminOrdersList.length;
@@ -12663,100 +12808,7 @@ async function renderAdminOrdersTab() {
     const activeOrders = adminOrdersList.filter(o => o.status === 'active').length;
     const totalUah = adminOrdersList.reduce((acc, o) => acc + (o.pricing ? (Number(o.pricing.finalUah) || 0) : 0), 0);
 
-    // Фільтрація
-    let filtered = adminOrdersList.filter(o => {
-      if (adminStatusFilter !== 'all') {
-        const st = o.status || 'pending';
-        if (st !== adminStatusFilter) return false;
-      }
-      if (adminSearchQuery) {
-        const q = adminSearchQuery.toLowerCase();
-        const str = `${o.orderId} ${o.siteName} ${o.siteUrl} ${o.userEmail} ${o.contacts ? o.contacts.email : ''} ${o.contacts ? o.contacts.tg : ''}`.toLowerCase();
-        if (!str.includes(q)) return false;
-      }
-      return true;
-    });
-
-    let ordersHtml = '';
-    if (filtered.length === 0) {
-      ordersHtml = `<div class="text-center py-4 text-muted">Замовлень за вказаними фільтрами не знайдено.</div>`;
-    } else {
-      filtered.forEach(order => {
-        const dateStr = order.createdAt ? new Date(order.createdAt).toLocaleDateString('uk-UA', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '';
-        const currentStatus = order.status || 'pending';
-        const safeOrderId = escapeHtml(order.orderId || '');
-        const rawEmail = order.userEmail || (order.contacts ? order.contacts.email : '') || '';
-        const safeEmail = escapeHtml(rawEmail);
-        const rawTg = order.contacts && order.contacts.tg ? order.contacts.tg.replace('@', '').replace(/[^A-Za-z0-9_]/g, '') : '';
-        const safeTg = escapeHtml(rawTg);
-        const safePhone = escapeHtml(order.contacts && order.contacts.phone ? order.contacts.phone : '');
-        const safeSiteName = escapeHtml(order.siteName || '');
-        const safeSiteUrl = sanitizeHttpUrl(order.siteUrl || '');
-        const safeSiteUrlText = escapeHtml(order.siteUrl || '');
-        const safeSiteDesc = escapeHtml(order.siteDesc || '');
-        const safeUah = escapeHtml(order.pricing ? String(order.pricing.finalUah ?? '') : '');
-        const safeUsdt = escapeHtml(order.pricing ? String(order.pricing.finalUsdt ?? '') : '');
-        const safeTermLabel = escapeHtml(order.pricing ? (order.pricing.termLabel || '') : '');
-        const safePaymentMethod = escapeHtml(order.paymentMethod || '');
-
-        let placementsListHtml = '';
-        if (order.placements && order.placements.length) {
-          placementsListHtml = order.placements.map(p => `• ${escapeHtml(p.section || '')} > ${escapeHtml(p.card || '')} (${escapeHtml(p.locationLabel || '')}) [${escapeHtml(String(p.monthlyRate ?? ''))} грн]`).join('<br>');
-        }
-
-        ordersHtml += `
-          <div class="cabinet-order-card" style="border-left: 4px solid #3b82f6;">
-            <div class="cabinet-order-header">
-              <div>
-                <span class="cabinet-order-id">${safeOrderId}</span>
-                <span class="cabinet-order-date ms-2">• ${escapeHtml(dateStr)}</span>
-              </div>
-              <div class="d-flex align-items-center gap-2">
-                <span class="text-muted small">Статус:</span>
-                <select class="cabinet-status-select admin-order-status-select" data-order-id="${safeOrderId}">
-                  <option value="pending" ${currentStatus === 'pending' ? 'selected' : ''}>🟡 Очікує оплати</option>
-                  <option value="paid" ${currentStatus === 'paid' ? 'selected' : ''}>🔵 Оплачено (перевірити)</option>
-                  <option value="active" ${currentStatus === 'active' ? 'selected' : ''}>🟢 Розміщено (активно)</option>
-                  <option value="completed" ${currentStatus === 'completed' ? 'selected' : ''}>⚪ Завершено</option>
-                  <option value="cancelled" ${currentStatus === 'cancelled' ? 'selected' : ''}>🔴 Скасовано</option>
-                </select>
-              </div>
-            </div>
-            <div class="cabinet-order-details">
-              <div class="cabinet-order-row">
-                <strong>Клієнт:</strong> 
-                <span class="text-primary font-weight-bold">${safeEmail}</span>
-                ${safeTg ? ` | TG: <a href="https://t.me/${encodeURIComponent(rawTg)}" target="_blank" rel="noopener noreferrer">@${safeTg}</a>` : ''}
-                ${safePhone ? ` | Тел: ${safePhone}` : ''}
-              </div>
-              <div class="cabinet-order-row">
-                <strong>Сайт:</strong> ${safeSiteName} — <a href="${escapeHtml(safeSiteUrl)}" target="_blank" rel="noopener noreferrer" class="text-primary font-weight-bold">${safeSiteUrlText} <i class="fas fa-external-link-alt" style="font-size:0.7rem;"></i></a>
-              </div>
-              ${safeSiteDesc ? `<div class="cabinet-order-row text-muted small"><strong>Опис:</strong> ${safeSiteDesc}</div>` : ''}
-              ${placementsListHtml ? `<div class="cabinet-order-row mt-1"><strong>Обрані місця:</strong><br><span class="text-muted small">${placementsListHtml}</span></div>` : ''}
-              <div class="cabinet-order-row mt-1">
-                <strong>До сплати:</strong> <span class="text-success font-weight-bold">${safeUah} грн</span> (~ $${safeUsdt} USDT)
-                <span class="text-muted small ms-2">• Термін: ${safeTermLabel}</span>
-                <span class="text-muted small ms-2">• Оплата: ${safePaymentMethod}</span>
-              </div>
-            </div>
-            <div class="cabinet-order-actions">
-              <button type="button" class="ad-sub-copy-btn admin-copy-order-btn" data-order-id="${safeOrderId}">
-                <i class="far fa-copy"></i> Скопіювати чек
-              </button>
-              ${safeTg ? `
-                <a href="https://t.me/${encodeURIComponent(rawTg)}" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-outline-info font-weight-bold" style="border-radius: 5px; font-size: 0.78rem;">
-                  <i class="fab fa-telegram-plane"></i> Написати клієнту
-                </a>
-              ` : ''}
-              <a href="mailto:${encodeURIComponent(rawEmail)}?subject=${encodeURIComponent('Розміщення сайту ' + (order.siteName || '') + ' (Замовлення ' + (order.orderId || '') + ')')}" class="btn btn-sm btn-outline-secondary font-weight-bold" style="border-radius: 5px; font-size: 0.78rem;">
-                <i class="far fa-envelope"></i> Email клієнту
-              </a>
-            </div>
-          </div>
-        `;
-      });
-    }
+    const ordersHtml = buildAdminOrdersListHtml(adminOrdersList);
 
     container.innerHTML = `
       ${getAdminSubNavHtml('orders')}
@@ -12764,7 +12816,7 @@ async function renderAdminOrdersTab() {
       <div class="cabinet-admin-stats-grid">
         <div class="cabinet-admin-stat-card">
           <div class="cabinet-stat-val">${totalOrders}</div>
-          <div class="cabinet-stat-lbl">Всього замовлень</div>
+          <div class="cabinet-stat-lbl">Завантажено заявок</div>
         </div>
         <div class="cabinet-admin-stat-card">
           <div class="cabinet-stat-val text-warning">${pendingOrders}</div>
@@ -12794,33 +12846,90 @@ async function renderAdminOrdersTab() {
           <option value="active" ${adminStatusFilter === 'active' ? 'selected' : ''}>🟢 Активні (${activeOrders})</option>
           <option value="completed" ${adminStatusFilter === 'completed' ? 'selected' : ''}>⚪ Завершені</option>
         </select>
-        <button type="button" class="btn btn-sm btn-outline-primary" id="adminRefreshBtn" title="Оновити список">
+        <button type="button" class="btn btn-sm btn-outline-primary admin-ctrl-accent" id="adminRefreshBtn" title="Оновити список з бази">
           <i class="fas fa-sync-alt"></i>
         </button>
       </div>
 
       <!-- Список замовлень -->
-      <div class="cabinet-admin-orders-list">
+      <div class="cabinet-admin-orders-list" id="adminOrdersListMount">
         ${ordersHtml}
       </div>
+      ${adminOrdersCache.hasMore ? `
+        <div class="text-center mt-2">
+          <button type="button" class="btn btn-sm btn-outline-secondary admin-ctrl-accent" id="btnAdminLoadMoreOrders">
+            <i class="fas fa-history me-1"></i> Показати старіші замовлення (ще +${ADMIN_ORDERS_FETCH_LIMIT})
+          </button>
+        </div>
+      ` : ''}
     `;
 
     bindAdminSubNavEvents(container);
-    container.querySelectorAll('.admin-order-status-select').forEach(sel => {
-      sel.onchange = () => changeOrderStatus(sel.getAttribute('data-order-id') || '', sel.value);
-    });
-    container.querySelectorAll('.admin-copy-order-btn').forEach(btn => {
-      btn.onclick = () => copyOrderDetails(btn.getAttribute('data-order-id') || '', btn);
-    });
-    document.getElementById('adminSearchInput').oninput = (e) => {
-      adminSearchQuery = e.target.value;
-      renderAdminOrdersTab();
+    const listMount = container.querySelector('#adminOrdersListMount');
+    bindAdminOrdersListEvents(listMount);
+
+    const applyLocalFilter = () => {
+      if (!listMount) return;
+      listMount.innerHTML = buildAdminOrdersListHtml(adminOrdersList);
+      bindAdminOrdersListEvents(listMount);
     };
-    document.getElementById('adminStatusFilterSelect').onchange = (e) => {
-      adminStatusFilter = e.target.value;
-      renderAdminOrdersTab();
-    };
-    document.getElementById('adminRefreshBtn').onclick = () => renderAdminOrdersTab();
+
+    const searchInput = document.getElementById('adminSearchInput');
+    if (searchInput) {
+      searchInput.oninput = (e) => {
+        adminSearchQuery = e.target.value;
+        applyLocalFilter();
+      };
+    }
+    const statusSel = document.getElementById('adminStatusFilterSelect');
+    if (statusSel) {
+      statusSel.onchange = (e) => {
+        adminStatusFilter = e.target.value;
+        applyLocalFilter();
+      };
+    }
+    const refreshBtn = document.getElementById('adminRefreshBtn');
+    if (refreshBtn) {
+      refreshBtn.onclick = () => renderAdminOrdersTab(true);
+    }
+    const loadMoreBtn = document.getElementById('btnAdminLoadMoreOrders');
+    if (loadMoreBtn) {
+      loadMoreBtn.onclick = async () => {
+        if (!adminOrdersCache.lastDoc || !firebaseDb) return;
+        loadMoreBtn.disabled = true;
+        loadMoreBtn.innerHTML = `<i class="fas fa-spinner fa-spin me-1"></i> Завантаження...`;
+        try {
+          const nextSnap = await firebaseDb
+            .collection('orders')
+            .orderBy('createdAt', 'desc')
+            .startAfter(adminOrdersCache.lastDoc)
+            .limit(ADMIN_ORDERS_FETCH_LIMIT)
+            .get();
+          const nextDocs = Array.isArray(nextSnap.docs) ? nextSnap.docs : [];
+          const seenIds = new Set(adminOrdersCache.orders.map(o => String(o && o.orderId || '')));
+          nextDocs.forEach(doc => {
+            const d = doc.data();
+            const key = String(d && d.orderId || doc.id);
+            if (!seenIds.has(key)) {
+              seenIds.add(key);
+              adminOrdersCache.orders.push(d);
+            }
+          });
+          adminOrdersCache.orders.sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0));
+          adminOrdersCache.fetchedAt = Date.now();
+          adminOrdersCache.lastDoc = nextDocs.length > 0 ? nextDocs[nextDocs.length - 1] : null;
+          adminOrdersCache.hasMore = nextDocs.length === ADMIN_ORDERS_FETCH_LIMIT;
+          adminOrdersList = [...adminOrdersCache.orders];
+          renderAdminOrdersTab(false);
+        } catch (moreErr) {
+          showQuickToast('Помилка довантаження замовлень: ' + moreErr.message, 'error');
+          if (document.body.contains(loadMoreBtn)) {
+            loadMoreBtn.disabled = false;
+            loadMoreBtn.innerHTML = `<i class="fas fa-history me-1"></i> Показати старіші замовлення (ще +${ADMIN_ORDERS_FETCH_LIMIT})`;
+          }
+        }
+      };
+    }
   } catch (err) {
     container.innerHTML = `${getAdminSubNavHtml('orders')}<div class="alert alert-danger">Помилка завантаження адмін-панелі: ${err.message}</div>`;
     bindAdminSubNavEvents(container);
@@ -12901,13 +13010,13 @@ async function renderAdminStatsPanel(container, forceRefresh = false) {
           </div>
         </div>
         <div class="d-flex align-items-center gap-2 flex-wrap">
-          <button type="button" class="btn btn-sm btn-outline-secondary" id="btnAdminRefreshStatsCard" title="Перечитати 1 документ зрізу з бази">
+          <button type="button" class="btn btn-sm btn-outline-secondary admin-ctrl-accent" id="btnAdminRefreshStatsCard" title="Перечитати 1 документ зрізу з бази">
             <i class="fas fa-sync-alt"></i> Перевірити
           </button>
-          <button type="button" class="btn btn-sm btn-outline-primary" id="btnAdminDownloadSnapJson" ${!snap ? 'disabled' : ''} title="${hasFullParticipantExport ? 'Скачати повний JSON-звіт усіх користувачів (0 чит.)' : 'Скачати JSON-архів поточного зрізу (0 чит.)'}">
+          <button type="button" class="btn btn-sm btn-outline-primary admin-ctrl-accent" id="btnAdminDownloadSnapJson" ${!snap ? 'disabled' : ''} title="${hasFullParticipantExport ? 'Скачати повний JSON-звіт усіх користувачів (0 чит.)' : 'Скачати JSON-архів поточного зрізу (0 чит.)'}">
             <i class="fas fa-download"></i> ${hasFullParticipantExport ? 'Повний JSON (0 чит.)' : 'JSON-архів (0 чит.)'}
           </button>
-          <button type="button" class="btn btn-sm btn-outline-success" id="btnAdminGoPublicLeaderboard">
+          <button type="button" class="btn btn-sm btn-outline-success admin-ctrl-accent" id="btnAdminGoPublicLeaderboard">
             <i class="fas fa-trophy"></i> Відкрити на сайті
           </button>
         </div>
@@ -12946,7 +13055,7 @@ async function renderAdminStatsPanel(container, forceRefresh = false) {
           <label>Підпис таблиці на сайті</label>
           <input type="text" id="adminQuickSnapLabel" class="form-control form-control-sm" value="Оперативний ТОП-${LEADERBOARD_FETCH_LIMIT} (${escapeHtml(curYear)} + весь час)" maxlength="80">
         </div>
-        <button type="button" class="btn btn-success btn-sm font-weight-bold w-100 mt-auto" id="btnAdminBuildQuickSnap">
+        <button type="button" class="btn btn-success btn-sm font-weight-bold w-100 mt-auto admin-ctrl-accent" id="btnAdminBuildQuickSnap">
           <i class="fas fa-bolt mr-1"></i> Оновити поточний ТОП-100
         </button>
       </div>
@@ -12968,13 +13077,13 @@ async function renderAdminStatsPanel(container, forceRefresh = false) {
           </select>
           <input type="text" id="adminFullSnapLabel" class="form-control form-control-sm" value="${escapeHtml(ytdPreset)}" maxlength="80">
         </div>
-        <button type="button" class="btn btn-warning btn-sm font-weight-bold w-100 text-dark mt-auto" id="btnAdminBuildFullSnap">
+        <button type="button" class="btn btn-warning btn-sm font-weight-bold w-100 text-dark mt-auto admin-ctrl-accent" id="btnAdminBuildFullSnap">
           <i class="fas fa-file-invoice mr-1"></i> Сформувати повний звіт
         </button>
         <div class="admin-stats-confirm-box mt-2" id="adminFullSnapConfirmBox" style="display:none;">
           <div class="mb-2"><strong>Підтвердження:</strong> зараз буде прочитано всіх користувачів (1 читання на акаунт) і зафіксовано зріз з початку року та за весь час. Продовжити?</div>
           <div class="d-flex gap-2">
-            <button type="button" class="btn btn-sm btn-warning font-weight-bold flex-fill text-dark" id="btnAdminConfirmFullSnap">Так, сформувати</button>
+            <button type="button" class="btn btn-sm btn-warning font-weight-bold flex-fill text-dark admin-ctrl-accent" id="btnAdminConfirmFullSnap">Так, сформувати</button>
             <button type="button" class="btn btn-sm btn-outline-secondary" id="btnAdminCancelFullSnap">Скасувати</button>
           </div>
         </div>
@@ -13225,11 +13334,11 @@ async function renderAdminTreasuryPanel(container, forceRefresh = false) {
             </div>
           </div>
           <div class="admin-promo-actions">
-            <button type="button" class="btn btn-sm btn-outline-secondary admin-copy-promo-btn" data-code="${escapeHtml(p.code)}" title="Копіювати код">
+            <button type="button" class="btn btn-sm btn-outline-secondary admin-copy-promo-btn admin-ctrl-accent" data-code="${escapeHtml(p.code)}" title="Копіювати код">
               <i class="far fa-copy"></i>
             </button>
             ${p.active ? `
-              <button type="button" class="btn btn-sm btn-outline-danger admin-close-promo-btn" data-code="${escapeHtml(p.code)}" title="${leftSlots > 0 ? `Закрити та повернути ${leftSlots * amt} кубів у скарбницю` : 'Перенести в архів'}">
+              <button type="button" class="btn btn-sm btn-outline-danger admin-close-promo-btn admin-ctrl-accent" data-code="${escapeHtml(p.code)}" title="${leftSlots > 0 ? `Закрити та повернути ${leftSlots * amt} кубів у скарбницю` : 'Перенести в архів'}">
                 ${leftSlots > 0 ? `Закрити (+${leftSlots * amt})` : 'Завершити'}
               </button>
             ` : ''}
@@ -13286,10 +13395,10 @@ async function renderAdminTreasuryPanel(container, forceRefresh = false) {
       <div class="treasury-budget-stats-row">
         <span>Використано/резерв: <strong>${stats.issuedTotal.toLocaleString('uk-UA')} / ${stats.annualLimit.toLocaleString('uk-UA')}</strong> (${usedPct}%)</span>
         <div class="d-flex align-items-center gap-2 flex-wrap">
-          <button type="button" class="btn btn-sm btn-outline-secondary py-0 px-2" id="btnAdminRefreshTreasury" title="Оновити дані з бази">
+          <button type="button" class="btn btn-sm btn-outline-secondary py-0 px-2 admin-ctrl-accent" id="btnAdminRefreshTreasury" title="Оновити дані з бази">
             <i class="fas fa-sync-alt"></i> Оновити
           </button>
-          <button type="button" class="btn btn-sm btn-outline-primary py-0 px-2" id="btnAdminPreviewPublicTreasury">
+          <button type="button" class="btn btn-sm btn-outline-primary py-0 px-2 admin-ctrl-accent" id="btnAdminPreviewPublicTreasury">
             <i class="fas fa-eye"></i> Як бачать користувачі
           </button>
         </div>
@@ -13312,7 +13421,7 @@ async function renderAdminTreasuryPanel(container, forceRefresh = false) {
           <label>Точний Email отримувача (пошук у всій базі або авансом)</label>
           <div class="d-flex gap-2">
             <input type="email" id="adminGrantManualEmail" class="form-control form-control-sm" placeholder="user@gmail.com">
-            <button type="button" class="btn btn-sm btn-outline-secondary flex-shrink-0" id="btnAdminLookupUserEmail" title="Знайти користувача в усій базі">
+            <button type="button" class="btn btn-sm btn-outline-secondary flex-shrink-0 admin-ctrl-accent" id="btnAdminLookupUserEmail" title="Знайти користувача в усій базі">
               <i class="fas fa-search"></i> Знайти
             </button>
           </div>
@@ -13346,7 +13455,7 @@ async function renderAdminTreasuryPanel(container, forceRefresh = false) {
             </div>
           </div>
         </div>
-        <button type="button" class="btn btn-primary btn-sm font-weight-bold w-100" id="btnAdminIssueGrant">
+        <button type="button" class="btn btn-primary btn-sm font-weight-bold w-100 admin-ctrl-accent" id="btnAdminIssueGrant">
           <i class="fas fa-paper-plane mr-1"></i> Нарахувати зі скарбниці
         </button>
       </div>
@@ -13358,7 +13467,7 @@ async function renderAdminTreasuryPanel(container, forceRefresh = false) {
           <label>Промокод (латиниця/цифри)</label>
           <div class="d-flex gap-2">
             <input type="text" id="adminPromoCodeInput" class="form-control form-control-sm text-uppercase" placeholder="TOP-XXXXXXXX" maxlength="28">
-            <button type="button" class="btn btn-sm btn-outline-secondary" id="btnAdminGenPromoCode" title="Згенерувати">
+            <button type="button" class="btn btn-sm btn-outline-secondary admin-ctrl-accent" id="btnAdminGenPromoCode" title="Згенерувати">
               <i class="fas fa-random"></i>
             </button>
           </div>
@@ -13380,7 +13489,7 @@ async function renderAdminTreasuryPanel(container, forceRefresh = false) {
           <label>Назва / причина акції (у прозорий реєстр)</label>
           <input type="text" id="adminPromoReasonInput" class="form-control form-control-sm" placeholder="Напр., Розіграш у Telegram-чаті" value="Розіграш для активних користувачів">
         </div>
-        <button type="button" class="btn btn-warning btn-sm font-weight-bold w-100 text-dark" id="btnAdminCreatePromo">
+        <button type="button" class="btn btn-warning btn-sm font-weight-bold w-100 text-dark admin-ctrl-accent" id="btnAdminCreatePromo">
           <i class="fas fa-plus-circle mr-1"></i> Створити промокод
         </button>
       </div>
@@ -13864,12 +13973,28 @@ window.changeOrderStatus = async function(orderId, newStatus) {
   };
   try {
     const cleanId = orderId.replace('#', '').trim();
+    const nowIso = new Date().toISOString();
+    const nextLabel = statusLabels[newStatus] || newStatus;
     await firebaseDb.collection('orders').doc(cleanId).update({
       status: newStatus,
-      statusLabel: statusLabels[newStatus] || newStatus,
-      updatedAt: new Date().toISOString()
+      statusLabel: nextLabel,
+      updatedAt: nowIso
     });
-    renderAdminOrdersTab();
+    const patchItem = (arr) => {
+      if (!Array.isArray(arr)) return;
+      arr.forEach(item => {
+        if (!item) return;
+        const itemClean = String(item.orderId || '').replace('#', '').trim();
+        if (itemClean === cleanId) {
+          item.status = newStatus;
+          item.statusLabel = nextLabel;
+          item.updatedAt = nowIso;
+        }
+      });
+    };
+    patchItem(adminOrdersList);
+    patchItem(adminOrdersCache.orders);
+    renderAdminOrdersTab(false);
   } catch (err) {
     showQuickToast("Помилка оновлення статусу: " + err.message, "error");
   }
@@ -13899,9 +14024,20 @@ function getStatusPillHtml(status, label) {
 }
 
 window.copyOrderDetails = async function(orderId, btn) {
-  if (!firebaseDb) return;
   try {
-    const cleanId = orderId.replace('#', '').trim();
+    const cleanId = String(orderId || '').replace('#', '').trim();
+    const cachedPool = Array.isArray(adminOrdersList) && adminOrdersList.length
+      ? adminOrdersList
+      : (Array.isArray(adminOrdersCache.orders) ? adminOrdersCache.orders : []);
+    const cachedMatch = cachedPool.find(o => o && String(o.orderId || '').replace('#', '').trim() === cleanId);
+    if (cachedMatch && cachedMatch.orderSummaryText) {
+      copyToClipboard(cachedMatch.orderSummaryText, btn, 'Скопійовано! ✅');
+      return;
+    }
+    if (!firebaseDb) {
+      copyToClipboard('Замовлення #' + cleanId, btn, 'Скопійовано! ✅');
+      return;
+    }
     const doc = await firebaseDb.collection('orders').doc(cleanId).get();
     if (doc.exists && doc.data().orderSummaryText) {
       copyToClipboard(doc.data().orderSummaryText, btn, 'Скопійовано! ✅');
