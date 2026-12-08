@@ -11514,7 +11514,7 @@ body.dark-mode .section-cube-spot-sub {
   box-shadow: none;
 }
 
-/* Святкові режими плашки (Бронза ×1, Срібло ×2, Золото ×5) */
+/* Святкові режими плашки (Бронза ×1, Срібло ×3, Золото ×7) */
 .section-cube-spot-card.is-holiday:not(.is-claimed) {
   border-style: solid;
 }

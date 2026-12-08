@@ -5589,18 +5589,18 @@ let isSyncingAdminGrants = false;
 
 const SECTION_CUBE_HOLIDAY_TIERS = {
   bronze: { multiplier: 1, tierLabel: 'Бронзовий кубик' },
-  silver: { multiplier: 2, tierLabel: 'Срібний кубик' },
-  gold: { multiplier: 5, tierLabel: 'Золотий кубик' }
+  silver: { multiplier: 3, tierLabel: 'Срібний кубик' },
+  gold: { multiplier: 7, tierLabel: 'Золотий кубик' }
 };
 
 const SECTION_CUBE_FIXED_HOLIDAYS = {
-  // Золоті свята (×5: 5-30 кубів)
+  // Золоті свята (×7: 7-42 куби)
   '01-01': { id: 'new_year', tier: 'gold', title: 'Новий рік' },
   '08-24': { id: 'independence', tier: 'gold', title: 'День Незалежності України' },
   '10-01': { id: 'defenders', tier: 'gold', title: 'День захисників України' },
   '12-25': { id: 'christmas', tier: 'gold', title: 'Різдво Христове' },
 
-  // Срібні свята (×2: 2-12 кубів)
+  // Срібні свята (×3: 3-18 кубів)
   '03-08': { id: 'march8', tier: 'silver', title: '8 Березня' },
   '05-08': { id: 'remembrance', tier: 'silver', title: 'День пам\'яті та перемоги' },
   '06-28': { id: 'constitution', tier: 'silver', title: 'День Конституції' },
@@ -6190,9 +6190,9 @@ function getCubeRollConfigByStep(step) {
       tier: 'silver',
       tierName: 'Срібний кубик',
       tierShort: 'Срібний',
-      multiplier: 2,
-      minReward: 2,
-      maxReward: 12
+      multiplier: 3,
+      minReward: 3,
+      maxReward: 18
     };
   }
   return {
@@ -6201,9 +6201,9 @@ function getCubeRollConfigByStep(step) {
     tier: 'gold',
     tierName: 'Золотий кубик',
     tierShort: 'Золотий',
-    multiplier: 5,
-    minReward: 5,
-    maxReward: 30
+    multiplier: 7,
+    minReward: 7,
+    maxReward: 42
   };
 }
 
@@ -7916,8 +7916,8 @@ function renderCubesRollModalBody(justLanded) {
         </p>
         <div class="cubes-tiers-mini-grid">
           <div class="cubes-tier-mini tier-bronze"><span>Дні 1-4</span><strong>Бронзовий · ×1</strong></div>
-          <div class="cubes-tier-mini tier-silver"><span>Дні 5-6</span><strong>Срібний · ×2</strong></div>
-          <div class="cubes-tier-mini tier-gold"><span>День 7</span><strong>Золотий · ×5</strong></div>
+          <div class="cubes-tier-mini tier-silver"><span>Дні 5-6</span><strong>Срібний · ×3</strong></div>
+          <div class="cubes-tier-mini tier-gold"><span>День 7</span><strong>Золотий · ×7</strong></div>
         </div>
         <button type="button" class="google-auth-btn mx-auto" id="btnCubesModalLogin">
           <svg width="18" height="18" viewBox="0 0 48 48"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/><path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></svg>
@@ -7955,7 +7955,7 @@ function renderCubesRollModalBody(justLanded) {
 
   const displayTier = rolledToday ? lastTier : nextInfo.tier;
   const displayFace = rolledToday ? (lastFace || 6) : 5;
-  const lastMult = lastTier === 'gold' ? 5 : (lastTier === 'silver' ? 2 : 1);
+  const lastMult = lastTier === 'gold' ? 7 : (lastTier === 'silver' ? 3 : 1);
   const seriesDayNum = rolledToday ? (((nextInfo.step - 1 + 7) % 7) + 1) : nextInfo.dayNum;
 
   const stepsHtml = Array.from({ length: 7 }, (_, idx) => {
@@ -8018,7 +8018,7 @@ function renderCubesRollModalBody(justLanded) {
     <div class="cubes-streak-section">
       <div class="cubes-streak-caption">
         <span>7-денний цикл без згоряння:</span>
-        <span class="cubes-streak-legend">Бронза ×1 · Срібло ×2 · Золото ×5</span>
+        <span class="cubes-streak-legend">Бронза ×1 · Срібло ×3 · Золото ×7</span>
       </div>
       <div class="cubes-streak-track">${stepsHtml}</div>
     </div>
@@ -8026,7 +8026,7 @@ function renderCubesRollModalBody(justLanded) {
     <div class="cubes-die-stage tier-${displayTier}">
       <div class="cubes-tier-pill tier-${displayTier}">
         ${rolledToday
-          ? (lastTier === 'gold' ? 'Золотий кубик (×5)' : (lastTier === 'silver' ? 'Срібний кубик (×2)' : 'Бронзовий кубик (×1)'))
+          ? (lastTier === 'gold' ? 'Золотий кубик (×7)' : (lastTier === 'silver' ? 'Срібний кубик (×3)' : 'Бронзовий кубик (×1)'))
           : `${nextInfo.tierName} (×${nextInfo.multiplier})`}
       </div>
 
@@ -8062,7 +8062,7 @@ function renderCubesRollModalBody(justLanded) {
 
     <div class="cubes-modal-footnote">
       <i class="fas fa-shield-alt me-1"></i>
-      Пропуски днів не скидають ваш цикл. Нагорода за 7-й день - Золотий кубик із множником ×5!
+      Пропуски днів не скидають ваш цикл. Нагорода за 7-й день - Золотий кубик із множником ×7!
     </div>
   `;
 
@@ -9824,7 +9824,7 @@ function renderHintsTab() {
             </li>
             <li>
               <strong>Щоденний кидок кубика (1 раз на добу)</strong> - натисніть на бейдж <strong>КУБІВ</strong> або кнопку кидка в Дашборді:
-              <span class="cabinet-first-cubes-tiers">Дні 1-4: Бронзовий (1-6) · Дні 5-6: Срібний (2-12) · День 7: Золотий (5-30)</span>. Пропуски днів не скидають ваш цикл.
+              <span class="cabinet-first-cubes-tiers">Дні 1-4: Бронзовий (1-6) · Дні 5-6: Срібний (3-18) · День 7: Золотий (7-42)</span>. Пропуски днів не скидають ваш цикл.
             </li>
             <li>
               <strong>Запросити друга (+${REFERRAL_REWARD_CUBES} кубів обом)</strong> - поділіться реферальним посиланням із Дашборду (бонус нараховується після першого входу й першого кидка нового друга, до ${REFERRAL_MONTHLY_LIMIT} друзів на місяць).
@@ -9885,8 +9885,8 @@ function renderHintsTab() {
             <div class="cabinet-holiday-tier-row tier-gold">
               <div class="cabinet-holiday-tier-badge">
                 <div class="cabinet-holiday-tier-head-text">
-                  <div>Золотий КУБИК ×5</div>
-                  <div class="cabinet-holiday-tier-range">(від 5 до 30 кубів)</div>
+                  <div>Золотий КУБИК ×7</div>
+                  <div class="cabinet-holiday-tier-range">(від 7 до 42 кубів)</div>
                 </div>
                 <div class="cubes-die tier-gold is-holiday-mini" data-face="5" aria-hidden="true">${buildDiePipsHtml()}</div>
               </div>
@@ -9901,8 +9901,8 @@ function renderHintsTab() {
             <div class="cabinet-holiday-tier-row tier-silver">
               <div class="cabinet-holiday-tier-badge">
                 <div class="cabinet-holiday-tier-head-text">
-                  <div>Срібний КУБИК ×2</div>
-                  <div class="cabinet-holiday-tier-range">(від 2 до 12 кубів)</div>
+                  <div>Срібний КУБИК ×3</div>
+                  <div class="cabinet-holiday-tier-range">(від 3 до 18 кубів)</div>
                 </div>
                 <div class="cubes-die tier-silver is-holiday-mini" data-face="2" aria-hidden="true">${buildDiePipsHtml()}</div>
               </div>
