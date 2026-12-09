@@ -18677,7 +18677,7 @@ body.dark-mode .pulse-w2-seg.is-active {
 
 /* Мінімалістичний індикатор опадів у рядках таблиці: тонка риска без опадів, 5 штрихів («По днях») або суцільна колба («Погодинно») */
 .pulse-w2-row-flask {
-  width: 6px;
+  width: 5px;
   height: 18px;
   display: flex;
   align-items: stretch;
@@ -18741,27 +18741,29 @@ body.dark-mode .pulse-w2-row-seg.is-half {
   background: linear-gradient(to right, rgba(56, 189, 248, 0.80) 0%, rgba(56, 189, 248, 0.80) 50%, rgba(148, 163, 184, 0.15) 50%, rgba(148, 163, 184, 0.15) 100%);
 }
 .pulse-w2-row-flask-track {
-  width: 100%;
+  width: 4px;
   height: 100%;
   border-radius: 1.5px;
   overflow: hidden;
-  background: rgba(100, 116, 139, 0.22);
+  background: rgba(100, 116, 139, 0.10);
+  box-shadow: inset 0 0 0 1px rgba(100, 116, 139, 0.22);
   display: flex;
   flex-direction: column;
   justify-content: flex-end;
   box-sizing: border-box;
 }
 body.dark-mode .pulse-w2-row-flask-track {
-  background: rgba(148, 163, 184, 0.22);
+  background: rgba(148, 163, 184, 0.12);
+  box-shadow: inset 0 0 0 1px rgba(148, 163, 184, 0.24);
 }
 .pulse-w2-row-flask-fill {
   display: block;
   width: 100%;
-  background: #38bdf8;
-  transition: height 0.2s ease, background 0.2s ease;
+  background: #0ea5e9;
+  transition: height 0.2s ease;
 }
 body.dark-mode .pulse-w2-row-flask-fill {
-  background: rgba(56, 189, 248, 0.75);
+  background: #38bdf8;
 }
 
 /* 3. Кольорове маркування вітру та плавне чергування поривів кожні 5 секунд */
