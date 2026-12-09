@@ -14637,8 +14637,14 @@ const UKRAINE_EVENTS_DB = {
     { title: 'День працівників прокуратури України', icon: '💼', cat: 'pro' },
     { title: 'Всесвітній день боротьби зі СНІДом', icon: '🌍', cat: 'intl' }
   ],
+  '12-02': [
+    { title: 'Міжнародний день боротьби за скасування рабства (ООН)', icon: '🌍', cat: 'intl' }
+  ],
   '12-03': [
     { title: 'Міжнародний день людей з інвалідністю', icon: '🌍', cat: 'intl' }
+  ],
+  '12-04': [
+    { title: 'Міжнародний день банків (ООН)', icon: '🌍', cat: 'intl' }
   ],
   '12-05': [
     { title: 'Міжнародний день волонтера', icon: '🌍', cat: 'intl' }
@@ -14649,8 +14655,18 @@ const UKRAINE_EVENTS_DB = {
   '12-07': [
     { title: 'День місцевого самоврядування в Україні', icon: '💼', cat: 'pro' }
   ],
+  '12-08': [
+    { title: 'Міжнародний день художника', icon: '🌍', cat: 'intl' }
+  ],
+  '12-09': [
+    { title: 'Міжнародний день боротьби з корупцією (ООН)', icon: '🌍', cat: 'intl' },
+    { title: 'Міжнародний день пам\'яті жертв злочину геноциду', icon: '🎗️', cat: 'intl' }
+  ],
   '12-10': [
     { title: 'День прав людини (ООН)', icon: '🌍', cat: 'intl' }
+  ],
+  '12-11': [
+    { title: 'Міжнародний день гір (ООН)', icon: '🌍', cat: 'intl' }
   ],
   '12-12': [
     { title: 'День Сухопутних військ ЗСУ', icon: '🇺🇦', cat: 'ua' }
@@ -14658,8 +14674,20 @@ const UKRAINE_EVENTS_DB = {
   '12-14': [
     { title: 'День вшанування ліквідаторів наслідків аварії на ЧАЕС', icon: '🎗️', cat: 'memo' }
   ],
+  '12-15': [
+    { title: 'День працівників суду України', icon: '💼', cat: 'pro' }
+  ],
+  '12-17': [
+    { title: 'День працівника державної виконавчої служби України', icon: '💼', cat: 'pro' }
+  ],
+  '12-18': [
+    { title: 'Міжнародний день мігранта (ООН)', icon: '🌍', cat: 'intl' }
+  ],
   '12-19': [
     { title: 'День адвокатури України', icon: '💼', cat: 'pro' }
+  ],
+  '12-20': [
+    { title: 'Міжнародний день солідарності людей (ООН)', icon: '🌍', cat: 'intl' }
   ],
   '12-22': [
     { title: 'День енергетика України', icon: '💼', cat: 'pro' },
@@ -14670,6 +14698,9 @@ const UKRAINE_EVENTS_DB = {
   ],
   '12-25': [
     { title: 'Різдво Христове (Народження Господа Ісуса Христа)', icon: '🕊️', cat: 'biblical' }
+  ],
+  '12-31': [
+    { title: 'Переддень Нового року', icon: '🌍', cat: 'intl' }
   ]
 };
 
@@ -14825,6 +14856,16 @@ function getRelativeEventsForDate(targetDate) {
   return events;
 }
 
+const PULSE_DAILY_FALLBACK_EVENTS = [
+  { title: 'День щоденної праці та взаємної підтримки', icon: '📌', cat: 'daily', isFallback: true },
+  { title: 'День розвитку, навчання та корисних справ', icon: '📘', cat: 'daily', isFallback: true },
+  { title: 'День добрих ініціатив та підтримки громади', icon: '🤝', cat: 'daily', isFallback: true },
+  { title: 'День стійкості, єдності та віри в Україну', icon: '🇺🇦', cat: 'daily', isFallback: true },
+  { title: 'День турботи про близьких та гармонії в домі', icon: '🌿', cat: 'daily', isFallback: true },
+  { title: 'День професійної майстерності та наполегливості', icon: '✨', cat: 'daily', isFallback: true },
+  { title: 'День вдячності тим, хто тримає тил і фронт', icon: '🛡️', cat: 'daily', isFallback: true }
+];
+
 // Отримання повного відсортованого списку подій для обраної дати
 function getEventsForDate(date) {
   const m = String(date.getMonth() + 1).padStart(2, '0');
@@ -14836,9 +14877,9 @@ function getEventsForDate(date) {
   const combined = [...relative, ...fixed];
 
   if (combined.length === 0) {
-    return [
-      { title: 'День стійкості, щоденної праці та єдності України', icon: '🇺🇦', cat: 'ua' }
-    ];
+    const dayEpochIdx = Math.floor(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()) / 86400000);
+    const fallbackIdx = ((dayEpochIdx % PULSE_DAILY_FALLBACK_EVENTS.length) + PULSE_DAILY_FALLBACK_EVENTS.length) % PULSE_DAILY_FALLBACK_EVENTS.length;
+    return [PULSE_DAILY_FALLBACK_EVENTS[fallbackIdx]];
   }
 
   // Пріоритет сортування: державні та біблійні > пам'ятні > професійні > міжнародні
@@ -14906,8 +14947,8 @@ function renderPulseHolidaysUI() {
       }
       return icon;
     };
-    displayEvents.forEach((ev, idx) => {
-      const isMain = offset === 0 && idx === 0;
+    displayEvents.forEach((ev) => {
+      const isMain = !ev.isFallback && (ev.important === true || ev.cat === 'ua' || ev.cat === 'biblical' || ev.cat === 'memo');
       itemsHtml += `
         <li class="pulse-holiday-item ${isMain ? 'is-main' : ''}" title="${ev.title}">
           <span class="pulse-holiday-bullet" aria-hidden="true">${formatHolidayBullet(ev.icon)}</span>
@@ -16962,34 +17003,72 @@ function buildPulseWeatherLensRowHtml(dayItem, focusMetric, weekMinTemp, weekMax
   `;
 }
 
+function getPulseWeatherDayPrecipGauge(precipMm) {
+  const mm = Number(precipMm) || 0;
+  let activeSegs = 0;
+  let intensityLabel = 'без опадів';
+  if (mm >= 12) {
+    activeSegs = 10;
+    intensityLabel = 'злива / сильні';
+  } else if (mm >= 8) {
+    activeSegs = 9;
+    intensityLabel = 'сильні';
+  } else if (mm >= 5) {
+    activeSegs = 8;
+    intensityLabel = 'сильні';
+  } else if (mm >= 3) {
+    activeSegs = 7;
+    intensityLabel = 'помірні';
+  } else if (mm >= 2) {
+    activeSegs = 6;
+    intensityLabel = 'помірні';
+  } else if (mm >= 1.2) {
+    activeSegs = 5;
+    intensityLabel = 'помірні';
+  } else if (mm >= 0.7) {
+    activeSegs = 4;
+    intensityLabel = 'невеликі';
+  } else if (mm >= 0.4) {
+    activeSegs = 3;
+    intensityLabel = 'невеликі';
+  } else if (mm >= 0.2) {
+    activeSegs = 2;
+    intensityLabel = 'слабкі';
+  } else if (mm > 0) {
+    activeSegs = 1;
+    intensityLabel = 'сліди / мряка';
+  }
+  return {
+    activeSegs,
+    fillPct: activeSegs * 10,
+    intensityLabel
+  };
+}
+
 function buildPulseWeatherDaysOverviewRowHtml(dayItem, activeTab = 0) {
-  let dayActiveSegs = 0;
-  let dayIntensityLabel = 'без опадів';
-  if (dayItem.precipSum >= 8) {
-    dayActiveSegs = 5;
-    dayIntensityLabel = 'сильні / злива';
-  } else if (dayItem.precipSum >= 3) {
-    dayActiveSegs = 4;
-    dayIntensityLabel = 'помірні-сильні';
-  } else if (dayItem.precipSum >= 1.2) {
-    dayActiveSegs = 3;
-    dayIntensityLabel = 'помірні';
-  } else if (dayItem.precipSum >= 0.4) {
-    dayActiveSegs = 2;
-    dayIntensityLabel = 'невеликі';
-  } else if (dayItem.precipSum > 0) {
-    dayActiveSegs = 1;
-    dayIntensityLabel = 'слабкі / сліди';
-  }
-  let dayIndicatorHtml = '<span class="pulse-w2-row-dry-mark"></span>';
+  const { activeSegs: dayActiveSegs, intensityLabel: dayIntensityLabel } = getPulseWeatherDayPrecipGauge(dayItem.precipSum);
+  const daySegsExact = dayActiveSegs / 2;
+  const dayFullSegs = Math.floor(dayActiveSegs / 2);
+  const dayHasHalf = (dayActiveSegs % 2) === 1;
+  const daySegsLabel = Number.isInteger(daySegsExact) ? String(daySegsExact) : daySegsExact.toFixed(1);
+  let daySegsHtml = '';
   if (dayActiveSegs > 0) {
-    dayIndicatorHtml = '';
-    for (let sg = 1; sg <= 5; sg++) {
-      const sgState = sg <= dayActiveSegs ? 'is-forecast' : 'is-empty';
-      dayIndicatorHtml += `<span class="pulse-w2-row-seg ${sgState}"></span>`;
+    let segs = '';
+    for (let s = 1; s <= 5; s++) {
+      let segCls = '';
+      if (s <= dayFullSegs) {
+        segCls = ' is-active';
+      } else if (dayHasHalf && s === dayFullSegs + 1) {
+        segCls = ' is-half';
+      }
+      segs += `<span class="pulse-w2-row-seg${segCls}"></span>`;
     }
+    daySegsHtml = `<div class="pulse-w2-row-seg-bar">${segs}</div>`;
   }
-  const precipNote = dayItem.precipSum > 0 ? `${dayItem.precipSum} мм (${dayActiveSegs}/5 · ${dayIntensityLabel})` : 'без опадів';
+  const dayIndicatorHtml = dayActiveSegs > 0
+    ? daySegsHtml
+    : '<span class="pulse-w2-row-dry-mark"></span>';
+  const precipNote = dayItem.precipSum > 0 ? `${dayItem.precipSum} мм (${daySegsLabel}/5 · ${dayIntensityLabel})` : 'без опадів';
   const weatherTooltip = `${dayItem.fullDateLabel}: ${dayItem.cond.label} • Опади: ${precipNote} (${dayItem.precipProbMax}%)`;
 
   const hasGusts = (dayItem.gustMax >= 8.5 && (dayItem.gustMax - dayItem.windMax >= 2.0));
@@ -17026,10 +17105,10 @@ function buildPulseWeatherDaysOverviewRowHtml(dayItem, activeTab = 0) {
   const isSelected = dayItem.dayIdx === activeTab;
   const drillHint = 'Натисніть, щоб відкрити погодинний прогноз цього дня під метеограмою';
 
-  const dailyScaleText = '5 поділок (доба): 0.1+ | 0.4+ | 1.2+ | 3+ | 8+ мм';
+  const dailyScaleText = 'Шкала (доба, 5 поділок): 0.2 • 0.7 • 2 • 5 • 12+ мм';
   const dayPopoverBody = dayItem.precipSum > 0
     ? `
-      <div class="pulse-w2-pop-title">Опади (${dayItem.fullDateLabel}): ${dayItem.precipSum} мм (${dayActiveSegs}/5 · ${dayIntensityLabel})</div>
+      <div class="pulse-w2-pop-title">Опади (${dayItem.fullDateLabel}): ${dayItem.precipSum} мм (${daySegsLabel}/5 · ${dayIntensityLabel})</div>
       <div class="pulse-w2-pop-row"><span class="pulse-w2-pop-dot is-forecast"></span>За добу (прогноз): <strong>${dayItem.precipSum} мм</strong> • Ймовірн.: <strong>${dayItem.precipProbMax}%</strong></div>
       <div class="pulse-w2-pop-row pulse-w2-pop-marks">${dailyScaleText}</div>
     `
@@ -17046,7 +17125,7 @@ function buildPulseWeatherDaysOverviewRowHtml(dayItem, activeTab = 0) {
       </td>
       <td class="pulse-w2-col-weather">
         <div class="pulse-w2-weather-cell">
-          <div class="pulse-w2-row-flask${dayActiveSegs === 0 ? ' is-dry-minimal' : ''}" onmouseenter="window.showPulseWeatherFlaskPopover(this)" onmouseleave="window.hidePulseWeatherFlaskPopover()">
+          <div class="pulse-w2-row-flask is-daily-seg${dayActiveSegs === 0 ? ' is-dry-minimal' : ''}" onmouseenter="window.showPulseWeatherFlaskPopover(this)" onmouseleave="window.hidePulseWeatherFlaskPopover()">
             ${dayIndicatorHtml}
             <div class="pulse-w2-flask-popover">${dayPopoverBody}</div>
           </div>
@@ -17288,7 +17367,7 @@ function buildPulseWeatherTabsStripHtml(data, activeTab = 0, tabOffset = 0) {
   const hourly = (data && data.hourly) ? data.hourly : {};
   const daily = (data && data.daily) ? data.daily : {};
   const { totalDays, maxOffset } = getPulseWeatherMaxTabOffset(data);
-  const segScaleText = '10 поділок: 0.2 | 0.6 | 1.5 | 4 | 12+ мм';
+  const segScaleText = 'Шкала (доба, 10 поділок): 0.2 • 0.7 • 2 • 5 • 12+ мм';
   const clampedOffset = Math.max(0, Math.min(maxOffset, tabOffset || 0));
   const now = new Date();
 
@@ -17350,40 +17429,8 @@ function buildPulseWeatherTabsStripHtml(data, activeTab = 0, tabOffset = 0) {
       dayAvgPrecip = Math.min(75, Math.max(12, Math.round(precipMm * 18)));
     }
 
-    // 10-рівнева нелінійна шкала інтенсивності (0.1 -> 12+ мм) для тонких горизонтальних рисочок
-    let activeSegs = 0;
-    let intensityLabel = 'без опадів';
-    if (precipMm >= 12) {
-      activeSegs = 10;
-      intensityLabel = 'злива / сильні';
-    } else if (precipMm >= 8) {
-      activeSegs = 9;
-      intensityLabel = 'сильні';
-    } else if (precipMm >= 5) {
-      activeSegs = 8;
-      intensityLabel = 'сильні';
-    } else if (precipMm >= 3) {
-      activeSegs = 7;
-      intensityLabel = 'помірні';
-    } else if (precipMm >= 2) {
-      activeSegs = 6;
-      intensityLabel = 'помірні';
-    } else if (precipMm >= 1.2) {
-      activeSegs = 5;
-      intensityLabel = 'помірні';
-    } else if (precipMm >= 0.7) {
-      activeSegs = 4;
-      intensityLabel = 'невеликі';
-    } else if (precipMm >= 0.4) {
-      activeSegs = 3;
-      intensityLabel = 'невеликі';
-    } else if (precipMm >= 0.2) {
-      activeSegs = 2;
-      intensityLabel = 'слабкі';
-    } else if (precipMm > 0) {
-      activeSegs = 1;
-      intensityLabel = 'сліди / мряка';
-    }
+    // 10-рівнева нелінійна шкала інтенсивності (0.1 -> 12+ мм) у вигляді 10 штрихів
+    const { activeSegs, intensityLabel } = getPulseWeatherDayPrecipGauge(precipMm);
 
     // Для «Сьогодні» (d === 0) обчислюємо, скільки опадів уже випало до поточної години, а скільки ще попереду
     let elapsedMm = 0;
@@ -17407,15 +17454,15 @@ function buildPulseWeatherTabsStripHtml(data, activeTab = 0, tabOffset = 0) {
       remainingSharePct = Math.max(0, 100 - elapsedSharePct);
     }
 
-    let segsHtml = '';
+    let topSegsHtml = '';
     for (let s = 1; s <= 10; s++) {
-      const segState = s <= activeSegs ? 'is-forecast' : 'is-empty';
-      segsHtml += `<span class="pulse-w2-seg-bar ${segState}"></span>`;
+      topSegsHtml += `<span class="pulse-w2-seg${s <= activeSegs ? ' is-active' : ''}"></span>`;
     }
+    const flaskTrackHtml = `<div class="pulse-w2-seg-bar">${topSegsHtml}</div>`;
 
     let nowMarkerHtml = '';
     if (d === 0 && activeSegs > 0 && elapsedMm > 0) {
-      const activeTopPx = activeSegs * 4 - 2;
+      const activeTopPx = Math.max(2, activeSegs * 4 - 2);
       const markerBottomPx = Math.round((elapsedSharePct / 100) * Math.max(0, activeTopPx - 2));
       nowMarkerHtml = `<span class="pulse-w2-now-marker" style="bottom: ${markerBottomPx}px;"></span>`;
     }
@@ -17446,7 +17493,7 @@ function buildPulseWeatherTabsStripHtml(data, activeTab = 0, tabOffset = 0) {
     cardsHtml += `
       <button type="button" class="pulse-w2-tab ${d === activeTab ? 'active' : ''}${isRightSlot ? ' is-slot-right' : ''}" data-day-idx="${d}" onclick="window.setPulseWeatherTab(${d})" onmouseenter="this.classList.add('is-hovered')" onmouseleave="this.classList.remove('is-hovered')">
         <div class="pulse-w2-flask-wrap ${activeSegs === 0 ? 'is-dry' : ''}" aria-label="${flaskTooltip}" onmouseenter="window.showPulseWeatherFlaskPopover(this)" onmouseleave="window.hidePulseWeatherFlaskPopover()">
-          ${segsHtml}${nowMarkerHtml}
+          ${flaskTrackHtml}${nowMarkerHtml}
           <div class="pulse-w2-flask-popover" aria-hidden="true">
             ${flaskPopoverBody}
           </div>
@@ -17905,8 +17952,8 @@ function renderPulseWeatherUI(data, city, updatedTime = '') {
     });
   }
 
-  // Варіант 3: мінімалізм - у сухих годинах тонка нейтральна риска, у дощових 5 чітких нелінійних рисочок (0.1+ | 0.4+ | 1.0+ | 2.5+ | 5+ мм)
-  const slotScaleText = '5 поділок (3 год): 0.1+ | 0.4+ | 1.0+ | 2.5+ | 5+ мм';
+  // Суцільна колба в рядках таблиці (у сухих годинах тонка риска, під час опадів 5-рівнева нелінійна шкала для 3-годинного слота)
+  const slotScaleText = 'Шкала колби (3 год): 0.1 • 0.4 • 1.0 • 2.5 • 5+ мм';
   const curExactHour = curHourNow + (now.getMinutes() / 60);
   daySlots.forEach((s) => {
     let rowActiveSegs = 0;
@@ -17928,14 +17975,10 @@ function renderPulseWeatherUI(data, city, updatedTime = '') {
       rowIntensityLabel = 'слабкі / сліди';
     }
 
-    let rowIndicatorHtml = '<span class="pulse-w2-row-dry-mark"></span>';
-    if (rowActiveSegs > 0) {
-      rowIndicatorHtml = '';
-      for (let sg = 1; sg <= 5; sg++) {
-        const sgState = sg <= rowActiveSegs ? 'is-forecast' : 'is-empty';
-        rowIndicatorHtml += `<span class="pulse-w2-row-seg ${sgState}"></span>`;
-      }
-    }
+    const rowFillPct = rowActiveSegs * 20;
+    const rowIndicatorHtml = rowActiveSegs > 0
+      ? `<div class="pulse-w2-row-flask-track"><span class="pulse-w2-row-flask-fill" style="height: ${rowFillPct}%;"></span></div>`
+      : '<span class="pulse-w2-row-dry-mark"></span>';
 
     const slotEndStr = `${s.h + 3}:00`;
     const slotPeriodLabel = `${s.hStr}-${slotEndStr}`;
@@ -17949,7 +17992,7 @@ function renderPulseWeatherUI(data, city, updatedTime = '') {
     }
     const rowPopoverBody = s.slotPrecipMm > 0
       ? `
-        <div class="pulse-w2-pop-title">Опади (${slotPeriodLabel}): ${s.slotPrecipMm} мм (${rowActiveSegs}/5 · ${rowIntensityLabel})</div>
+        <div class="pulse-w2-pop-title">Опади (${slotPeriodLabel}): ${s.slotPrecipMm} мм (${rowFillPct}% · ${rowIntensityLabel})</div>
         <div class="pulse-w2-pop-row"><span class="pulse-w2-pop-dot is-forecast"></span>За 3 години: <strong>${s.slotPrecipMm} мм</strong> • Ймовірн.: <strong>${s.precipVal}%</strong>${slotStatusNote}</div>
         <div class="pulse-w2-pop-row pulse-w2-pop-marks">${slotScaleText}</div>
       `
