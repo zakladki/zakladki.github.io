@@ -16635,9 +16635,10 @@ function buildPulseWeatherTableHeadHtml(focusMetric = null, isDaysHourly = false
     : (isSingleLens
       ? 'Повернутися до погодинної таблиці'
       : (isDaysMode ? 'Повернутися до погодинного розкладу (0:00-21:00)' : 'Зведений прогноз на 8 днів (натисніть для перегляду по днях)'));
+  const clockSvg = `<svg class="pulse-w2-clock-icon" width="16" height="16" viewBox="0 0 18 18" fill="none" aria-hidden="true"><circle cx="9" cy="9" r="6.8" stroke="currentColor" stroke-width="1.9"/><path d="M9 4.7V9.3L12.1 11.1" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
   const col0Content = isShowDaysText
     ? '<span class="pulse-w2-th-day-label">День</span>'
-    : `<i class="${(isSingleLens || (isDaysMode && isDaysHourly)) ? 'fas fa-arrow-left' : 'far fa-clock'}"></i>`;
+    : ((isSingleLens || (isDaysMode && isDaysHourly)) ? '<i class="fas fa-arrow-left"></i>' : clockSvg);
 
   return `
     <tr class="pulse-w2-th-row${(focusMetric && !(isDaysMode && isDaysHourly)) ? ' is-lens-mode' : ''}">
@@ -16645,31 +16646,39 @@ function buildPulseWeatherTableHeadHtml(focusMetric = null, isDaysHourly = false
         ${col0Content}
       </th>
       <th class="pulse-w2-th-weather is-clickable${focusMetric === 'weather' ? ' is-lens-active' : ''}" onclick="window.togglePulseWeatherMetric('weather')" title="Стан неба та опади на 8 днів (натисніть для детального режиму)">
-        <i class="fas fa-cloud-rain"></i>
+        <svg class="pulse-w2-weather-th-icon" width="19" height="16" viewBox="0 0 24 20" fill="none" aria-hidden="true">
+          <path d="M6.5 11.6H17.6C19.7 11.6 21.2 10.1 21.2 8.2C21.2 6.5 19.9 5.2 18.1 5.0C17.5 2.7 15.3 1.3 12.6 1.3C9.8 1.3 7.6 3.0 7.2 5.4C5.1 5.6 3.6 7.1 3.6 8.8C3.6 10.4 4.9 11.6 6.5 11.6Z" fill="currentColor" fill-opacity="0.12" stroke="currentColor" stroke-width="2.0" stroke-linecap="round" stroke-linejoin="round"/>
+          <path d="M7.6 15.2L6.6 17.9M12.2 15.2L11.2 17.9M16.8 15.2L15.8 17.9" stroke="currentColor" stroke-width="1.95" stroke-linecap="round"/>
+        </svg>
       </th>
-      <th class="pulse-w2-th-temp is-clickable${focusMetric === 'temp' ? ' is-lens-active' : ''}" onclick="window.togglePulseWeatherMetric('temp')" title="Температура мін/макс на 8 днів (натисніть для детального режиму)">C°</th>
+      <th class="pulse-w2-th-temp is-clickable${focusMetric === 'temp' ? ' is-lens-active' : ''}" onclick="window.togglePulseWeatherMetric('temp')" title="Температура мін/макс на 8 днів (натисніть для детального режиму)">
+        <svg class="pulse-w2-temp-th-icon" width="16" height="12" viewBox="0 0 21 16" fill="none" aria-hidden="true">
+          <path d="M11.6 4.0C10.6 2.5 9.0 1.9 7.2 1.9C4.1 1.9 2.2 4.3 2.2 8.0C2.2 11.7 4.1 14.1 7.2 14.1C9.0 14.1 10.6 13.5 11.6 12.0" stroke="currentColor" stroke-width="2.15" stroke-linecap="round"/>
+          <circle cx="16.8" cy="4.2" r="2.3" stroke="currentColor" stroke-width="1.85"/>
+        </svg>
+      </th>
       <th class="pulse-w2-th-wind is-clickable${focusMetric === 'wind' ? ' is-lens-active' : ''}" onclick="window.togglePulseWeatherMetric('wind')" title="Швидкість і пориви вітру на 8 днів (натисніть для детального режиму)">
         <i class="fas fa-wind"></i>
       </th>
       <th class="pulse-w2-th-hum is-clickable${focusMetric === 'hum' ? ' is-lens-active' : ''}" onclick="window.togglePulseWeatherMetric('hum')" title="Середня вологість повітря на 8 днів (натисніть для детального режиму)">
-        <svg class="pulse-w2-hum-drops-icon" width="14" height="13" viewBox="0 0 16 14.3" fill="currentColor" aria-hidden="true">
-          <path d="M3.1 2.0 C 3.1 2.0 4.55 3.9 4.55 4.85 A 1.45 1.45 0 1 1 1.65 4.85 C 1.65 3.9 3.1 2.0 3.1 2.0 Z" opacity="0.82"/>
-          <path d="M8.0 1.4 C 8.0 1.4 9.45 3.3 9.45 4.25 A 1.45 1.45 0 1 1 6.55 4.25 C 6.55 3.3 8.0 1.4 8.0 1.4 Z"/>
-          <path d="M12.9 2.0 C 12.9 2.0 14.35 3.9 14.35 4.85 A 1.45 1.45 0 1 1 11.45 4.85 C 11.45 3.9 12.9 2.0 12.9 2.0 Z" opacity="0.82"/>
-          <path d="M5.5 8.6 C 5.5 8.6 6.95 10.5 6.95 11.45 A 1.45 1.45 0 1 1 4.05 11.45 C 4.05 10.5 5.5 8.6 5.5 8.6 Z" opacity="0.92"/>
-          <path d="M10.5 8.6 C 10.5 8.6 11.95 10.5 11.95 11.45 A 1.45 1.45 0 1 1 9.05 11.45 C 9.05 10.5 10.5 8.6 10.5 8.6 Z" opacity="0.92"/>
+        <svg class="pulse-w2-hum-drops-icon" width="17" height="14" viewBox="0 0 20 16" fill="currentColor" aria-hidden="true">
+          <path d="M4.0 2.6C5.45 4.35 5.6 5.55 5.6 6.1A1.6 1.6 0 1 1 2.4 6.1C2.4 5.55 2.55 4.35 4.0 2.6Z"/>
+          <path d="M10.0 0.8C11.45 2.55 11.6 3.75 11.6 4.3A1.6 1.6 0 1 1 8.4 4.3C8.4 3.75 8.55 2.55 10.0 0.8Z"/>
+          <path d="M16.0 2.6C17.45 4.35 17.6 5.55 17.6 6.1A1.6 1.6 0 1 1 14.4 6.1C14.4 5.55 14.55 4.35 16.0 2.6Z"/>
+          <path d="M6.8 8.4C8.35 10.25 8.5 11.5 8.5 12.1A1.7 1.7 0 1 1 5.1 12.1C5.1 11.5 5.25 10.25 6.8 8.4Z"/>
+          <path d="M13.2 8.4C14.75 10.25 14.9 11.5 14.9 12.1A1.7 1.7 0 1 1 11.5 12.1C11.5 11.5 11.65 10.25 13.2 8.4Z"/>
         </svg>
       </th>
       <th class="pulse-w2-th-press is-clickable${focusMetric === 'press' ? ' is-lens-active' : ''}" onclick="window.togglePulseWeatherMetric('press')" title="Атмосферний тиск на 8 днів (натисніть для детального режиму)">
         <svg class="pulse-w2-press-icon" width="21" height="13" viewBox="0 0 21 13" fill="none" aria-hidden="true">
-          <path d="M 1.3 7.6 L 4.9 2.9 L 8.5 7.6" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
-          <path d="M 12.5 5.4 L 16.1 10.1 L 19.7 5.4" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+          <path d="M 1.3 7.6 L 4.9 2.9 L 8.5 7.6" stroke="currentColor" stroke-width="2.0" stroke-linecap="round" stroke-linejoin="round"/>
+          <path d="M 12.5 5.4 L 16.1 10.1 L 19.7 5.4" stroke="currentColor" stroke-width="2.0" stroke-linecap="round" stroke-linejoin="round"/>
         </svg>
       </th>
       <th class="pulse-w2-th-geomag is-clickable${focusMetric === 'geomag' ? ' is-lens-active' : ''}" onclick="window.togglePulseWeatherMetric('geomag')" title="Геомагнітна активність Kp на 8 днів (натисніть для детального режиму)">
-        <svg class="pulse-w2-geomag-icon" width="18" height="13" viewBox="0 0 18 13" fill="none" aria-hidden="true">
-          <path d="M 14.3 3.1 H 5.6 A 3.4 3.4 0 0 0 5.6 9.9 H 14.3" stroke="currentColor" stroke-width="3.5" stroke-linecap="butt"/>
-          <path d="M 15.0 3.1 H 16.9 M 15.0 9.9 H 16.9" stroke="currentColor" stroke-width="3.5" stroke-linecap="butt" opacity="0.45"/>
+        <svg class="pulse-w2-geomag-icon" width="17" height="13" viewBox="0 0 18 14" fill="none" aria-hidden="true">
+          <path d="M 13.8 3.4 H 6.0 A 3.6 3.6 0 0 0 6.0 10.6 H 13.8" stroke="currentColor" stroke-width="2.8" stroke-linecap="butt"/>
+          <path d="M 14.5 3.4 H 16.6 M 14.5 10.6 H 16.6" stroke="currentColor" stroke-width="2.8" stroke-linecap="butt" opacity="0.58"/>
         </svg>
       </th>
     </tr>
@@ -17008,15 +17017,19 @@ function getPulseWeatherDayPrecipGauge(precipMm) {
   let activeSegs = 0;
   let zone = 1;
   let intensityLabel = 'без опадів';
-  if (mm >= 12) {
-    activeSegs = 9;
+  if (mm >= 15) {
+    activeSegs = 10;
     zone = 3;
     intensityLabel = 'злива / сильні';
-  } else if (mm >= 9) {
+  } else if (mm >= 11) {
+    activeSegs = 9;
+    zone = 3;
+    intensityLabel = 'дуже сильні';
+  } else if (mm >= 8) {
     activeSegs = 8;
     zone = 3;
     intensityLabel = 'сильні';
-  } else if (mm >= 6) {
+  } else if (mm >= 5.5) {
     activeSegs = 7;
     zone = 3;
     intensityLabel = 'сильні';
@@ -17045,10 +17058,9 @@ function getPulseWeatherDayPrecipGauge(precipMm) {
     zone = 1;
     intensityLabel = 'сліди / мряка';
   }
-  const fillPctMap = [0, 18, 25, 33, 44, 56, 67, 78, 89, 100];
   return {
     activeSegs,
-    fillPct: fillPctMap[activeSegs] || 0,
+    fillPct: activeSegs * 10,
     zone,
     intensityLabel
   };
@@ -17059,7 +17071,7 @@ function buildPulseWeatherDaysOverviewRowHtml(dayItem, activeTab = 0) {
   const dayIndicatorHtml = dayActiveSegs > 0
     ? `<div class="pulse-w2-row-flask-track"><span class="pulse-w2-row-flask-fill is-daily-grad" style="height: ${dayFillPct}%;"></span></div>`
     : '<span class="pulse-w2-row-dry-mark"></span>';
-  const precipNote = dayItem.precipSum > 0 ? `${dayItem.precipSum} мм (${dayActiveSegs}/9 · ${dayIntensityLabel})` : 'без опадів';
+  const precipNote = dayItem.precipSum > 0 ? `${dayItem.precipSum} мм (${dayActiveSegs}/10 · ${dayIntensityLabel})` : 'без опадів';
   const weatherTooltip = `${dayItem.fullDateLabel}: ${dayItem.cond.label} • Опади: ${precipNote} (${dayItem.precipProbMax}%)`;
 
   const hasGusts = (dayItem.gustMax >= 8.5 && (dayItem.gustMax - dayItem.windMax >= 2.0));
@@ -17096,10 +17108,10 @@ function buildPulseWeatherDaysOverviewRowHtml(dayItem, activeTab = 0) {
   const isSelected = dayItem.dayIdx === activeTab;
   const drillHint = 'Натисніть, щоб відкрити погодинний прогноз цього дня під метеограмою';
 
-  const dailyScaleText = 'Шкала (доба, 3 зони): 0.1–0.6 • 1.0–3.5 • 6–12+ мм';
+  const dailyScaleText = 'Шкала (доба, 3+3+4): 0.1–0.6 • 1.0–3.5 • 5.5–15+ мм';
   const dayPopoverBody = dayItem.precipSum > 0
     ? `
-      <div class="pulse-w2-pop-title">Опади (${dayItem.fullDateLabel}): ${dayItem.precipSum} мм (${dayActiveSegs}/9 · ${dayIntensityLabel})</div>
+      <div class="pulse-w2-pop-title">Опади (${dayItem.fullDateLabel}): ${dayItem.precipSum} мм (${dayActiveSegs}/10 · ${dayIntensityLabel})</div>
       <div class="pulse-w2-pop-row"><span class="pulse-w2-pop-dot is-forecast is-zone-${dayZone}"></span>За добу (прогноз): <strong>${dayItem.precipSum} мм</strong> • Ймовірн.: <strong>${dayItem.precipProbMax}%</strong></div>
       <div class="pulse-w2-pop-row pulse-w2-pop-marks">${dailyScaleText}</div>
     `
@@ -17358,7 +17370,7 @@ function buildPulseWeatherTabsStripHtml(data, activeTab = 0, tabOffset = 0) {
   const hourly = (data && data.hourly) ? data.hourly : {};
   const daily = (data && data.daily) ? data.daily : {};
   const { totalDays, maxOffset } = getPulseWeatherMaxTabOffset(data);
-  const segScaleText = 'Шкала (доба, 3×3): 0.1–0.6 • 1.0–3.5 • 6–12+ мм';
+  const segScaleText = 'Шкала (доба, 3+3+4): 0.1–0.6 • 1.0–3.5 • 5.5–15+ мм';
   const clampedOffset = Math.max(0, Math.min(maxOffset, tabOffset || 0));
   const now = new Date();
 
@@ -17420,7 +17432,7 @@ function buildPulseWeatherTabsStripHtml(data, activeTab = 0, tabOffset = 0) {
       dayAvgPrecip = Math.min(75, Math.max(12, Math.round(precipMm * 18)));
     }
 
-    // 9-рівнева нелінійна шкала інтенсивності (3 групи по 3 штрихи: блакитний / синій / фіолетовий)
+    // 10-рівнева нелінійна шкала інтенсивності (3+3+4: світло-блакитний / небесний / спокійний глибокий синій)
     const { activeSegs, zone, intensityLabel } = getPulseWeatherDayPrecipGauge(precipMm);
 
     // Для «Сьогодні» (d === 0) обчислюємо, скільки опадів уже випало до поточної години, а скільки ще попереду
@@ -17446,8 +17458,8 @@ function buildPulseWeatherTabsStripHtml(data, activeTab = 0, tabOffset = 0) {
     }
 
     let topSegsHtml = '';
-    for (let s = 1; s <= 9; s++) {
-      const segZone = Math.ceil(s / 3);
+    for (let s = 1; s <= 10; s++) {
+      const segZone = s <= 3 ? 1 : (s <= 6 ? 2 : 3);
       topSegsHtml += `<span class="pulse-w2-seg${s <= activeSegs ? ` is-active is-zone-${segZone}` : ''}"></span>`;
     }
     const flaskTrackHtml = `<div class="pulse-w2-seg-bar">${topSegsHtml}</div>`;
@@ -17462,20 +17474,20 @@ function buildPulseWeatherTabsStripHtml(data, activeTab = 0, tabOffset = 0) {
     const precipMmFixed = precipMm > 0 ? precipMm.toFixed(1) : '0';
     const precipMmText = precipMm > 0 ? `${precipMmFixed} мм` : '0 мм (без опадів)';
     const flaskTooltip = (d === 0 && precipMm > 0)
-      ? `Опади сьогодні: ${precipMmFixed} мм (${activeSegs}/9 · ${intensityLabel})&#10;Поточні (вже випало): ${elapsedMm.toFixed(1)} мм (${elapsedSharePct}%)&#10;Можливо (очікується): ${remainingMm.toFixed(1)} мм (${remainingSharePct}%)&#10;${segScaleText}`
-      : `Добові опади (${tabTitle}): ${precipMmText}${activeSegs > 0 ? ` (${activeSegs}/9 · ${intensityLabel})` : ''}&#10;Середня ймовірність: ${dayAvgPrecip}%&#10;${segScaleText}`;
+      ? `Опади сьогодні: ${precipMmFixed} мм (${activeSegs}/10 · ${intensityLabel})&#10;Поточні (вже випало): ${elapsedMm.toFixed(1)} мм (${elapsedSharePct}%)&#10;Можливо (очікується): ${remainingMm.toFixed(1)} мм (${remainingSharePct}%)&#10;${segScaleText}`
+      : `Добові опади (${tabTitle}): ${precipMmText}${activeSegs > 0 ? ` (${activeSegs}/10 · ${intensityLabel})` : ''}&#10;Середня ймовірність: ${dayAvgPrecip}%&#10;${segScaleText}`;
     const isRightSlot = d === (clampedOffset + 2);
 
     const flaskPopoverBody = (d === 0 && precipMm > 0)
       ? `
-            <div class="pulse-w2-pop-title">Опади сьогодні: ${precipMmFixed} мм (${activeSegs}/9 · ${intensityLabel})</div>
+            <div class="pulse-w2-pop-title">Опади сьогодні: ${precipMmFixed} мм (${activeSegs}/10 · ${intensityLabel})</div>
             <div class="pulse-w2-pop-row"><span class="pulse-w2-pop-dot is-forecast is-zone-${zone}"></span>Добові опади (прогноз): <strong>${precipMmFixed} мм</strong></div>
             <div class="pulse-w2-pop-row"><span class="pulse-w2-pop-tick"></span>Поточні (випало): <strong>${elapsedMm.toFixed(1)} мм</strong> (${elapsedSharePct}%)</div>
             <div class="pulse-w2-pop-row pulse-w2-pop-remaining"><span class="pulse-w2-pop-spacer"></span>Можливо (очікується): <strong>${remainingMm.toFixed(1)} мм</strong> (${remainingSharePct}%)</div>
             <div class="pulse-w2-pop-row pulse-w2-pop-marks">Ймовірність: ${dayAvgPrecip}% • ${segScaleText}</div>
         `
       : `
-            <div class="pulse-w2-pop-title">Добові опади (${tabTitle}): ${precipMmText}${activeSegs > 0 ? ` (${activeSegs}/9 · ${intensityLabel})` : ''}</div>
+            <div class="pulse-w2-pop-title">Добові опади (${tabTitle}): ${precipMmText}${activeSegs > 0 ? ` (${activeSegs}/10 · ${intensityLabel})` : ''}</div>
             <div class="pulse-w2-pop-row">${precipMm > 0 ? `<span class="pulse-w2-pop-dot is-forecast is-zone-${zone}"></span>Добові (прогноз): <strong>${precipMmFixed} мм</strong> • Ймовірн.: ${dayAvgPrecip}%` : `Середня ймовірність: ${dayAvgPrecip}%`}</div>
             <div class="pulse-w2-pop-row pulse-w2-pop-marks">${segScaleText}</div>
         `;
