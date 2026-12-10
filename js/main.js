@@ -17045,9 +17045,10 @@ function getPulseWeatherDayPrecipGauge(precipMm) {
     zone = 1;
     intensityLabel = 'сліди / мряка';
   }
+  const fillPctMap = [0, 18, 25, 33, 44, 56, 67, 78, 89, 100];
   return {
     activeSegs,
-    fillPct: activeSegs > 0 ? Math.round((activeSegs / 9) * 100) : 0,
+    fillPct: fillPctMap[activeSegs] || 0,
     zone,
     intensityLabel
   };

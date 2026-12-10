@@ -18590,22 +18590,22 @@ body.dark-mode .pulse-w2-pop-remaining {
   box-sizing: border-box;
 }
 .pulse-w2-pop-dot.is-forecast {
-  background: #38bdf8;
+  background: #60ccf8;
 }
 body.dark-mode .pulse-w2-pop-dot.is-forecast {
-  background: #38bdf8;
+  background: #7dd3fc;
 }
 .pulse-w2-pop-dot.is-forecast.is-zone-2 {
-  background: #2563eb;
+  background: #0ea5e9;
 }
 body.dark-mode .pulse-w2-pop-dot.is-forecast.is-zone-2 {
-  background: #3b82f6;
+  background: #38bdf8;
 }
 .pulse-w2-pop-dot.is-forecast.is-zone-3 {
-  background: #7c3aed;
+  background: #0369a1;
 }
 body.dark-mode .pulse-w2-pop-dot.is-forecast.is-zone-3 {
-  background: #a78bfa;
+  background: #0284c7;
 }
 .pulse-w2-pop-dot.is-elapsed {
   background: #0369a1;
@@ -18681,22 +18681,22 @@ body.dark-mode .pulse-w2-seg {
   background: rgba(148, 163, 184, 0.18);
 }
 .pulse-w2-seg.is-active.is-zone-1 {
-  background: #38bdf8;
+  background: #60ccf8;
 }
 body.dark-mode .pulse-w2-seg.is-active.is-zone-1 {
-  background: #38bdf8;
+  background: #7dd3fc;
 }
 .pulse-w2-seg.is-active.is-zone-2 {
-  background: #2563eb;
+  background: #0ea5e9;
 }
 body.dark-mode .pulse-w2-seg.is-active.is-zone-2 {
-  background: #3b82f6;
+  background: #38bdf8;
 }
 .pulse-w2-seg.is-active.is-zone-3 {
-  background: #7c3aed;
+  background: #0369a1;
 }
 body.dark-mode .pulse-w2-seg.is-active.is-zone-3 {
-  background: #a78bfa;
+  background: #0284c7;
 }
 
 /* Мінімалістичний індикатор опадів у рядках таблиць («Погодинно» та «По днях»): тонка риска без опадів або струнка 4 px колба у метеорадарних кольорах */
@@ -18747,34 +18747,50 @@ body.dark-mode .pulse-w2-row-flask-track {
 .pulse-w2-row-flask-fill {
   display: block;
   width: 100%;
-  background: #38bdf8;
+  background: #60ccf8;
   transition: height 0.2s ease, background 0.2s ease;
 }
 body.dark-mode .pulse-w2-row-flask-fill {
-  background: #38bdf8;
+  background: #7dd3fc;
 }
 .pulse-w2-row-flask-fill.is-zone-2 {
-  background: #2563eb;
+  background: #0ea5e9;
 }
 body.dark-mode .pulse-w2-row-flask-fill.is-zone-2 {
-  background: #3b82f6;
+  background: #38bdf8;
 }
 .pulse-w2-row-flask-fill.is-zone-3 {
-  background: #7c3aed;
+  background: #0369a1;
 }
 body.dark-mode .pulse-w2-row-flask-fill.is-zone-3 {
-  background: #a78bfa;
+  background: #0284c7;
 }
 .pulse-w2-row-flask-fill.is-daily-grad {
-  background-color: #38bdf8;
-  background-image: linear-gradient(to top, #38bdf8 0%, #38bdf8 24%, #2563eb 56%, #7c3aed 88%, #7c3aed 100%);
+  background-color: #60ccf8;
+  background-image: linear-gradient(
+    to top,
+    #60ccf8 0%,
+    #60ccf8 33.33%,
+    #0ea5e9 33.33%,
+    #0ea5e9 66.66%,
+    #0369a1 66.66%,
+    #0369a1 100%
+  );
   background-size: 100% 18px;
   background-position: center bottom;
   background-repeat: no-repeat;
 }
 body.dark-mode .pulse-w2-row-flask-fill.is-daily-grad {
-  background-color: #38bdf8;
-  background-image: linear-gradient(to top, #38bdf8 0%, #38bdf8 24%, #3b82f6 56%, #a78bfa 88%, #a78bfa 100%);
+  background-color: #7dd3fc;
+  background-image: linear-gradient(
+    to top,
+    #7dd3fc 0%,
+    #7dd3fc 33.33%,
+    #38bdf8 33.33%,
+    #38bdf8 66.66%,
+    #0284c7 66.66%,
+    #0284c7 100%
+  );
 }
 
 /* 3. Кольорове маркування вітру та плавне чергування поривів кожні 5 секунд */
