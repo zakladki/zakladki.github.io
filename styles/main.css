@@ -12633,6 +12633,11 @@ body.dark-mode .cabinet-settings-save-note {
    ========================================================================== */
 .cabinet-login-btn-pulse {
   position: relative !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  gap: 7px;
+  line-height: 1.2 !important;
   background: linear-gradient(135deg, #1e40af 0%, #2563eb 55%, #3b82f6 100%) !important;
   border: 1.5px solid #60a5fa !important;
   color: #ffffff !important;
@@ -12644,6 +12649,15 @@ body.dark-mode .cabinet-settings-save-note {
   z-index: 1;
   overflow: hidden !important;
   cursor: pointer !important;
+}
+
+#btnCabinetTopLogin {
+  padding: 6px 12px !important;
+  gap: 7px !important;
+  border-radius: 8px !important;
+  font-size: 0.85rem !important;
+  line-height: 1 !important;
+  white-space: nowrap;
 }
 
 /* Біжучий світловий відблиск (Shimmer sweep), який постійно привертає увагу ще до наведення мишки */
@@ -12685,12 +12699,37 @@ body.dark-mode .cabinet-settings-save-note {
   }
 }
 
-.cabinet-login-btn-pulse svg {
+.cabinet-login-g-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: #ffffff;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
+  flex-shrink: 0;
+}
+.cabinet-login-g-badge-md {
+  width: 21px;
+  height: 21px;
+}
+.cabinet-login-g-badge-lg {
+  width: 22px;
+  height: 22px;
+}
+.cabinet-login-g-badge svg {
+  display: block;
+  flex-shrink: 0;
+}
+
+.cabinet-login-btn-pulse > svg {
+  display: block;
+  box-sizing: content-box;
   background: #ffffff;
   border-radius: 50%;
-  padding: 1.5px;
+  padding: 2px;
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
-  vertical-align: middle;
   flex-shrink: 0;
 }
 
