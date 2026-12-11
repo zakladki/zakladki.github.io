@@ -23357,9 +23357,27 @@ body.dark-mode .db-op-accent.is-corner-hovered:not(:disabled)::after {
   flex-shrink: 0;
 }
 .db-corner-tip-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
   font-size: 0.74rem;
   color: #e2e8f0;
-  line-height: 1.42;
+  line-height: 1.45;
+}
+.db-op-ico {
+  width: 13px;
+  text-align: center;
+  flex-shrink: 0;
+  font-size: 0.67rem;
+}
+.db-op-ico.is-read {
+  color: #38bdf8;
+}
+.db-op-ico.is-write {
+  color: #34d399;
+}
+.db-op-ico.is-delete {
+  color: #f87171;
 }
 .db-corner-tip-line strong {
   color: #ffffff;

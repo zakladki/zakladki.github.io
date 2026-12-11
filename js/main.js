@@ -6823,7 +6823,7 @@ async function redeemTreasuryPromocode(rawCode, source = 'manual') {
     showQuickToast('База даних ще завантажується. Спробуйте за секунду.', 'warning');
     return false;
   }
-  if (!isAdminUser() && !checkAndIncrementDailyActionLimit()) {
+  if (!checkAndIncrementDailyActionLimit()) {
     return false;
   }
 
@@ -7069,7 +7069,7 @@ async function fetchPublicTreasuryFeedItems(yearKey, limitCount = TREASURY_FEED_
   }
 
   if (!firebaseDb) return { items: [], warning: '' };
-  if (!isAdminUser() && !checkAndIncrementDailyActionLimit()) {
+  if (!checkAndIncrementDailyActionLimit()) {
     return { items: [], warning: 'Досягнуто денний ліміт операцій (100/100).' };
   }
 
@@ -7309,7 +7309,7 @@ async function renderTreasuryModalBody(forceRefresh = false) {
         showQuickToast(`Дані скарбниці щойно оновлювалися. Повторне оновлення можливе за ${formatCooldownRemaining(TREASURY_MANUAL_REFRESH_COOLDOWN_MS - elapsedMs)}`, 'info');
         return;
       }
-      if (!isAdminUser() && !checkAndIncrementDailyActionLimit()) return;
+      if (!checkAndIncrementDailyActionLimit()) return;
       invalidatePublicTreasuryCache();
       lastPublicTreasuryManualRefreshAt = Date.now();
       renderTreasuryModalBody(true);
@@ -9690,7 +9690,7 @@ function renderDashboardTab() {
         showQuickToast(`Перевірка запрошень щойно виконувалася. Наступна можлива за ${formatCooldownRemaining(REFERRAL_REFRESH_COOLDOWN_MS - elapsedMs)}`, 'info');
         return;
       }
-      if (!isAdminUser() && !checkAndIncrementDailyActionLimit()) return;
+      if (!checkAndIncrementDailyActionLimit()) return;
       dashRefreshRefBtn.disabled = true;
       dashRefreshRefBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Перевірка...';
       await syncInviterReferralClaims(true);
@@ -10071,7 +10071,7 @@ async function renderLeaderboardTab(forceRefresh = false) {
           </div>
         </div>
         <div class="d-flex align-items-center gap-2 flex-wrap">
-          <button type="button" class="btn btn-outline-secondary btn-sm db-op-accent" id="btnLbRefresh" title="Оновити дані зрізу" data-db-ops="1||${isAdmin ? '30 сек.' : '5 хв.'}|Перечитує єдиний збережений зріз рейтингу${isAdmin ? '' : ' (рахується в ліміт 100 дій/добу)'}.">
+          <button type="button" class="btn btn-outline-secondary btn-sm db-op-accent" id="btnLbRefresh" title="Оновити дані зрізу" data-db-ops="1||${isAdmin ? '30 сек.' : '5 хв.'}|Перечитує єдиний збережений зріз рейтингу (1 дія з 100).">
             <i class="fas fa-sync-alt me-1"></i> Оновити
           </button>
           ${isAdmin ? `
@@ -10101,7 +10101,7 @@ async function renderLeaderboardTab(forceRefresh = false) {
         showQuickToast(`Таблиця вже оновлювалася нещодавно. Повторне оновлення можливе за ${formatCooldownRemaining(cdMs - elapsedMs)}`, 'info');
         return;
       }
-      if (!isAdmin && !checkAndIncrementDailyActionLimit()) {
+      if (!checkAndIncrementDailyActionLimit()) {
         return;
       }
       renderLeaderboardTab(true);
@@ -24158,7 +24158,7 @@ function initDbOpCornerTooltip() {
   let activeMode = '';
 
   const parseCornerMeta = (btn) => {
-    if (!btn) return { reads: '1', writes: '', cooldown: '', note: 'Пряме звернення до бази Firestore.' };
+    if (!btn) return { reads: '1', writes: '', deletes: '', cooldown: '', note: 'Пряме звернення до бази Firestore.' };
     const direct = btn.getAttribute('data-db-ops');
     if (direct) {
       const parts = String(direct).split('|');
@@ -24166,14 +24166,15 @@ function initDbOpCornerTooltip() {
         reads: (parts[0] || '').trim(),
         writes: (parts[1] || '').trim(),
         cooldown: (parts[2] || '').trim(),
-        note: (parts[3] || '').trim()
+        note: (parts[3] || '').trim(),
+        deletes: (parts[4] || '').trim()
       };
     }
     if (btn.id && DB_OP_ACCENT_META[btn.id]) return DB_OP_ACCENT_META[btn.id];
     if (btn.classList.contains('admin-close-promo-btn')) {
-      return { reads: '2', writes: '2', cooldown: '', note: 'Закриває промокод та повертає невикористаний резерв.' };
+      return { reads: '2', writes: '2', deletes: '', cooldown: '', note: 'Закриває промокод та повертає невикористаний резерв.' };
     }
-    return { reads: '1', writes: '1', cooldown: '', note: 'Пряме звернення до бази Firestore.' };
+    return { reads: '1', writes: '1', deletes: '', cooldown: '', note: 'Пряме звернення до бази Firestore.' };
   };
 
   const hideTip = () => {
@@ -24225,8 +24226,9 @@ function initDbOpCornerTooltip() {
           <span class="db-corner-tip-title"><span class="db-corner-tip-dot"></span> Запити до бази</span>
           ${meta.cooldown ? `<span class="db-corner-tip-cd">Кулдаун: ${escapeHtml(meta.cooldown)}</span>` : ''}
         </div>
-        ${meta.reads ? `<div class="db-corner-tip-line"><span class="db-corner-tip-lbl">Читання:</span> <strong>${escapeHtml(meta.reads)}</strong></div>` : ''}
-        ${meta.writes ? `<div class="db-corner-tip-line"><span class="db-corner-tip-lbl">Запис:</span> <strong>${escapeHtml(meta.writes)}</strong></div>` : ''}
+        ${meta.reads ? `<div class="db-corner-tip-line"><span class="db-op-ico is-read" aria-hidden="true"><i class="fas fa-eye"></i></span><span class="db-corner-tip-lbl">Читання:</span> <strong>${escapeHtml(meta.reads)}</strong></div>` : ''}
+        ${meta.writes ? `<div class="db-corner-tip-line"><span class="db-op-ico is-write" aria-hidden="true"><i class="fas fa-pen"></i></span><span class="db-corner-tip-lbl">Запис:</span> <strong>${escapeHtml(meta.writes)}</strong></div>` : ''}
+        ${meta.deletes ? `<div class="db-corner-tip-line"><span class="db-op-ico is-delete" aria-hidden="true"><i class="fas fa-trash-alt"></i></span><span class="db-corner-tip-lbl">Видалення:</span> <strong>${escapeHtml(meta.deletes)}</strong></div>` : ''}
         ${meta.note ? `<div class="db-corner-tip-note">${escapeHtml(meta.note)}</div>` : ''}
       `;
     }
