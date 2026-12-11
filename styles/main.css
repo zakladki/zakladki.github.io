@@ -7131,6 +7131,7 @@ body.dark-mode .cabinet-header {
 .cabinet-body {
   padding: 12px 16px;
   overflow-y: auto;
+  scrollbar-gutter: stable;
   -webkit-overflow-scrolling: touch;
   flex: 1 1 auto;
   min-height: 0; /* Обов'язково для коректного скролу у flex-контейнері */
@@ -7259,7 +7260,7 @@ body.dark-mode .google-auth-btn:hover {
   background: rgba(0, 0, 0, 0.03);
   border-radius: 10px;
   margin-bottom: 10px;
-  gap: 10px;
+  gap: 12px;
   flex-wrap: wrap;
 }
 body.dark-mode .cabinet-user-bar {
@@ -7269,6 +7270,13 @@ body.dark-mode .cabinet-user-bar {
   display: flex;
   align-items: center;
   gap: 10px;
+  flex: 1 1 0;
+  min-width: 0;
+}
+@media (min-width: 768px) {
+  .cabinet-user-bar {
+    flex-wrap: nowrap;
+  }
 }
 .cabinet-avatar-lg {
   width: 42px;
@@ -7338,10 +7346,11 @@ body.dark-mode .cabinet-logout-compact-btn:hover {
   margin: 1px 0;
 }
 .cabinet-role-badge {
-  font-size: 0.7rem;
+  font-size: 0.71rem;
   font-weight: 800;
   padding: 2px 8px;
-  border-radius: 5px;
+  border-radius: 6px;
+  line-height: 1.35;
   display: inline-flex;
   align-items: center;
   gap: 4px;
@@ -7368,6 +7377,137 @@ body.dark-mode .cabinet-user-email {
   color: #94a3b8;
 }
 
+.cabinet-user-right-stats {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 5px;
+  flex-shrink: 0;
+}
+.cabinet-user-right-stats.is-guest {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+}
+.cabinet-header-stat-box {
+  padding: 4px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border-color, #e2e8f0);
+  background: rgba(255, 255, 255, 0.78);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  justify-content: center;
+  min-width: 82px;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  transition: transform 0.14s ease, border-color 0.14s ease, background-color 0.14s ease;
+  text-align: right;
+  white-space: nowrap;
+}
+.cabinet-header-stat-box:hover {
+  transform: translateY(-1px);
+  border-color: rgba(37, 99, 235, 0.45);
+}
+.cabinet-header-stat-box.is-primary {
+  border-color: rgba(245, 158, 11, 0.52);
+  background: rgba(254, 243, 199, 0.65);
+}
+.cabinet-stat-box-lbl {
+  font-size: 0.65rem;
+  font-weight: 600;
+  color: var(--text-muted, #64748b);
+  line-height: 1.2;
+}
+.cabinet-stat-box-val {
+  font-size: 0.84rem;
+  font-weight: 800;
+  color: var(--text-main, #0f172a);
+  line-height: 1.25;
+}
+.cabinet-header-rank-box {
+  grid-column: 1 / -1;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 10px;
+  text-align: left;
+  min-width: 0;
+  background: rgba(37, 99, 235, 0.08);
+  border-color: rgba(37, 99, 235, 0.28);
+}
+.cabinet-header-rank-box .cabinet-stat-box-lbl {
+  font-size: 0.69rem;
+}
+.cabinet-header-rank-box .cabinet-stat-box-val {
+  color: #1d4ed8;
+}
+.cabinet-header-rank-box.is-top-1 {
+  background: linear-gradient(135deg, rgba(245, 158, 11, 0.18), rgba(217, 119, 6, 0.12));
+  border-color: rgba(245, 158, 11, 0.55);
+}
+.cabinet-header-rank-box.is-top-1 .cabinet-stat-box-val { color: #b45309; }
+.cabinet-header-rank-box.is-top-2 {
+  background: rgba(148, 163, 184, 0.18);
+  border-color: rgba(100, 116, 139, 0.45);
+}
+.cabinet-header-rank-box.is-top-2 .cabinet-stat-box-val { color: #334155; }
+.cabinet-header-rank-box.is-top-3 {
+  background: rgba(180, 83, 9, 0.14);
+  border-color: rgba(180, 83, 9, 0.42);
+}
+.cabinet-header-rank-box.is-top-3 .cabinet-stat-box-val { color: #9a3412; }
+.cabinet-header-rank-box.is-below-min,
+.cabinet-header-rank-box.is-over-100,
+.cabinet-header-rank-box.is-unknown {
+  background: rgba(100, 116, 139, 0.08);
+  border-color: rgba(100, 116, 139, 0.25);
+}
+.cabinet-header-rank-box.is-below-min .cabinet-stat-box-val,
+.cabinet-header-rank-box.is-over-100 .cabinet-stat-box-val {
+  color: #475569;
+}
+body.dark-mode .cabinet-header-stat-box {
+  background: rgba(15, 23, 42, 0.68);
+  border-color: rgba(255, 255, 255, 0.11);
+}
+body.dark-mode .cabinet-header-stat-box.is-primary {
+  border-color: rgba(251, 191, 36, 0.45);
+  background: rgba(245, 158, 11, 0.16);
+}
+body.dark-mode .cabinet-stat-box-lbl {
+  color: #94a3b8;
+}
+body.dark-mode .cabinet-stat-box-val {
+  color: #f8fafc;
+}
+body.dark-mode .cabinet-header-rank-box {
+  background: rgba(59, 130, 246, 0.15);
+  border-color: rgba(96, 165, 250, 0.35);
+}
+body.dark-mode .cabinet-header-rank-box .cabinet-stat-box-val { color: #93c5fd; }
+body.dark-mode .cabinet-header-rank-box.is-top-1 .cabinet-stat-box-val { color: #fcd34d; }
+body.dark-mode .cabinet-header-rank-box.is-top-2 .cabinet-stat-box-val { color: #e2e8f0; }
+body.dark-mode .cabinet-header-rank-box.is-top-3 .cabinet-stat-box-val { color: #fdba74; }
+body.dark-mode .cabinet-header-rank-box.is-below-min .cabinet-stat-box-val,
+body.dark-mode .cabinet-header-rank-box.is-over-100 .cabinet-stat-box-val {
+  color: #cbd5e1;
+}
+
+@media (max-width: 767px) {
+  .cabinet-user-right-stats {
+    width: 100%;
+    gap: 5px;
+  }
+  .cabinet-user-right-stats.is-guest {
+    width: auto;
+  }
+  .cabinet-header-stat-box {
+    min-width: 0;
+    padding: 5px 8px;
+  }
+}
+
 /* Нова організація меню кабінету: кнопка вибору розділу перед назвою обраного */
 .cabinet-section-selector-bar {
   position: relative;
@@ -7383,6 +7523,57 @@ body.dark-mode .cabinet-user-email {
 body.dark-mode .cabinet-section-selector-bar {
   background: rgba(255, 255, 255, 0.04);
   border-color: rgba(255, 255, 255, 0.08);
+}
+
+.cabinet-bar-back-dash {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--border-color, rgba(15, 23, 42, 0.16));
+  background: var(--card-bg, #ffffff);
+  color: var(--text-main, #334155);
+  font-size: 0.78rem;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+.cabinet-bar-back-dash:hover {
+  background: rgba(37, 99, 235, 0.08);
+  border-color: rgba(37, 99, 235, 0.35);
+  color: #1d4ed8;
+}
+body.dark-mode .cabinet-bar-back-dash {
+  background: rgba(15, 23, 42, 0.65);
+  border-color: rgba(255, 255, 255, 0.14);
+  color: #e2e8f0;
+}
+body.dark-mode .cabinet-bar-back-dash:hover {
+  background: rgba(59, 130, 246, 0.18);
+  border-color: rgba(96, 165, 250, 0.45);
+  color: #93c5fd;
+}
+@media (max-width: 520px) {
+  .cabinet-bar-back-dash span {
+    display: none;
+  }
+  .cabinet-bar-back-dash {
+    padding: 5px 8px;
+  }
+}
+
+.cabinet-section-lead {
+  font-size: 0.82rem;
+  color: var(--text-muted, #64748b);
+  margin: 0 0 10px 0;
+  line-height: 1.4;
+}
+body.dark-mode .cabinet-section-lead {
+  color: #94a3b8;
 }
 
 .cabinet-menu-trigger-wrap {
@@ -7434,6 +7625,7 @@ body.dark-mode .cabinet-menu-picker-btn.active {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  min-width: 0;
 }
 .cabinet-selected-tab-indicator:hover {
   background: rgba(0, 0, 0, 0.05);
@@ -7451,6 +7643,8 @@ body.dark-mode .cabinet-selected-tab-indicator:hover {
 }
 .cabinet-tab-badge-title {
   font-weight: 800;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 /* Випадаюче вікно / меню вибору розділів */
@@ -9866,13 +10060,13 @@ body.dark-mode .bm-user-points-badge {
 /* Стилі для розділу «Дашборд» та «Підказки» в Особистому кабінеті */
 .cabinet-points-badge {
   position: relative;
-  font-size: 0.72rem;
+  font-size: 0.71rem;
   font-weight: 700;
   background: rgba(245, 158, 11, 0.12);
   color: #b45309;
-  border: 1px solid rgba(245, 158, 11, 0.3);
-  border-radius: 9999px;
-  padding: 1px 8px;
+  border: 1px solid rgba(245, 158, 11, 0.28);
+  border-radius: 6px;
+  padding: 2px 8px;
   display: inline-flex;
   align-items: center;
   gap: 4px;
@@ -9888,8 +10082,8 @@ body.dark-mode .bm-user-points-badge {
 .cabinet-points-badge.is-roll-ready::after {
   content: '';
   position: absolute;
-  top: -2px;
-  right: -2px;
+  top: -3px;
+  right: -3px;
   width: 7px;
   height: 7px;
   border-radius: 50%;
@@ -9911,13 +10105,14 @@ body.dark-mode .cabinet-points-badge.is-roll-ready::after {
 }
 
 .cabinet-actions-badge {
-  font-size: 0.72rem;
+  font-size: 0.71rem;
   font-weight: 700;
   background: rgba(147, 51, 234, 0.1);
   color: #9333ea;
-  border: 1px solid rgba(147, 51, 234, 0.25);
-  border-radius: 9999px;
-  padding: 1px 7px;
+  border: 1px solid rgba(147, 51, 234, 0.24);
+  border-radius: 6px;
+  padding: 2px 8px;
+  line-height: 1.35;
   display: inline-flex;
   align-items: center;
   gap: 4px;
@@ -21219,26 +21414,27 @@ body.dark-mode .admin-grant-amount {
    ========================================================= */
 .cabinet-status-badge {
   position: relative;
-  font-size: 0.72rem;
+  font-size: 0.71rem;
   font-weight: 700;
-  border-radius: 9999px;
-  padding: 1px 8px;
+  border-radius: 6px;
+  padding: 2px 8px;
   display: inline-flex;
   align-items: center;
   gap: 5px;
   cursor: pointer;
   line-height: 1.35;
-  border: 1px solid rgba(100, 116, 139, 0.28);
-  transition: transform 0.15s ease, border-color 0.15s ease, background-color 0.15s ease;
+  border: 1px solid transparent;
+  transition: transform 0.15s ease, filter 0.15s ease;
 }
 .cabinet-status-badge:hover {
   transform: translateY(-1px);
+  filter: brightness(0.97);
 }
 .cabinet-status-badge.is-upgrade-ready::after {
   content: '';
   position: absolute;
-  top: -2px;
-  right: -2px;
+  top: -3px;
+  right: -3px;
   width: 7px;
   height: 7px;
   border-radius: 50%;
@@ -21249,11 +21445,34 @@ body.dark-mode .admin-grant-amount {
 body.dark-mode .cabinet-status-badge.is-upgrade-ready::after {
   border-color: #0f172a;
 }
-.cabinet-status-lvl {
-  font-size: 0.66rem;
-  font-weight: 800;
-  opacity: 0.85;
+
+.cabinet-level-badge {
+  font-size: 0.71rem;
+  font-weight: 700;
+  border-radius: 6px;
+  padding: 2px 8px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  cursor: pointer;
+  line-height: 1.35;
   font-variant-numeric: tabular-nums;
+  background: rgba(37, 99, 235, 0.1);
+  color: #1d4ed8;
+  border: 1px solid rgba(37, 99, 235, 0.24);
+  transition: transform 0.15s ease, background-color 0.15s ease;
+}
+.cabinet-level-badge:hover {
+  transform: translateY(-1px);
+  background: rgba(37, 99, 235, 0.18);
+}
+body.dark-mode .cabinet-level-badge {
+  background: rgba(59, 130, 246, 0.16);
+  color: #93c5fd;
+  border-color: rgba(96, 165, 250, 0.34);
+}
+body.dark-mode .cabinet-level-badge:hover {
+  background: rgba(59, 130, 246, 0.25);
 }
 
 /* Кольорові ранги статусів (значки в шапці, Дашборді та сітці рівнів) */
@@ -22336,65 +22555,55 @@ body.dark-mode .lb-archive-tag {
   background: rgba(245, 158, 11, 0.16);
 }
 
-.lb-self-card {
+.lb-user-status-line {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 14px;
+  gap: 8px 14px;
   flex-wrap: wrap;
-  padding: 12px 14px;
-  border-radius: 12px;
-  border: 1px solid rgba(59, 130, 246, 0.35);
-  background: linear-gradient(135deg, rgba(59, 130, 246, 0.07) 0%, rgba(16, 185, 129, 0.04) 100%);
-  margin-bottom: 12px;
+  padding: 4px 2px;
+  font-size: 0.78rem;
+  color: var(--text-muted, #64748b);
 }
-body.dark-mode .lb-self-card {
-  border-color: rgba(96, 165, 250, 0.38);
-  background: linear-gradient(135deg, rgba(37, 99, 235, 0.16) 0%, rgba(30, 41, 59, 0.92) 100%);
-}
-
-.lb-self-left {
-  display: flex;
+.lb-user-status-pos,
+.lb-user-status-vis {
+  display: inline-flex;
   align-items: center;
-  gap: 12px;
-  min-width: 0;
-  flex: 1;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+.lb-user-status-line strong {
+  color: var(--text-main, #0f172a);
+}
+body.dark-mode .lb-user-status-line {
+  color: #94a3b8;
+}
+body.dark-mode .lb-user-status-line strong {
+  color: #f8fafc;
 }
 
-.lb-self-rank {
-  min-width: 44px;
-  height: 44px;
-  padding: 0 8px;
-  border-radius: 10px;
-  background: #2563eb;
-  color: #ffffff;
-  font-size: 0.92rem;
-  font-weight: 800;
+.lb-rank-inline-pill {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  flex-shrink: 0;
+  min-width: 28px;
+  padding: 1px 7px;
+  border-radius: 6px;
+  background: #2563eb;
+  color: #ffffff;
+  font-size: 0.74rem;
+  font-weight: 800;
   font-variant-numeric: tabular-nums;
 }
-.lb-self-rank.is-top-1 { background: linear-gradient(135deg, #f59e0b, #d97706); }
-.lb-self-rank.is-top-2 { background: linear-gradient(135deg, #94a3b8, #64748b); }
-.lb-self-rank.is-top-3 { background: linear-gradient(135deg, #d97706, #92400e); }
-.lb-self-rank.is-unranked {
-  background: rgba(100, 116, 139, 0.16);
-  color: #475569;
-  font-size: 0.78rem;
-  border: 1px dashed rgba(100, 116, 139, 0.45);
-}
-body.dark-mode .lb-self-rank.is-unranked {
-  background: rgba(148, 163, 184, 0.15);
-  color: #cbd5e1;
-  border-color: rgba(148, 163, 184, 0.35);
-}
+.lb-rank-inline-pill.is-top-1 { background: linear-gradient(135deg, #f59e0b, #d97706); }
+.lb-rank-inline-pill.is-top-2 { background: linear-gradient(135deg, #94a3b8, #64748b); }
+.lb-rank-inline-pill.is-top-3 { background: linear-gradient(135deg, #d97706, #92400e); }
+
 .lb-min-hint {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  font-size: 0.72rem;
+  font-size: 0.75rem;
   color: #b45309;
   font-weight: 600;
 }
@@ -22402,118 +22611,18 @@ body.dark-mode .lb-min-hint {
   color: #fbbf24;
 }
 
-.lb-self-info {
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.lb-self-name-line {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-  font-size: 0.92rem;
-  color: var(--text-main, #0f172a);
-}
-body.dark-mode .lb-self-name-line {
-  color: #f8fafc;
-}
-
-.lb-privacy-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  font-size: 0.68rem;
-  font-weight: 700;
-  padding: 2px 7px;
-  border-radius: 6px;
-}
-.lb-privacy-pill.is-public {
-  background: rgba(16, 185, 129, 0.12);
-  color: #059669;
-}
-.lb-privacy-pill.is-anon {
-  background: rgba(100, 116, 139, 0.14);
-  color: #475569;
-}
-body.dark-mode .lb-privacy-pill.is-public {
-  color: #34d399;
-}
-body.dark-mode .lb-privacy-pill.is-anon {
-  color: #cbd5e1;
-}
-
-.lb-self-sub {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-  font-size: 0.74rem;
-  color: var(--text-muted, #64748b);
-}
-body.dark-mode .lb-self-sub {
-  color: #94a3b8;
-}
-
 .lb-privacy-link {
   border: none;
   background: transparent;
   padding: 0;
   color: #2563eb;
-  font-size: 0.73rem;
+  font-size: 0.76rem;
   font-weight: 700;
   text-decoration: underline;
   cursor: pointer;
 }
 body.dark-mode .lb-privacy-link {
   color: #60a5fa;
-}
-
-.lb-self-scores {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-shrink: 0;
-}
-
-.lb-self-score-box {
-  padding: 6px 10px;
-  border-radius: 8px;
-  border: 1px solid var(--border-color, #e2e8f0);
-  background: rgba(255, 255, 255, 0.72);
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  font-variant-numeric: tabular-nums;
-}
-.lb-self-score-box.is-primary {
-  border-color: rgba(245, 158, 11, 0.45);
-  background: rgba(254, 243, 199, 0.55);
-}
-.lb-self-score-box span {
-  font-size: 0.67rem;
-  color: var(--text-muted, #64748b);
-}
-.lb-self-score-box strong {
-  font-size: 0.86rem;
-  font-weight: 800;
-  color: var(--text-main, #0f172a);
-}
-body.dark-mode .lb-self-score-box {
-  background: rgba(15, 23, 42, 0.65);
-  border-color: rgba(255, 255, 255, 0.1);
-}
-body.dark-mode .lb-self-score-box.is-primary {
-  border-color: rgba(251, 191, 36, 0.45);
-  background: rgba(245, 158, 11, 0.15);
-}
-body.dark-mode .lb-self-score-box span {
-  color: #94a3b8;
-}
-body.dark-mode .lb-self-score-box strong {
-  color: #f8fafc;
 }
 
 .lb-guest-banner {
@@ -22888,14 +22997,6 @@ body.dark-mode .lb-col-score strong small {
   .lb-col-score.is-year { grid-area: year; }
   .lb-col-score.is-all { grid-area: total; }
   .lb-col-score .lb-col-sub-lbl { display: block; }
-  .lb-self-scores {
-    width: 100%;
-    justify-content: space-between;
-  }
-  .lb-self-score-box {
-    flex: 1;
-    align-items: flex-start;
-  }
 }
 
 .lb-snapshot-strip {
