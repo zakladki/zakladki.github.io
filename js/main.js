@@ -7500,10 +7500,11 @@ function normalizeLeaderboardSnapshotDoc(raw) {
   const archivedYears = Array.isArray(raw.archivedYears)
     ? Array.from(new Set(raw.archivedYears.map(y => String(y || '').trim()).filter(y => /^\d{4}$/.test(y)))).sort((a, b) => b.localeCompare(a))
     : [];
+  const cleanPeriodLabel = String(raw.periodLabel || 'Поточний зріз рейтингу').replace(/ТОП-\d+/g, 'ТОП');
   return {
     year: String(raw.year || getCurrentCubesYearKey()),
     mode: raw.mode === 'full' ? 'full' : 'quick',
-    periodLabel: String(raw.periodLabel || 'Поточний зріз рейтингу'),
+    periodLabel: cleanPeriodLabel,
     generatedAt: String(raw.generatedAt || ''),
     archivedAt: String(raw.archivedAt || ''),
     isArchive: Boolean(raw.isArchive),
@@ -7868,7 +7869,7 @@ async function generateLeaderboardSnapshot({ mode = 'quick', periodLabel = '' } 
   const todayDdMm = `${String(new Date().getDate()).padStart(2, '0')}.${String(new Date().getMonth() + 1).padStart(2, '0')}`;
   const defaultLabel = safeMode === 'full'
     ? `Повний звіт (${curYear}: 01.01 - ${todayDdMm} та за весь час)`
-    : `Оперативний ТОП-${LEADERBOARD_FETCH_LIMIT} (${curYear} + весь час)`;
+    : `Оперативний ТОП (${curYear} + весь час)`;
 
   const snapshotPayload = {
     year: curYear,
@@ -8769,16 +8770,16 @@ function computeUserLeaderboardHeaderRank(sortMode = 'year', period = 'current')
         rankNum: -1,
         yearEarned,
         totalEarned,
-        title: `Для рейтингу потрібно від ${LEADERBOARD_MIN_CUBES_THRESHOLD} куб. (натисніть, щоб відкрити ТОП-100)`
+        title: `Для рейтингу потрібно від ${LEADERBOARD_MIN_CUBES_THRESHOLD} куб. (натисніть, щоб відкрити рейтинг)`
       };
     }
     return {
-      label: 'ТОП-100',
+      label: 'Відкрити',
       state: 'unknown',
       rankNum: -1,
       yearEarned,
       totalEarned,
-      title: 'Натисніть, щоб дізнатися своє місце в ТОП-100'
+      title: 'Натисніть, щоб дізнатися своє місце в рейтингу'
     };
   }
 
@@ -8817,15 +8818,15 @@ function computeUserLeaderboardHeaderRank(sortMode = 'year', period = 'current')
   }
 
   return {
-    label: safePeriod !== 'current' ? '—' : '100+',
+    label: safePeriod !== 'current' ? '—' : 'Поза ТОП',
     state: 'over-100',
     rankNum: -1,
     yearEarned: shownYear,
     totalEarned: shownTotal,
     periodLabel: safePeriod !== 'current' ? `Архів ${displayYear}` : 'Місце в ТОП',
     title: safePeriod !== 'current'
-      ? `Поза ТОП-${LEADERBOARD_FETCH_LIMIT} архіву ${displayYear}`
-      : `Поза поточним ТОП-${LEADERBOARD_FETCH_LIMIT}`
+      ? `Поза рейтингом архіву ${displayYear}`
+      : 'Поза поточним рейтингом'
   };
 }
 
@@ -8906,9 +8907,9 @@ function renderUserCabinetContent() {
     },
     {
       id: 'leaderboard',
-      name: `Рейтинг активності (ТОП-${LEADERBOARD_FETCH_LIMIT})`,
+      name: 'Рейтинг активності',
       icon: '<i class="fas fa-trophy text-warning"></i>',
-      desc: 'ТОП-100 учасників за поточний рік та за весь час'
+      desc: 'ТОП за поточний рік та за весь час'
     },
     {
       id: 'hints',
@@ -8970,7 +8971,7 @@ function renderUserCabinetContent() {
               </button>
               <button type="button" class="cabinet-level-badge" id="btnCabinetLevelBadge" title="Рівень досвіду ${statusState.expInfo.expLevel} із ${MAX_USER_EXPERIENCE_LEVEL}. Натисніть, щоб відкрити шкалу рівнів">
                 <i class="fas fa-layer-group"></i>
-                <span>Рів. ${statusState.expInfo.expLevel}/${MAX_USER_EXPERIENCE_LEVEL}</span>
+                <span>Lv.${statusState.expInfo.expLevel}/${MAX_USER_EXPERIENCE_LEVEL}</span>
               </button>
               <button type="button" class="cabinet-points-badge ${canRollCubesToday() ? 'is-roll-ready' : ''}" id="btnCabinetPointsBadge" title="${canRollCubesToday() ? 'Доступний щоденний кидок кубика! Натисніть' : 'Ваші куби активності. Натисніть для кидка та перегляду циклу'}">
                 <i class="fas fa-cubes text-warning"></i> <span class="cabinet-points-val">${userCubes}</span> кубів
@@ -9121,7 +9122,7 @@ function renderUserCabinetContent() {
         if (anchor) {
           anchor.scrollIntoView({ behavior: 'smooth', block: 'center' });
         } else {
-          showQuickToast(headerRankBtn.getAttribute('title') || 'Вас немає у поточному ТОП-100', 'info');
+          showQuickToast(headerRankBtn.getAttribute('title') || 'Вас немає у поточному рейтингу', 'info');
         }
       }
     };
@@ -9394,7 +9395,7 @@ function renderDashboardTab() {
                 </div>
                 <span class="dash-level-progress-label">
                   ${statusState.expInfo.nextThreshold !== null
-                    ? `До Рівня ${statusState.expInfo.expLevel + 1}: ще ${statusState.expInfo.cubesToNext.toLocaleString('uk-UA')} куб.${statusState.nextStatus && !statusState.canUpgradeNow ? ` · Наст. статус: Рів. ${statusState.nextStatus.minLevel}` : ''}`
+                    ? `До Рівня ${statusState.expInfo.expLevel + 1}: ще ${statusState.expInfo.cubesToNext.toLocaleString('uk-UA')} куб.${statusState.nextStatus && !statusState.canUpgradeNow ? ` · Наст. статус: Lv.${statusState.nextStatus.minLevel}` : ''}`
                     : `Максимальний рівень (${LEVEL_100_THRESHOLDS[MAX_USER_EXPERIENCE_LEVEL - 1].toLocaleString('uk-UA')}+)`}
                 </span>
               </div>
@@ -9455,7 +9456,7 @@ function renderDashboardTab() {
             <div class="action-btn-icon"><i class="fas fa-trophy"></i></div>
             <div class="action-btn-text">
               <span class="action-btn-title">Рейтинг активності</span>
-              <span class="action-btn-sub">ТОП-100 року та за весь час</span>
+              <span class="action-btn-sub">ТОП за рік та за весь час</span>
             </div>
           </button>
 
@@ -9793,7 +9794,7 @@ function renderLevelsAndStatusesTab() {
         `;
       } else {
         const missingParts = [];
-        if (!state.hasRequiredExp) missingParts.push(`Рів. ${cfg.minLevel} (ще ${state.expMissing.toLocaleString('uk-UA')})`);
+        if (!state.hasRequiredExp) missingParts.push(`Lv.${cfg.minLevel} (ще ${state.expMissing.toLocaleString('uk-UA')})`);
         if (!state.hasEnoughCubes) missingParts.push(`ще ${state.cubesMissing.toLocaleString('uk-UA')} у гаманці`);
         actionCellHtml = `<span class="level-row-state is-next">${missingParts.join(' · ')}</span>`;
       }
@@ -9841,7 +9842,7 @@ function renderLevelsAndStatusesTab() {
     const milestone = USER_LEVELS_CONFIG.find(s => s.minLevel === lvlNum);
     return `
       <div class="level100-cell ${isReached ? 'is-reached' : ''} ${isCurrentLvl ? 'is-current-lvl' : ''} ${milestone ? 'is-milestone' : ''}" title="${milestone ? `Статус: ${milestone.name} (${milestone.upgradeCost} куб.)` : `Рівень ${lvlNum}: ${thr.toLocaleString('uk-UA')} кубів досвіду`}">
-        <span class="level100-num">Р.${lvlNum}${milestone ? ' ★' : ''}</span>
+        <span class="level100-num">Lv.${lvlNum}${milestone ? ' ★' : ''}</span>
         <span class="level100-thr">${thr.toLocaleString('uk-UA')}</span>
       </div>
     `;
@@ -9976,7 +9977,7 @@ function renderLevelsAndStatusesTab() {
   }
 }
 
-// 0.06 Вкладка: Рейтинг активності (ТОП-100 року та за весь час з єдиного зрізу)
+// 0.06 Вкладка: Рейтинг активності (ТОП за рік та за весь час з єдиного зрізу)
 async function renderLeaderboardTab(forceRefresh = false) {
   const container = document.getElementById('cabinetTabContent');
   if (!container) return;
@@ -10023,8 +10024,8 @@ async function renderLeaderboardTab(forceRefresh = false) {
             <i class="fas fa-sync-alt me-1"></i> Оновити
           </button>
           ${isAdmin ? `
-            <button type="button" class="btn btn-sm btn-outline-primary font-weight-bold admin-ctrl-accent db-op-accent" id="btnAdminQuickSnapshotLb" title="Оновити єдиний зріз ТОП-100 (до ~201 читання і 1 запис)">
-              <i class="fas fa-bolt me-1"></i> Оновити ТОП-100
+            <button type="button" class="btn btn-sm btn-outline-primary font-weight-bold admin-ctrl-accent db-op-accent" id="btnAdminQuickSnapshotLb" title="Оновити єдиний зріз рейтингу (до ~201 читання і 1 запис)">
+              <i class="fas fa-bolt me-1"></i> Оновити ТОП
             </button>
             <button type="button" class="btn btn-sm btn-outline-secondary admin-ctrl-accent" id="btnAdminOpenStatsTab" title="Перейти до панелі звітів у Адмінці">
               <i class="fas fa-sliders-h me-1"></i> Звіти в адмінці
@@ -10076,7 +10077,7 @@ async function renderLeaderboardTab(forceRefresh = false) {
       try {
         const snap = await generateLeaderboardSnapshot({ mode: 'quick' });
         currentLeaderboardPeriod = 'current';
-        showQuickToast(`Зріз рейтингу оновлено (ТОП-${snap.topAll.length}, витрачено ~${snap.readsSpent} читань).`, 'success');
+        showQuickToast(`Зріз рейтингу оновлено (${snap.topAll.length} учасн., витрачено ~${snap.readsSpent} читань).`, 'success');
         renderLeaderboardTab(false);
       } catch (err) {
         if (err && err.message === 'COOLDOWN') {
@@ -10086,7 +10087,7 @@ async function renderLeaderboardTab(forceRefresh = false) {
         }
         if (document.body.contains(adminQuickBtn)) {
           adminQuickBtn.disabled = false;
-          adminQuickBtn.innerHTML = '<i class="fas fa-bolt me-1"></i> Оновити ТОП-100';
+          adminQuickBtn.innerHTML = '<i class="fas fa-bolt me-1"></i> Оновити ТОП';
         }
       }
     };
@@ -10158,26 +10159,19 @@ async function renderLeaderboardTab(forceRefresh = false) {
       <div class="lb-user-status-pos">
         ${selfIdx >= 0 ? `
           <span class="lb-rank-inline-pill ${selfIdx < 3 ? `is-top-${selfIdx + 1}` : ''}">#${selfIdx + 1}</span>
-          <span>Ваше місце в ${isArchive ? `архіві ${escapeHtml(displayYear)}` : 'ТОП-100'}: <strong>#${selfIdx + 1} із ${rows.length}</strong></span>
+          <span>Ваше місце в ${isArchive ? `архіві ${escapeHtml(displayYear)}` : 'рейтингу'}: <strong>#${selfIdx + 1} із ${rows.length}</strong></span>
           ${selfIdx >= 5 ? `<button type="button" class="lb-privacy-link" id="btnLbJumpSelf">Показати рядок ↓</button>` : ''}
         ` : (selfBelowMin
           ? `<span class="lb-min-hint"><i class="fas fa-info-circle"></i> Для входу в рейтинг потрібно від ${LEADERBOARD_MIN_CUBES_THRESHOLD} куб. (вам ще ${selfNeededCubes} куб.)</span>`
           : (isArchive
-            ? `<span>У архіві ${escapeHtml(displayYear)} року ви поза ТОП-${LEADERBOARD_FETCH_LIMIT}.</span>`
-            : `<span>Ваше місце: <strong>100+</strong> (поза поточним ТОП-${LEADERBOARD_FETCH_LIMIT}).</span>`))}
+            ? `<span>У архіві ${escapeHtml(displayYear)} року ви поза рейтингом.</span>`
+            : `<span>Ваше місце: <strong>поза поточним рейтингом</strong>.</span>`))}
       </div>
-      ${!isArchive ? `
-        <div class="lb-user-status-vis">
-          <span>Видимість: <strong>${selfCardIsAnon ? 'Анонімно' : 'Публічне ім\'я'}</strong></span>
-          <span aria-hidden="true">·</span>
-          <button type="button" class="lb-privacy-link" id="btnLbGoSettings">Змінити</button>
-        </div>
-      ` : ''}
     </div>
   ` : `
     <div class="lb-guest-banner">
       <div>
-        <strong>Хочете потрапити в ТОП-${LEADERBOARD_FETCH_LIMIT} року?</strong>
+        <strong>Хочете потрапити в рейтинг активності?</strong>
         <div class="small text-muted">Увійдіть через Google, зберіть від ${LEADERBOARD_MIN_CUBES_THRESHOLD} куб. активності та змагайтеся з іншими учасниками (за бажанням можна приховати ім'я під кодом «Анонім»).</div>
       </div>
       <button type="button" class="btn btn-primary btn-sm font-weight-bold" id="btnLbGuestLogin">Увійти</button>
@@ -10223,7 +10217,7 @@ async function renderLeaderboardTab(forceRefresh = false) {
         <h6>${snapshot ? `У цьому списку поки що немає учасників від ${LEADERBOARD_MIN_CUBES_THRESHOLD} куб.` : (isArchive ? `Архів за ${escapeHtml(displayYear)} рік не знайдено` : 'Зріз рейтингу ще не сформовано')}</h6>
         <p class="mb-0">${snapshot
           ? `Для потрапляння до рейтингу потрібно набрати щонайменше ${LEADERBOARD_MIN_CUBES_THRESHOLD} куб. активності.`
-          : (isAdmin ? 'Натисніть «Оновити ТОП-100» вгорі або перейдіть у «Звіти в адмінці», щоб створити знімок таблиці.' : 'Адміністратор періодично оновлює загальний зріз рейтингу. Зазирніть трохи згодом!')}</p>
+          : (isAdmin ? 'Натисніть «Оновити ТОП» вгорі або перейдіть у «Звіти в адмінці», щоб створити знімок таблиці.' : 'Адміністратор періодично оновлює загальний зріз рейтингу. Зазирніть трохи згодом!')}</p>
       </div>
     `
     : `
@@ -10274,7 +10268,7 @@ async function renderLeaderboardTab(forceRefresh = false) {
                   </span>
                 </div>
                 <div class="lb-col-level ${safeMode === 'level' ? 'is-active-col' : ''}">
-                  <span class="lb-lvl-tag">Рів. ${row.expLevel}</span>
+                  <span class="lb-lvl-tag">Lv.${row.expLevel}</span>
                 </div>
                 <div class="lb-col-score is-year ${safeMode === 'year' ? 'is-active-col' : ''}">
                   <strong>${row.cubesYearEarned.toLocaleString('uk-UA')} <small>куб.</small></strong>
@@ -10298,7 +10292,16 @@ async function renderLeaderboardTab(forceRefresh = false) {
     ${listHtml}
     <div class="cabinet-levels-note mt-3">
       <i class="fas fa-award"></i>
-      <span><strong>${isArchive ? `Архів ${escapeHtml(displayYear)} року:` : 'Річні підсумки:'}</strong> ${isArchive ? `це зафіксований підсумковий зріз за ${escapeHtml(displayYear)} рік (зберігається в пам'яті вашого браузера без зайвих звернень до бази).` : `рейтинг ${curYear} року враховує всі куби з 1 січня до 31 грудня (витрати на статуси не зменшують позицію). Натискайте на заголовки колонок для сортування таблиці (0 читань бази).`}</span>
+      <div class="lb-footer-note-body">
+        <div><strong>${isArchive ? `Архів ${escapeHtml(displayYear)} року:` : 'Річні підсумки:'}</strong> ${isArchive ? `це зафіксований підсумковий зріз за ${escapeHtml(displayYear)} рік (зберігається в пам'яті вашого браузера без зайвих звернень до бази).` : `рейтинг ${curYear} року враховує всі куби з 1 січня до 31 грудня (витрати на статуси не зменшують позицію). Натискайте на заголовки колонок для сортування таблиці (0 читань бази).`}</div>
+        ${currentUser && selfPayload && !isArchive ? `
+          <div class="lb-footer-vis-note">
+            <span>Видимість вашого профілю в таблиці: <strong>${selfCardIsAnon ? 'Анонімно' : 'Публічне ім\'я'}</strong></span>
+            <span aria-hidden="true">·</span>
+            <button type="button" class="lb-privacy-link" id="btnLbGoSettings">Змінити в налаштуваннях</button>
+          </div>
+        ` : ''}
+      </div>
     </div>
   `;
 
@@ -10704,7 +10707,7 @@ function renderHintsTab() {
           </p>
           <ul class="cabinet-first-cubes-list mb-0">
             <li>
-              <strong>Шкала 1-${MAX_USER_EXPERIENCE_LEVEL} без пропусків</strong> - кожен рівень від 1 до ${MAX_USER_EXPERIENCE_LEVEL}-го (1 -> 2 -> 3 -> 4...) відкривається поступово від накопичених кубів: перші 10 рівнів - за ~1.5-2 місяці (Рів. 2 = 25, Рів. 10 = 400 кубів), <strong>50-й рівень</strong> (15 000 кубів) - приблизно на 5 років, а <strong>80-й («Титан», 37 000)</strong> і <strong>100-й («Абсолют», 60 000)</strong> - на 12-20 років активності.
+              <strong>Шкала 1-${MAX_USER_EXPERIENCE_LEVEL} без пропусків</strong> - кожен рівень від 1 до ${MAX_USER_EXPERIENCE_LEVEL}-го (1 -> 2 -> 3 -> 4...) відкривається поступово від накопичених кубів: перші 10 рівнів - за ~1.5-2 місяці (Lv.2 = 25, Lv.10 = 400 кубів), <strong>50-й рівень</strong> (15 000 кубів) - приблизно на 5 років, а <strong>80-й («Титан», 37 000)</strong> і <strong>100-й («Абсолют», 60 000)</strong> - на 12-20 років активності.
             </li>
             <li>
               <strong>18 статусів на ключових віхах</strong> - звання змінюються на важливих рубежах (1, 2, 4, 7, 10, 15...50 і далі кожні 10 рівнів: 60, 70, 80, 90, 100) без перескакувань. Між віхами ваш поточний рівень продовжує зростати щодня, а коли стане доступним новий статус - з'явиться сповіщення й зелений індикатор.
@@ -13810,7 +13813,7 @@ async function renderAdminStatsPanel(container, forceRefresh = false) {
     }
     return rows.slice(0, 5).map((r, i) => `
       <div class="admin-stats-preview-row">
-        <span class="text-truncate"><strong>#${i + 1}</strong> ${escapeHtml(r.displayLabel)} <span class="text-muted">(Рів. ${r.expLevel})</span></span>
+        <span class="text-truncate"><strong>#${i + 1}</strong> ${escapeHtml(r.displayLabel)} <span class="text-muted">(Lv.${r.expLevel})</span></span>
         <strong class="flex-shrink-0">${(Number(r[scoreKey]) || 0).toLocaleString('uk-UA')} куб.</strong>
       </div>
     `).join('');
@@ -13872,18 +13875,18 @@ async function renderAdminStatsPanel(container, forceRefresh = false) {
     <div class="admin-treasury-forms-grid">
       <div class="admin-treasury-card">
         <div class="d-flex align-items-center justify-content-between flex-wrap gap-2">
-          <h6 class="admin-treasury-card-title mb-0"><i class="fas fa-bolt text-success"></i> Оперативний ТОП-100</h6>
+          <h6 class="admin-treasury-card-title mb-0"><i class="fas fa-bolt text-success"></i> Оперативний ТОП</h6>
           <span class="admin-stats-cost-badge is-eco"><i class="fas fa-leaf"></i> до ~201 чит. + 1 зап.</span>
         </div>
         <p class="small text-muted mb-1">
-          Бере лише верхівку активних лідерів (від ${LEADERBOARD_MIN_CUBES_THRESHOLD} куб. за ${escapeHtml(curYear)} рік та за весь час, без стартових входів - до 100). Інтервал оновлення - 60 сек.
+          Бере лише верхівку активних лідерів (від ${LEADERBOARD_MIN_CUBES_THRESHOLD} куб. за ${escapeHtml(curYear)} рік та за весь час, без стартових входів). Інтервал оновлення - 60 сек.
         </p>
         <div class="admin-treasury-field">
           <label>Підпис таблиці на сайті</label>
-          <input type="text" id="adminQuickSnapLabel" class="form-control form-control-sm" value="Оперативний ТОП-${LEADERBOARD_FETCH_LIMIT} (${escapeHtml(curYear)} + весь час)" maxlength="80">
+          <input type="text" id="adminQuickSnapLabel" class="form-control form-control-sm" value="Оперативний ТОП (${escapeHtml(curYear)} + весь час)" maxlength="80">
         </div>
-        <button type="button" class="btn btn-success btn-sm font-weight-bold w-100 mt-auto admin-ctrl-accent db-op-accent" id="btnAdminBuildQuickSnap" title="Оновити єдиний зріз ТОП-100 (до ~201 читання і 1 запис)">
-          <i class="fas fa-bolt mr-1"></i> Оновити ТОП-100
+        <button type="button" class="btn btn-success btn-sm font-weight-bold w-100 mt-auto admin-ctrl-accent db-op-accent" id="btnAdminBuildQuickSnap" title="Оновити єдиний зріз рейтингу (до ~201 читання і 1 запис)">
+          <i class="fas fa-bolt mr-1"></i> Оновити ТОП
         </button>
       </div>
 
@@ -14080,7 +14083,7 @@ async function renderAdminStatsPanel(container, forceRefresh = false) {
       try {
         const label = quickLabelInput ? quickLabelInput.value.trim() : '';
         const newSnap = await generateLeaderboardSnapshot({ mode: 'quick', periodLabel: label });
-        showQuickToast(`Оперативний ТОП-100 оновлено (~${newSnap.readsSpent} чит., 1 зап.).`, 'success');
+        showQuickToast(`Оперативний ТОП оновлено (~${newSnap.readsSpent} чит., 1 зап.).`, 'success');
         renderAdminStatsPanel(container, false);
       } catch (err) {
         if (err && err.message === 'COOLDOWN') {
@@ -14090,7 +14093,7 @@ async function renderAdminStatsPanel(container, forceRefresh = false) {
         }
         if (document.body.contains(quickBtn)) {
           quickBtn.disabled = false;
-          quickBtn.innerHTML = '<i class="fas fa-bolt mr-1"></i> Оновити ТОП-100';
+          quickBtn.innerHTML = '<i class="fas fa-bolt mr-1"></i> Оновити ТОП';
         }
       }
     };
