@@ -5786,6 +5786,7 @@ const LEADERBOARD_QUICK_YEAR_LIMIT = 100;
 const LEADERBOARD_QUICK_TOTAL_LIMIT = 100;
 const LEADERBOARD_CACHE_STORAGE_KEY = 'topz_lb_snapshot_v1';
 const LEADERBOARD_ARCHIVE_STORAGE_PREFIX = 'topz_lb_archive_v1_';
+const LEADERBOARD_MANUAL_REFRESH_AT_KEY = 'topz_lb_manual_refresh_at_v1';
 const LEADERBOARD_MANUAL_REFRESH_COOLDOWN_MS = 5 * 60 * 1000;
 const ADMIN_QUICK_SNAPSHOT_COOLDOWN_MS = 60 * 1000;
 const ADMIN_FULL_SNAPSHOT_COOLDOWN_MS = 5 * 60 * 1000;
@@ -5876,6 +5877,25 @@ function markReferralRefreshedNow(uid) {
       localStorage.setItem(`${REFERRAL_REFRESH_AT_PREFIX}${uid}`, String(now));
     } catch (e) {}
   }
+}
+
+function getLastLeaderboardManualRefreshAt() {
+  let storedTs = 0;
+  try {
+    storedTs = Number(localStorage.getItem(LEADERBOARD_MANUAL_REFRESH_AT_KEY)) || 0;
+  } catch (e) {}
+  return Math.max(leaderboardCache.lastManualRefreshAt || 0, storedTs);
+}
+
+function markLeaderboardManualRefreshedNow(ts = Date.now()) {
+  leaderboardCache.lastManualRefreshAt = ts;
+  try {
+    localStorage.setItem(LEADERBOARD_MANUAL_REFRESH_AT_KEY, String(ts));
+  } catch (e) {}
+}
+
+function getLeaderboardManualRefreshCooldownMs() {
+  return isAdminUser() ? ADMIN_STATS_CHECK_COOLDOWN_MS : LEADERBOARD_MANUAL_REFRESH_COOLDOWN_MS;
 }
 
 function getLastPublicTreasuryRefreshAt() {
@@ -6803,6 +6823,9 @@ async function redeemTreasuryPromocode(rawCode, source = 'manual') {
     showQuickToast('База даних ще завантажується. Спробуйте за секунду.', 'warning');
     return false;
   }
+  if (!isAdminUser() && !checkAndIncrementDailyActionLimit()) {
+    return false;
+  }
 
   const promoRef = firebaseDb.collection('cube_promocodes').doc(code);
   const claimId = `${code}_${currentUser.uid}`;
@@ -7046,6 +7069,9 @@ async function fetchPublicTreasuryFeedItems(yearKey, limitCount = TREASURY_FEED_
   }
 
   if (!firebaseDb) return { items: [], warning: '' };
+  if (!isAdminUser() && !checkAndIncrementDailyActionLimit()) {
+    return { items: [], warning: 'Досягнуто денний ліміт операцій (100/100).' };
+  }
 
   try {
     const [ledgerSnap, claimsSnap] = await Promise.all([
@@ -7283,6 +7309,7 @@ async function renderTreasuryModalBody(forceRefresh = false) {
         showQuickToast(`Дані скарбниці щойно оновлювалися. Повторне оновлення можливе за ${formatCooldownRemaining(TREASURY_MANUAL_REFRESH_COOLDOWN_MS - elapsedMs)}`, 'info');
         return;
       }
+      if (!isAdminUser() && !checkAndIncrementDailyActionLimit()) return;
       invalidatePublicTreasuryCache();
       lastPublicTreasuryManualRefreshAt = Date.now();
       renderTreasuryModalBody(true);
@@ -7583,8 +7610,9 @@ async function fetchLeaderboardEntries(mode = 'year', forceRefresh = false, peri
           rulesDenied: false
         };
       }
-      const lastManual = leaderboardCache.lastManualRefreshAt || 0;
-      if (!isAdmin && lastManual && (now - lastManual < LEADERBOARD_MANUAL_REFRESH_COOLDOWN_MS)) {
+      const lastManual = getLastLeaderboardManualRefreshAt();
+      const cdMs = getLeaderboardManualRefreshCooldownMs();
+      if (lastManual && (now - lastManual < cdMs)) {
         return {
           rows: sortSnapshotRowsByMode(cachedArchive.snapshot, safeMode),
           snapshot: cachedArchive.snapshot,
@@ -7594,6 +7622,7 @@ async function fetchLeaderboardEntries(mode = 'year', forceRefresh = false, peri
           archivedYears: getKnownArchivedYears(),
           fromCache: true,
           cooldownActive: true,
+          cooldownRemainingMs: cdMs - (now - lastManual),
           rulesDenied: false
         };
       }
@@ -7640,7 +7669,7 @@ async function fetchLeaderboardEntries(mode = 'year', forceRefresh = false, peri
         writeStoredLeaderboardArchive(safePeriod, { year: safePeriod, snapshot, fetchedAt: now });
       }
       if (forceRefresh) {
-        leaderboardCache.lastManualRefreshAt = now;
+        markLeaderboardManualRefreshedNow(now);
       }
       return {
         rows: sortSnapshotRowsByMode(snapshot, safeMode),
@@ -7672,8 +7701,9 @@ async function fetchLeaderboardEntries(mode = 'year', forceRefresh = false, peri
         rulesDenied: leaderboardCache.rulesDenied
       };
     }
-    const lastManual = leaderboardCache.lastManualRefreshAt || 0;
-    if (!isAdmin && lastManual && (now - lastManual < LEADERBOARD_MANUAL_REFRESH_COOLDOWN_MS)) {
+    const lastManual = getLastLeaderboardManualRefreshAt();
+    const cdMs = getLeaderboardManualRefreshCooldownMs();
+    if (lastManual && (now - lastManual < cdMs)) {
       return {
         rows: sortSnapshotRowsByMode(leaderboardCache.snapshot, safeMode),
         snapshot: leaderboardCache.snapshot,
@@ -7684,6 +7714,7 @@ async function fetchLeaderboardEntries(mode = 'year', forceRefresh = false, peri
         archivedYears: getKnownArchivedYears(),
         fromCache: true,
         cooldownActive: true,
+        cooldownRemainingMs: cdMs - (now - lastManual),
         rulesDenied: leaderboardCache.rulesDenied
       };
     }
@@ -7730,7 +7761,7 @@ async function fetchLeaderboardEntries(mode = 'year', forceRefresh = false, peri
     leaderboardCache.fetchedAt = now;
     leaderboardCache.dateKey = todayKey;
     if (forceRefresh) {
-      leaderboardCache.lastManualRefreshAt = now;
+      markLeaderboardManualRefreshedNow(now);
     }
     lastAdminStatsCheckAt = now;
     leaderboardCache.rulesDenied = false;
@@ -7913,7 +7944,7 @@ async function generateLeaderboardSnapshot({ mode = 'quick', periodLabel = '' } 
   leaderboardCache.snapshot = normalized;
   leaderboardCache.fetchedAt = now;
   leaderboardCache.dateKey = todayKey;
-  leaderboardCache.lastManualRefreshAt = now;
+  markLeaderboardManualRefreshedNow(now);
   leaderboardCache.rulesDenied = false;
   writeStoredLeaderboardCache({ snapshot: normalized, fetchedAt: now, dateKey: todayKey });
   return normalized;
@@ -8292,6 +8323,16 @@ async function performSectionCubeRoll(pageKey, cardEl) {
     dieEl.classList.add('is-rolling');
   }
 
+  if (!checkAndIncrementDailyActionLimit()) {
+    isSectionCubeRolling = false;
+    if (btnEl) {
+      btnEl.disabled = false;
+      btnEl.innerHTML = `<i class="fas ${isHoliday ? 'fa-dice-d6' : 'fa-gift'}"></i><span>${isHoliday ? 'Кинути' : 'Забрати'}</span>`;
+    }
+    if (dieEl) dieEl.classList.remove('is-rolling');
+    return;
+  }
+
   const face = isHoliday ? (Math.floor(Math.random() * 6) + 1) : 1;
   const multiplier = holiday ? holiday.multiplier : 1;
   const reward = face * multiplier;
@@ -8314,6 +8355,10 @@ async function performSectionCubeRoll(pageKey, cardEl) {
   if (firebaseDb && currentUser) {
     cloudPromise = firebaseDb.collection('users').doc(currentUser.uid).set({
       profile: userProfileSettings,
+      dailyActions: {
+        date: new Date().toISOString().slice(0, 10),
+        count: getDailyActionsCount()
+      },
       updatedAt: nowIso
     }, { merge: true }).then(() => {
       markUserDocSyncedNow(currentUser.uid);
@@ -8636,6 +8681,7 @@ function renderCubesRollModalBody(justLanded) {
 
 async function performDailyCubeRoll() {
   if (!currentUser || isCubeRolling || !canRollCubesToday()) return;
+  if (!checkAndIncrementDailyActionLimit()) return;
 
   const dieEl = document.getElementById('cubesModalDie');
   const rollBtn = document.getElementById('btnPerformCubeRoll');
@@ -8698,6 +8744,10 @@ async function performDailyCubeRoll() {
   if (firebaseDb && currentUser) {
     cloudWritePromise = firebaseDb.collection('users').doc(currentUser.uid).set({
       profile: userProfileSettings,
+      dailyActions: {
+        date: new Date().toISOString().slice(0, 10),
+        count: getDailyActionsCount()
+      },
       updatedAt: nowIso
     }, { merge: true }).then(() => {
       markUserDocSyncedNow(currentUser.uid);
@@ -9640,6 +9690,7 @@ function renderDashboardTab() {
         showQuickToast(`Перевірка запрошень щойно виконувалася. Наступна можлива за ${formatCooldownRemaining(REFERRAL_REFRESH_COOLDOWN_MS - elapsedMs)}`, 'info');
         return;
       }
+      if (!isAdminUser() && !checkAndIncrementDailyActionLimit()) return;
       dashRefreshRefBtn.disabled = true;
       dashRefreshRefBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Перевірка...';
       await syncInviterReferralClaims(true);
@@ -10020,11 +10071,11 @@ async function renderLeaderboardTab(forceRefresh = false) {
           </div>
         </div>
         <div class="d-flex align-items-center gap-2 flex-wrap">
-          <button type="button" class="btn btn-outline-secondary btn-sm db-op-accent" id="btnLbRefresh" title="Оновити дані зрізу">
+          <button type="button" class="btn btn-outline-secondary btn-sm db-op-accent" id="btnLbRefresh" title="Оновити дані зрізу" data-db-ops="1||${isAdmin ? '30 сек.' : '5 хв.'}|Перечитує єдиний збережений зріз рейтингу${isAdmin ? '' : ' (рахується в ліміт 100 дій/добу)'}.">
             <i class="fas fa-sync-alt me-1"></i> Оновити
           </button>
           ${isAdmin ? `
-            <button type="button" class="btn btn-sm btn-outline-primary font-weight-bold admin-ctrl-accent db-op-accent" id="btnAdminQuickSnapshotLb" title="Оновити єдиний зріз рейтингу (до ~201 читання і 1 запис)">
+            <button type="button" class="btn btn-sm btn-outline-primary font-weight-bold admin-ctrl-accent db-op-accent" id="btnAdminQuickSnapshotLb" data-rich-tip="Оперативний зріз на щодень|Швидке регулярне оновлення верхівки рейтингу (бере до ~201 читання + 1 запис, кулдаун 60 сек.). Саме цей режим рекомендовано використовувати щодня чи щотижня.">
               <i class="fas fa-bolt me-1"></i> Оновити ТОП
             </button>
             <button type="button" class="btn btn-sm btn-outline-secondary admin-ctrl-accent" id="btnAdminOpenStatsTab" title="Перейти до панелі звітів у Адмінці">
@@ -10042,7 +10093,19 @@ async function renderLeaderboardTab(forceRefresh = false) {
 
   const refreshBtn = container.querySelector('#btnLbRefresh');
   if (refreshBtn) {
-    refreshBtn.onclick = () => renderLeaderboardTab(true);
+    refreshBtn.onclick = () => {
+      const lastManual = getLastLeaderboardManualRefreshAt();
+      const cdMs = getLeaderboardManualRefreshCooldownMs();
+      const elapsedMs = Date.now() - lastManual;
+      if (lastManual > 0 && elapsedMs >= 0 && elapsedMs < cdMs) {
+        showQuickToast(`Таблиця вже оновлювалася нещодавно. Повторне оновлення можливе за ${formatCooldownRemaining(cdMs - elapsedMs)}`, 'info');
+        return;
+      }
+      if (!isAdmin && !checkAndIncrementDailyActionLimit()) {
+        return;
+      }
+      renderLeaderboardTab(true);
+    };
   }
 
   const bindToolbarControls = () => {
@@ -10107,7 +10170,8 @@ async function renderLeaderboardTab(forceRefresh = false) {
   if (!mount || currentCabinetTab !== 'leaderboard') return;
 
   if (forceRefresh && result.cooldownActive) {
-    showQuickToast('Таблиця вже оновлювалася нещодавно. Повторити ручне оновлення можна за 5 хв.', 'info');
+    const remMs = result.cooldownRemainingMs || getLeaderboardManualRefreshCooldownMs();
+    showQuickToast(`Таблиця вже оновлювалася нещодавно. Повторити можна за ${formatCooldownRemaining(remMs)}`, 'info');
   }
 
   const { rows, snapshot, rulesDenied, isArchive } = result;
@@ -13885,7 +13949,7 @@ async function renderAdminStatsPanel(container, forceRefresh = false) {
           <label>Підпис таблиці на сайті</label>
           <input type="text" id="adminQuickSnapLabel" class="form-control form-control-sm" value="Оперативний ТОП (${escapeHtml(curYear)} + весь час)" maxlength="80">
         </div>
-        <button type="button" class="btn btn-success btn-sm font-weight-bold w-100 mt-auto admin-ctrl-accent db-op-accent" id="btnAdminBuildQuickSnap" title="Оновити єдиний зріз рейтингу (до ~201 читання і 1 запис)">
+        <button type="button" class="btn btn-success btn-sm font-weight-bold w-100 mt-auto admin-ctrl-accent db-op-accent" id="btnAdminBuildQuickSnap" data-rich-tip="Оперативний зріз на щодень|Швидке оновлення верхівки лідерів за рік і за весь час (до ~201 читання + 1 запис). Економний варіант для регулярного використання.">
           <i class="fas fa-bolt mr-1"></i> Оновити ТОП
         </button>
       </div>
@@ -13907,13 +13971,13 @@ async function renderAdminStatsPanel(container, forceRefresh = false) {
           </select>
           <input type="text" id="adminFullSnapLabel" class="form-control form-control-sm" value="${escapeHtml(ytdPreset)}" maxlength="80">
         </div>
-        <button type="button" class="btn btn-warning btn-sm font-weight-bold w-100 text-dark mt-auto admin-ctrl-accent db-op-accent" id="btnAdminBuildFullSnap">
+        <button type="button" class="btn btn-warning btn-sm font-weight-bold w-100 text-dark mt-auto admin-ctrl-accent db-op-accent" id="btnAdminBuildFullSnap" data-rich-tip="Рідкісний детальний підсумок|Перечитує всіх активних від 50 куб. за весь час, рахує всю статистику й зберігає торішніх лідерів. Запускайте рідко: раз на місяць, квартал або 31 грудня.">
           <i class="fas fa-file-invoice mr-1"></i> Сформувати повний звіт
         </button>
         <div class="admin-stats-confirm-box mt-2" id="adminFullSnapConfirmBox" style="display:none;">
           <div class="mb-2"><strong>Підтвердження:</strong> зараз буде прочитано гравців, які зібрали від 50 кубів (1 читання на активного учасника, без входів за +10 стартових кубів) і зафіксовано зріз з початку року та за весь час. Продовжити?</div>
           <div class="d-flex gap-2">
-            <button type="button" class="btn btn-sm btn-warning font-weight-bold flex-fill text-dark admin-ctrl-accent db-op-accent" id="btnAdminConfirmFullSnap">Так, сформувати</button>
+            <button type="button" class="btn btn-sm btn-warning font-weight-bold flex-fill text-dark admin-ctrl-accent db-op-accent" id="btnAdminConfirmFullSnap" data-rich-tip="Підтвердження повного звіту|Запустить перерахунок усіх гравців від 50 куб. за весь час (1 чит./учасник + 1 зап.) і оновить таблицю та статистику.">Так, сформувати</button>
             <button type="button" class="btn btn-sm btn-outline-secondary" id="btnAdminCancelFullSnap">Скасувати</button>
           </div>
         </div>
@@ -13934,6 +13998,10 @@ async function renderAdminStatsPanel(container, forceRefresh = false) {
         const archivedYearsList = getKnownArchivedYears(snap ? snap.archivedYears : []);
         const prevYearNum = Number(curYear) - 1;
         const archiveSelectableYears = prevYearNum >= 2026 ? [curYear, String(prevYearNum)] : [curYear];
+        const canReuseInitial = Boolean(snap && snap.mode === 'full' && snap.year === curYear);
+        const initialArchDbOps = canReuseInitial
+          ? '0 (з Повного звіту)|2|5 хв.|Публікує незмінний підсумковий архів року на сайті.'
+          : '1 на учасника (від 50 куб.)|2|5 хв.|Формує та публікує підсумковий архів року на сайті.';
         return `
           <div class="d-flex align-items-center gap-2 flex-wrap mb-2">
             <span class="small text-muted">Архіви на сайті:</span>
@@ -13949,14 +14017,14 @@ async function renderAdminStatsPanel(container, forceRefresh = false) {
             <select id="adminArchiveYearSelect" class="form-control form-control-sm" style="max-width: 240px;">
               ${archiveSelectableYears.map(y => `<option value="${escapeHtml(y)}">${y === curYear ? `Зафіксувати ${escapeHtml(y)} рік` : `Зафіксувати минулий ${escapeHtml(y)} рік`}</option>`).join('')}
             </select>
-            <button type="button" class="btn btn-sm btn-primary font-weight-bold admin-ctrl-accent db-op-accent" id="btnAdminPublishYearArchive">
+            <button type="button" class="btn btn-sm btn-primary font-weight-bold admin-ctrl-accent db-op-accent" id="btnAdminPublishYearArchive" data-rich-tip="Річний архів на сайті|Фіксує незмінний підсумковий архів обраного року. Якщо щойно сформовано Повний звіт за цей рік - спрацює за 0 читань (лише 2 записи)." data-db-ops="${initialArchDbOps}">
               <i class="fas fa-archive mr-1"></i> Закріпити в архів на сайті
             </button>
           </div>
           <div class="admin-stats-confirm-box mt-2" id="adminArchiveConfirmBox" style="display:none;">
             <div class="mb-2" id="adminArchiveConfirmText"></div>
             <div class="d-flex gap-2">
-              <button type="button" class="btn btn-sm btn-primary font-weight-bold flex-fill admin-ctrl-accent db-op-accent" id="btnAdminConfirmArchive">Так, закріпити</button>
+              <button type="button" class="btn btn-sm btn-primary font-weight-bold flex-fill admin-ctrl-accent db-op-accent" id="btnAdminConfirmArchive" data-db-ops="${initialArchDbOps}">Так, закріпити</button>
               <button type="button" class="btn btn-sm btn-outline-secondary" id="btnAdminCancelArchive">Скасувати</button>
             </div>
           </div>
@@ -13994,6 +14062,18 @@ async function renderAdminStatsPanel(container, forceRefresh = false) {
   const archiveConfirmBtn = container.querySelector('#btnAdminConfirmArchive');
   const archiveCancelBtn = container.querySelector('#btnAdminCancelArchive');
   if (archiveSelect && archiveTriggerBtn && archiveConfirmBox && archiveConfirmBtn && archiveCancelBtn) {
+    const syncArchiveDbOps = () => {
+      const targetY = archiveSelect.value || curYear;
+      const canReuseSel = Boolean(snap && snap.mode === 'full' && snap.year === targetY);
+      const opsVal = canReuseSel
+        ? '0 (з Повного звіту)|2|5 хв.|Публікує незмінний підсумковий архів року на сайті.'
+        : '1 на учасника (від 50 куб.)|2|5 хв.|Формує та публікує підсумковий архів року на сайті.';
+      archiveTriggerBtn.setAttribute('data-db-ops', opsVal);
+      archiveConfirmBtn.setAttribute('data-db-ops', opsVal);
+    };
+    archiveSelect.onchange = syncArchiveDbOps;
+    syncArchiveDbOps();
+
     archiveTriggerBtn.onclick = () => {
       const targetY = archiveSelect.value || curYear;
       const canReuse = Boolean(snap && snap.mode === 'full' && snap.year === targetY);
@@ -24025,8 +24105,199 @@ function renderGeomagForecastUI(daysForecast) {
 }
 window.renderGeomagForecastUI = renderGeomagForecastUI;
 
+// Спливаюча підказка при наведенні на правий верхній червоний кутик (.db-op-accent) та вікноподібні підказки [data-rich-tip]
+const DB_OP_ACCENT_META = {
+  adSubmitOrderBtn: { reads: '1-2', writes: '1-2', cooldown: '', note: 'Створює нове замовлення реклами у базі.' },
+  btnRedeemTreasuryPromo: { reads: '2-3', writes: '3-4', cooldown: '', note: 'Активує промокод (рахується у ліміт 100 дій/добу).' },
+  btnRefreshTreasuryModal: { reads: '1-25', writes: '', cooldown: '5 хв.', note: 'Оновлює бюджет скарбниці та операції (1 дія/добу з 100).' },
+  btnShowTreasuryFeed: { reads: 'до ~10', writes: '', cooldown: '', note: 'Завантажує останні нарахування (1 дія/добу з 100).' },
+  btnMoreTreasuryFeed: { reads: 'до ~25', writes: '', cooldown: '', note: 'Довантажує старіші записи реєстру (1 дія/добу з 100).' },
+  btnSectionCubeRoll: { reads: '', writes: '1', cooldown: '', note: 'Зберігає знайдений бонус-куб у профіль (1 дія з 100).' },
+  btnPerformCubeRoll: { reads: '', writes: '1-2', cooldown: '1 раз/добу', note: 'Зараховує щоденний кидок куба у профіль (1 дія з 100).' },
+  btnDashQuickUpgradeStatus: { reads: '', writes: '1', cooldown: '', note: 'Активує новий статус користувача (1 дія з 100).' },
+  btnLevelLadderUpgrade: { reads: '', writes: '1', cooldown: '', note: 'Активує обраний статус у шкалі (1 дія з 100).' },
+  btnLevelsMainUpgrade: { reads: '', writes: '1', cooldown: '', note: 'Активує наступний статус користувача (1 дія з 100).' },
+  btnDashRefreshReferrals: { reads: '1-5', writes: '', cooldown: '5 хв.', note: 'Перевіряє активність запрошених друзів (1 дія з 100).' },
+  btnLbRefresh: { reads: '1', writes: '', cooldown: '5 хв.', note: 'Перечитує єдиний збережений зріз рейтингу (1 дія з 100).' },
+  btnAdminQuickSnapshotLb: { reads: 'до ~201', writes: '1', cooldown: '60 сек.', note: 'Оновлює верхівку лідерів за рік і за весь час.' },
+  btnAdminBuildQuickSnap: { reads: 'до ~201', writes: '1', cooldown: '60 сек.', note: 'Оновлює верхівку лідерів за рік і за весь час.' },
+  btnSaveUserSettings: { reads: '', writes: '1', cooldown: '', note: 'Зберігає налаштування профілю в хмару.' },
+  universalConfirmOkBtn: { reads: '', writes: '1 (запис / видалення)', cooldown: '', note: 'Підтверджує та записує дію в базу.' },
+  confirmQuickAddCardBtn: { reads: '', writes: '1', cooldown: '', note: 'Зберігає картку закладок у хмару.' },
+  confirmCreateCardBtn: { reads: '', writes: '1', cooldown: '', note: 'Створює нову картку закладок.' },
+  confirmAddBmBtn: { reads: '', writes: '1', cooldown: '', note: 'Додає посилання у вибрану картку.' },
+  confirmRenameCardBtn: { reads: '', writes: '1', cooldown: '', note: 'Оновлює назву картки закладок.' },
+  confirmEditBmBtn: { reads: '', writes: '1', cooldown: '', note: 'Оновлює посилання в картці.' },
+  confirmMoveBmBtn: { reads: '', writes: '1', cooldown: '', note: 'Переносить закладку в іншу картку.' },
+  adminRefreshBtn: { reads: 'до ~25', writes: '', cooldown: '30 сек.', note: 'Оновлює список замовлень реклами.' },
+  btnAdminLoadMoreOrders: { reads: 'до ~25', writes: '', cooldown: '', note: 'Довантажує старіші замовлення реклами.' },
+  btnAdminRefreshStatsCard: { reads: '1', writes: '', cooldown: '30 сек.', note: 'Перевіряє актуальний документ зрізу в базі.' },
+  btnAdminBuildFullSnap: { reads: '1 на учасника (від 50 куб.)', writes: '1', cooldown: '5 хв.', note: 'Повний перерахунок статистики й торішніх лідерів.' },
+  btnAdminConfirmFullSnap: { reads: '1 на учасника (від 50 куб.)', writes: '1', cooldown: '5 хв.', note: 'Запускає повний перерахунок у базі.' },
+  btnAdminPublishYearArchive: { reads: '1 на учасника (від 50 куб.)', writes: '2', cooldown: '5 хв.', note: 'Формує та публікує підсумковий архів року на сайті.' },
+  btnAdminConfirmArchive: { reads: '1 на учасника (від 50 куб.)', writes: '2', cooldown: '5 хв.', note: 'Публікує незмінний річний архів у базу.' },
+  btnAdminRefreshTreasury: { reads: 'до ~101', writes: '', cooldown: '30 сек.', note: 'Оновлює скарбницю, промокоди, нагороди та 50 профілів.' },
+  btnAdminLookupUserEmail: { reads: '1-3', writes: '', cooldown: '', note: 'Шукає користувача за Email у базі.' },
+  btnAdminIssueGrant: { reads: '2-3', writes: '3', cooldown: '', note: 'Нараховує персональну нагороду транзакцією.' },
+  btnAdminCreatePromo: { reads: '2', writes: '2', cooldown: '', note: 'Створює промокод та резервує куби зі скарбниці.' },
+  btnClaimOrderGoogle: { reads: '1-2', writes: '1', cooldown: '', note: 'Прив\'язує гостьове замовлення до акаунта.' }
+};
+
+function initDbOpCornerTooltip() {
+  if (window._dbOpCornerTooltipInitialized) return;
+  window._dbOpCornerTooltipInitialized = true;
+  if (typeof window.matchMedia === 'function' && window.matchMedia('(hover: none)').matches) return;
+
+  const tipEl = document.createElement('div');
+  tipEl.id = 'dbCornerTooltip';
+  tipEl.className = 'db-corner-tooltip';
+  tipEl.setAttribute('role', 'tooltip');
+  document.body.appendChild(tipEl);
+
+  let activeBtn = null;
+  let activeMode = '';
+
+  const parseCornerMeta = (btn) => {
+    if (!btn) return { reads: '1', writes: '', cooldown: '', note: 'Пряме звернення до бази Firestore.' };
+    const direct = btn.getAttribute('data-db-ops');
+    if (direct) {
+      const parts = String(direct).split('|');
+      return {
+        reads: (parts[0] || '').trim(),
+        writes: (parts[1] || '').trim(),
+        cooldown: (parts[2] || '').trim(),
+        note: (parts[3] || '').trim()
+      };
+    }
+    if (btn.id && DB_OP_ACCENT_META[btn.id]) return DB_OP_ACCENT_META[btn.id];
+    if (btn.classList.contains('admin-close-promo-btn')) {
+      return { reads: '2', writes: '2', cooldown: '', note: 'Закриває промокод та повертає невикористаний резерв.' };
+    }
+    return { reads: '1', writes: '1', cooldown: '', note: 'Пряме звернення до бази Firestore.' };
+  };
+
+  const hideTip = () => {
+    if (activeBtn) {
+      activeBtn.classList.remove('is-corner-hovered');
+      if (activeBtn.dataset.savedDbTitle !== undefined) {
+        if (activeBtn.dataset.savedDbTitle) {
+          activeBtn.setAttribute('title', activeBtn.dataset.savedDbTitle);
+        }
+        delete activeBtn.dataset.savedDbTitle;
+      }
+      activeBtn = null;
+    }
+    activeMode = '';
+    tipEl.classList.remove('is-visible', 'is-rich-mode');
+  };
+
+  const positionTooltip = (rect, anchorRight) => {
+    const tipRect = tipEl.getBoundingClientRect();
+    const margin = 10;
+    let left = anchorRight ? (rect.right - tipRect.width) : (rect.left + (rect.width - tipRect.width) / 2);
+    if (left < margin) left = margin;
+    if (left + tipRect.width > window.innerWidth - margin) {
+      left = window.innerWidth - tipRect.width - margin;
+    }
+    let top = rect.top - tipRect.height - 9;
+    if (top < margin) {
+      top = Math.min(window.innerHeight - tipRect.height - margin, rect.bottom + 9);
+    }
+    tipEl.style.left = `${Math.round(left)}px`;
+    tipEl.style.top = `${Math.round(top)}px`;
+  };
+
+  const showCornerTip = (btn, rect) => {
+    const meta = parseCornerMeta(btn);
+    const sameTarget = (activeBtn === btn && activeMode === 'corner');
+    if (!sameTarget) {
+      if (activeBtn && activeBtn !== btn) hideTip();
+      activeBtn = btn;
+      activeMode = 'corner';
+      activeBtn.classList.add('is-corner-hovered');
+      if (activeBtn.hasAttribute('title')) {
+        activeBtn.dataset.savedDbTitle = activeBtn.getAttribute('title') || '';
+        activeBtn.removeAttribute('title');
+      }
+      tipEl.classList.remove('is-rich-mode');
+      tipEl.innerHTML = `
+        <div class="db-corner-tip-head">
+          <span class="db-corner-tip-title"><span class="db-corner-tip-dot"></span> Запити до бази</span>
+          ${meta.cooldown ? `<span class="db-corner-tip-cd">Кулдаун: ${escapeHtml(meta.cooldown)}</span>` : ''}
+        </div>
+        ${meta.reads ? `<div class="db-corner-tip-line"><span class="db-corner-tip-lbl">Читання:</span> <strong>${escapeHtml(meta.reads)}</strong></div>` : ''}
+        ${meta.writes ? `<div class="db-corner-tip-line"><span class="db-corner-tip-lbl">Запис:</span> <strong>${escapeHtml(meta.writes)}</strong></div>` : ''}
+        ${meta.note ? `<div class="db-corner-tip-note">${escapeHtml(meta.note)}</div>` : ''}
+      `;
+    }
+    tipEl.classList.add('is-visible');
+    positionTooltip(rect, true);
+  };
+
+  const showRichTip = (btn, rect) => {
+    const rawRich = btn.getAttribute('data-rich-tip') || '';
+    if (!rawRich) {
+      hideTip();
+      return;
+    }
+    const sameTarget = (activeBtn === btn && activeMode === 'rich');
+    if (!sameTarget) {
+      if (activeBtn && activeBtn !== btn) hideTip();
+      if (activeBtn) activeBtn.classList.remove('is-corner-hovered');
+      activeBtn = btn;
+      activeMode = 'rich';
+      const parts = rawRich.split('|');
+      const head = (parts[0] || '').trim();
+      const body = (parts[1] || '').trim();
+      tipEl.classList.add('is-rich-mode');
+      tipEl.innerHTML = `
+        ${head ? `<div class="db-rich-tip-head">${escapeHtml(head)}</div>` : ''}
+        <div class="db-rich-tip-body">${escapeHtml(body)}</div>
+      `;
+    }
+    tipEl.classList.add('is-visible');
+    positionTooltip(rect, false);
+  };
+
+  document.addEventListener('mousemove', (e) => {
+    const target = e.target && e.target.closest ? e.target.closest('.db-op-accent, [data-rich-tip]') : null;
+    if (!target || target.disabled) {
+      hideTip();
+      return;
+    }
+    const rect = target.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) {
+      hideTip();
+      return;
+    }
+    const isDbAccent = target.classList.contains('db-op-accent');
+    const inCorner = isDbAccent && (
+      e.clientX >= rect.right - 20
+      && e.clientX <= rect.right + 2
+      && e.clientY >= rect.top - 2
+      && e.clientY <= rect.top + 20
+    );
+    if (inCorner) {
+      showCornerTip(target, rect);
+    } else if (target.hasAttribute('data-rich-tip')) {
+      showRichTip(target, rect);
+    } else {
+      hideTip();
+    }
+  }, { passive: true });
+
+  document.addEventListener('mouseleave', hideTip);
+  window.addEventListener('scroll', hideTip, { passive: true, capture: true });
+  document.addEventListener('click', hideTip, { passive: true });
+}
+
 // Запуск ініціалізації Пульсу Дня після повного завантаження всіх констант та функцій
 function startupPulseModule() {
+  try {
+    initDbOpCornerTooltip();
+  } catch (e) {
+    console.warn("Помилка ініціалізації підказки червоного кутика:", e);
+  }
   try {
     initPulseDayDrawer();
   } catch (e) {
