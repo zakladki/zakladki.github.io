@@ -16417,9 +16417,13 @@ const WMO_WEATHER_MAP = {
   51: { label: 'дрібна мряка', type: 'drizzle' },
   53: { label: 'помірна мряка', type: 'rain' },
   55: { label: 'густа мряка', type: 'rain' },
+  56: { label: 'крижана мряка', type: 'drizzle' },
+  57: { label: 'сильна крижана мряка', type: 'rain' },
   61: { label: 'невеликий дощ', type: 'rain' },
   63: { label: 'помірний дощ', type: 'rain' },
   65: { label: 'сильний дощ', type: 'rain' },
+  66: { label: 'невеликий крижаний дощ', type: 'rain' },
+  67: { label: 'сильний крижаний дощ', type: 'rain' },
   71: { label: 'невеликий сніг', type: 'snow' },
   73: { label: 'помірний сніг', type: 'snow' },
   75: { label: 'сильний снігопад', type: 'snow' },
@@ -16522,8 +16526,34 @@ function getWeatherConditionInfo(code, isDay = 1, size = 18) {
   const item = WMO_WEATHER_MAP[code] || { label: 'хмарно', type: 'cloudy' };
   return {
     label: item.label,
+    type: item.type,
     icon: createWeatherSvg(item.type, isDay, size)
   };
+}
+
+function resolvePulseWeatherDayConditionCode(rawWCode, precipSum, precipProbMax, maxT, dayCodes = []) {
+  const validCodes = Array.isArray(dayCodes) ? dayCodes.filter(c => typeof c === 'number' && !isNaN(c)) : [];
+  const dayBestCode = validCodes.length ? Math.min(...validCodes) : rawWCode;
+  const dayClearRatio = validCodes.length
+    ? (validCodes.filter(c => c <= 2).length / validCodes.length)
+    : (rawWCode <= 2 ? 1 : 0);
+  const hasRealPrecip = precipSum >= 0.2 || precipProbMax >= 30;
+  let effectiveWmoCode = rawWCode;
+
+  if (!hasRealPrecip) {
+    if (rawWCode === 0 || (dayBestCode === 0 && dayClearRatio >= 0.5)) {
+      effectiveWmoCode = 0;
+    } else if (rawWCode === 1 || rawWCode === 2 || dayBestCode <= 2) {
+      effectiveWmoCode = (dayBestCode <= 1 && dayClearRatio >= 0.6) ? 1 : 2;
+    } else if (rawWCode === 45 || rawWCode === 48) {
+      effectiveWmoCode = rawWCode;
+    } else {
+      effectiveWmoCode = 3;
+    }
+  } else if (rawWCode <= 3) {
+    effectiveWmoCode = (maxT <= 1) ? 71 : (precipSum >= 0.2 ? 61 : 51);
+  }
+  return { effectiveWmoCode, hasRealPrecip, dayBestCode, dayClearRatio };
 }
 
 function formatPulseTempHtml(t, showPlus = true) {
@@ -17329,10 +17359,10 @@ function buildPulseWeatherMeteogramHtml(dailyItems, weekMinTemp, weekMaxTemp, ac
 
   const n = items.length;
   const svgW = 320;
-  const svgH = 44;
+  const svgH = 50;
   const colW = svgW / n;
-  const padTop = 5;
-  const padBot = 5;
+  const padTop = 14;
+  const padBot = 14;
   const plotH = svgH - padTop - padBot;
 
   const minT = (typeof weekMinTemp === 'number' && isFinite(weekMinTemp)) ? weekMinTemp : Math.min(...items.map(d => d.tMin));
@@ -17425,16 +17455,16 @@ function buildPulseWeatherMeteogramHtml(dailyItems, weekMinTemp, weekMaxTemp, ac
     const hasPrecip = (typeof d.hasRealPrecip === 'boolean') ? d.hasRealPrecip : (sum >= 0.2 || prob >= 30);
     const gradId = `pulseMeteoColMist_${i}`;
 
-    const buildCloudPath = (centerX, cloudW, cloudD) => {
+    const buildCloudPath = (centerX, cloudW, cloudD, topY = 1.8) => {
       const x0 = centerX - cloudW / 2;
       const x1 = centerX + cloudW / 2;
       const w3 = cloudW / 3;
       return [
-        `M${x0.toFixed(1)},0`,
-        `L${x1.toFixed(1)},0`,
-        `C${x1.toFixed(1)},${(cloudD * 1.02).toFixed(1)} ${(x1 - w3 * 0.85).toFixed(1)},${(cloudD * 1.08).toFixed(1)} ${(x1 - w3).toFixed(1)},${(cloudD * 0.48).toFixed(1)}`,
-        `C${(centerX + w3 * 0.42).toFixed(1)},${(cloudD * 1.38).toFixed(1)} ${(centerX - w3 * 0.42).toFixed(1)},${(cloudD * 1.38).toFixed(1)} ${(x0 + w3).toFixed(1)},${(cloudD * 0.48).toFixed(1)}`,
-        `C${(x0 + w3 * 0.85).toFixed(1)},${(cloudD * 1.08).toFixed(1)} ${x0.toFixed(1)},${(cloudD * 1.02).toFixed(1)} ${x0.toFixed(1)},0`,
+        `M${x0.toFixed(1)},${topY.toFixed(1)}`,
+        `L${x1.toFixed(1)},${topY.toFixed(1)}`,
+        `C${x1.toFixed(1)},${(topY + cloudD * 1.02).toFixed(1)} ${(x1 - w3 * 0.85).toFixed(1)},${(topY + cloudD * 1.08).toFixed(1)} ${(x1 - w3).toFixed(1)},${(topY + cloudD * 0.48).toFixed(1)}`,
+        `C${(centerX + w3 * 0.42).toFixed(1)},${(topY + cloudD * 1.38).toFixed(1)} ${(centerX - w3 * 0.42).toFixed(1)},${(topY + cloudD * 1.38).toFixed(1)} ${(x0 + w3).toFixed(1)},${(topY + cloudD * 0.48).toFixed(1)}`,
+        `C${(x0 + w3 * 0.85).toFixed(1)},${(topY + cloudD * 1.08).toFixed(1)} ${x0.toFixed(1)},${(topY + cloudD * 1.02).toFixed(1)} ${x0.toFixed(1)},${topY.toFixed(1)}`,
         'Z'
       ].join(' ');
     };
@@ -17444,37 +17474,37 @@ function buildPulseWeatherMeteogramHtml(dailyItems, weekMinTemp, weekMaxTemp, ac
       if (wType === 'clear') {
         const sunRays = [0, 45, 90, 135, 180, 225, 270, 315].map(deg => {
           const rad = (deg * Math.PI) / 180;
-          const x1 = cx + Math.cos(rad) * 5.2;
-          const y1 = 8.8 + Math.sin(rad) * 5.2;
-          const x2 = cx + Math.cos(rad) * 7.0;
-          const y2 = 8.8 + Math.sin(rad) * 7.0;
+          const x1 = cx + Math.cos(rad) * 4.6;
+          const y1 = 9.2 + Math.sin(rad) * 4.6;
+          const x2 = cx + Math.cos(rad) * 6.2;
+          const y2 = 9.2 + Math.sin(rad) * 6.2;
           return `<line x1="${x1.toFixed(1)}" y1="${y1.toFixed(1)}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}" class="pulse-w2-meteo-sun-ray" />`;
         }).join('');
         skyVisualHtml = `
           <svg class="pulse-w2-meteo-sky-svg" viewBox="0 0 ${sW} ${sH}" preserveAspectRatio="xMidYMin meet">
             <defs>
-              <radialGradient id="${gradId}" cx="50%" cy="48%" r="50%">
-                <stop offset="0%" stop-color="#f59e0b" stop-opacity="0.28" />
+              <radialGradient id="${gradId}" cx="50%" cy="50%" r="50%">
+                <stop offset="0%" stop-color="#f59e0b" stop-opacity="0.26" />
                 <stop offset="100%" stop-color="#f59e0b" stop-opacity="0" />
               </radialGradient>
             </defs>
-            <circle cx="${cx}" cy="8.8" r="8.5" fill="url(#${gradId})" />
+            <circle cx="${cx}" cy="9.2" r="8.0" fill="url(#${gradId})" />
             ${sunRays}
-            <circle cx="${cx}" cy="8.8" r="3.7" class="pulse-w2-meteo-sun-core" />
+            <circle cx="${cx}" cy="9.2" r="3.3" class="pulse-w2-meteo-sun-core" />
           </svg>
         `;
       } else if (wType === 'partly') {
-        const sunCx = 23.5;
-        const sunCy = 5.8;
+        const sunCx = 23.2;
+        const sunCy = 7.6;
         const partRays = [-15, 25, 65, 108].map(deg => {
           const rad = (deg * Math.PI) / 180;
-          const x1 = sunCx + Math.cos(rad) * 4.4;
-          const y1 = sunCy + Math.sin(rad) * 4.4;
-          const x2 = sunCx + Math.cos(rad) * 6.0;
-          const y2 = sunCy + Math.sin(rad) * 6.0;
+          const x1 = sunCx + Math.cos(rad) * 3.7;
+          const y1 = sunCy + Math.sin(rad) * 3.7;
+          const x2 = sunCx + Math.cos(rad) * 5.0;
+          const y2 = sunCy + Math.sin(rad) * 5.0;
           return `<line x1="${x1.toFixed(1)}" y1="${y1.toFixed(1)}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}" class="pulse-w2-meteo-sun-ray" />`;
         }).join('');
-        const pCloudPath = buildCloudPath(15.0, 21.0, 3.6);
+        const pCloudPath = buildCloudPath(14.8, 20.0, 3.2, 2.2);
         skyVisualHtml = `
           <svg class="pulse-w2-meteo-sky-svg" viewBox="0 0 ${sW} ${sH}" preserveAspectRatio="xMidYMin meet">
             <defs>
@@ -17483,23 +17513,23 @@ function buildPulseWeatherMeteogramHtml(dailyItems, weekMinTemp, weekMaxTemp, ac
                 <stop offset="100%" stop-color="#f59e0b" stop-opacity="0" />
               </radialGradient>
             </defs>
-            <circle cx="${sunCx}" cy="${sunCy}" r="7.5" fill="url(#${gradId})" />
+            <circle cx="${sunCx}" cy="${sunCy}" r="6.8" fill="url(#${gradId})" />
             ${partRays}
-            <circle cx="${sunCx}" cy="${sunCy}" r="3.1" class="pulse-w2-meteo-sun-core" />
+            <circle cx="${sunCx}" cy="${sunCy}" r="2.6" class="pulse-w2-meteo-sun-core" />
             <path d="${pCloudPath}" class="pulse-w2-meteo-sky-cap is-partly" />
           </svg>
         `;
       } else if (wType === 'fog') {
-        const fCloudPath = buildCloudPath(cx, 22, 2.7);
+        const fCloudPath = buildCloudPath(cx, 22, 2.5, 1.8);
         skyVisualHtml = `
           <svg class="pulse-w2-meteo-sky-svg" viewBox="0 0 ${sW} ${sH}" preserveAspectRatio="xMidYMin meet">
             <path d="${fCloudPath}" class="pulse-w2-meteo-sky-cap is-dry" />
-            <line x1="10.5" y1="7.2" x2="25.5" y2="7.2" class="pulse-w2-meteo-fog-line" />
-            <line x1="12.5" y1="10.2" x2="23.5" y2="10.2" class="pulse-w2-meteo-fog-line" />
+            <line x1="10.5" y1="8.6" x2="25.5" y2="8.6" class="pulse-w2-meteo-fog-line" />
+            <line x1="12.5" y1="11.6" x2="23.5" y2="11.6" class="pulse-w2-meteo-fog-line" />
           </svg>
         `;
       } else {
-        const dCloudPath = buildCloudPath(cx, 23, 2.9);
+        const dCloudPath = buildCloudPath(cx, 22.5, 2.7, 1.8);
         skyVisualHtml = `
           <svg class="pulse-w2-meteo-sky-svg" viewBox="0 0 ${sW} ${sH}" preserveAspectRatio="xMidYMin meet">
             <defs>
@@ -17508,7 +17538,7 @@ function buildPulseWeatherMeteogramHtml(dailyItems, weekMinTemp, weekMaxTemp, ac
                 <stop offset="100%" stop-color="#64748b" stop-opacity="0" />
               </linearGradient>
             </defs>
-            <rect x="${(cx - 12).toFixed(1)}" y="1.5" width="24" height="7.5" rx="3" fill="url(#${gradId})" />
+            <rect x="${(cx - 12).toFixed(1)}" y="2.4" width="24" height="7.2" rx="3" fill="url(#${gradId})" />
             <path d="${dCloudPath}" class="pulse-w2-meteo-sky-cap is-dry" />
           </svg>
         `;
@@ -17529,18 +17559,18 @@ function buildPulseWeatherMeteogramHtml(dailyItems, weekMinTemp, weekMaxTemp, ac
       else if (rainVolScore >= 45) volTier = 'medium';
 
       const isSnow = (wType === 'snow' || d.tMax <= 1);
-      const mistH = Math.max(7, (Math.max(rainVolScore, 18) / 100) * sH);
+      const mistH = Math.max(8, (Math.max(rainVolScore, 18) / 100) * sH);
       const mistColor = isSnow
         ? (volTier === 'downpour' || volTier === 'heavy' ? '#0891b2' : '#06b6d4')
         : (volTier === 'downpour' ? '#0369a1' : (volTier === 'heavy' ? '#0284c7' : '#0ea5e9'));
       const mistOpMap = { downpour: '0.30', heavy: '0.21', medium: '0.14', light: '0.09' };
       const mistOp = mistOpMap[volTier];
 
-      const widthMap = { downpour: 31, heavy: 28, medium: 25, light: 21.5 };
+      const widthMap = { downpour: 30, heavy: 27, medium: 24, light: 21 };
       const cloudW = widthMap[volTier];
-      const depthMap = { downpour: 3.6, heavy: 3.3, medium: 2.9, light: 2.6 };
+      const depthMap = { downpour: 3.3, heavy: 3.0, medium: 2.7, light: 2.4 };
       const cloudD = depthMap[volTier];
-      const cPath = buildCloudPath(cx, cloudW, cloudD);
+      const cPath = buildCloudPath(cx, cloudW, cloudD, 1.8);
       const tierCls = `is-${volTier}`;
       const capCls = `pulse-w2-meteo-sky-cap ${tierCls}${isSnow ? ' is-snow' : ''}`;
 
@@ -17557,15 +17587,15 @@ function buildPulseWeatherMeteogramHtml(dailyItems, weekMinTemp, weekMaxTemp, ac
 
       let dropsHtml = '';
       if (isSnow) {
-        const snowR = (volTier === 'downpour' || volTier === 'heavy') ? '1.25' : '1.12';
+        const snowR = (volTier === 'downpour' || volTier === 'heavy') ? '1.22' : '1.10';
         dropsHtml = dropOffsets.map((dx, idx) =>
-          `<circle cx="${(cx + dx).toFixed(1)}" cy="${(6.6 + (idx % 2) * 2.4).toFixed(1)}" r="${snowR}" class="pulse-w2-meteo-drop is-snow ${tierCls}" />`
+          `<circle cx="${(cx + dx).toFixed(1)}" cy="${(8.0 + (idx % 2) * 2.2).toFixed(1)}" r="${snowR}" class="pulse-w2-meteo-drop is-snow ${tierCls}" />`
         ).join('');
       } else {
         dropsHtml = dropOffsets.map((dx, idx) => {
           const sx = cx + dx;
-          const sy = 5.4 + (idx % 2) * 2.0;
-          return `<line x1="${sx.toFixed(1)}" y1="${sy.toFixed(1)}" x2="${(sx - 1.5).toFixed(1)}" y2="${(sy + 3.9).toFixed(1)}" class="pulse-w2-meteo-drop ${tierCls}" />`;
+          const sy = 6.8 + (idx % 2) * 1.9;
+          return `<line x1="${sx.toFixed(1)}" y1="${sy.toFixed(1)}" x2="${(sx - 1.4).toFixed(1)}" y2="${(sy + 3.6).toFixed(1)}" class="pulse-w2-meteo-drop ${tierCls}" />`;
         }).join('');
       }
 
@@ -17577,7 +17607,7 @@ function buildPulseWeatherMeteogramHtml(dailyItems, weekMinTemp, weekMaxTemp, ac
               <stop offset="100%" stop-color="${mistColor}" stop-opacity="0" />
             </linearGradient>
           </defs>
-          <rect x="${(cx - 14).toFixed(1)}" y="1.5" width="28" height="${(mistH - 1.5).toFixed(1)}" rx="3" fill="url(#${gradId})" />
+          <rect x="${(cx - 14).toFixed(1)}" y="2.4" width="28" height="${Math.max(4, mistH - 2.4).toFixed(1)}" rx="3" fill="url(#${gradId})" />
           <path d="${cPath}" class="${capCls}" />
           ${dropsHtml}
         </svg>
@@ -17630,7 +17660,7 @@ function buildPulseWeatherMeteogramHtml(dailyItems, weekMinTemp, weekMaxTemp, ac
       : 'Натисніть для погодинного розкладу цього дня';
     const colTitle = `${d.fullDateLabel}: ${d.maxSign}${d.tMax}°...${d.minSign}${d.tMin}°${condLabel ? ` (${condLabel}${precipHint}${windHint}${pressHint}${kpHint})` : `${precipHint}${windHint}${pressHint}${kpHint}`} • ${colActionHint}`;
 
-    const windSvgHtml = buildPulseWindArrowSvgHtml(windVal, gustVal, windArrowDeg, windCls, 17);
+    const windSvgHtml = buildPulseWindArrowSvgHtml(windVal, gustVal, windArrowDeg, windCls, 15);
 
     return `
       <button type="button" class="pulse-w2-meteo-col${d.isToday ? ' is-today' : ''}${isAct ? ' is-active' : ''}" style="--meteo-delay: ${i * 90}ms;" onclick="window.selectPulseMeteogramDay(${d.dayIdx})" title="${colTitle}" aria-label="${colTitle}">
@@ -17653,6 +17683,15 @@ function buildPulseWeatherMeteogramHtml(dailyItems, weekMinTemp, weekMaxTemp, ac
   const gradX1 = maxPts[0].x.toFixed(1);
   const gradX2 = (n > 1 ? maxPts[n - 1].x : svgW).toFixed(1);
 
+  const maxPeakItem = items[maxIdx];
+  const minPeakItem = items[minIdx];
+  const maxPeakXPct = Math.max(6.5, Math.min(93.5, ((maxIdx + 0.5) / n) * 100)).toFixed(2);
+  const maxPeakYPct = ((maxPts[maxIdx].y / svgH) * 100).toFixed(2);
+  const minPeakXPct = Math.max(6.5, Math.min(93.5, ((minIdx + 0.5) / n) * 100)).toFixed(2);
+  const minPeakYPct = ((minPts[minIdx].y / svgH) * 100).toFixed(2);
+  const maxPeakTxt = `${maxPeakItem.maxSign}${maxPeakItem.tMax}°`;
+  const minPeakTxt = `${minPeakItem.minSign}${minPeakItem.tMin}°`;
+
   return `
     <div class="pulse-w2-meteo-svg-wrap" aria-hidden="true">
       <svg class="pulse-w2-meteo-svg" viewBox="0 0 ${svgW} ${svgH}" preserveAspectRatio="none">
@@ -17673,6 +17712,8 @@ function buildPulseWeatherMeteogramHtml(dailyItems, weekMinTemp, weekMaxTemp, ac
         ${dotsMinHtml}
         ${dotsMaxHtml}
       </svg>
+      <span class="pulse-w2-meteo-peak-tag is-max" style="left: ${maxPeakXPct}%; top: ${maxPeakYPct}%; color: ${maxPeakColor};">${maxPeakTxt}</span>
+      <span class="pulse-w2-meteo-peak-tag is-min" style="left: ${minPeakXPct}%; top: ${minPeakYPct}%;">${minPeakTxt}</span>
     </div>
     <div class="pulse-w2-meteogram-cols" style="grid-template-columns: repeat(${n}, 1fr);">
       ${colsHtml}
@@ -17713,10 +17754,10 @@ function buildPulseWeatherTableHeadHtml(focusMetric = null, isDaysHourly = false
           <path d="M7.6 15.2L6.6 17.9M12.2 15.2L11.2 17.9M16.8 15.2L15.8 17.9" stroke="currentColor" stroke-width="1.95" stroke-linecap="round"/>
         </svg>
       </th>
-      <th class="pulse-w2-th-temp is-clickable${focusMetric === 'temp' ? ' is-lens-active' : ''}" onclick="window.togglePulseWeatherMetric('temp')" title="Температура мін/макс на 8 днів (натисніть для детального режиму)">
+      <th class="pulse-w2-th-temp is-clickable${focusMetric === 'temp' ? ' is-lens-active' : ''}" onclick="window.togglePulseWeatherMetric('temp')" title="Температура макс/мін на 8 днів (натисніть для детального режиму)">
         <svg class="pulse-w2-temp-th-icon" width="16" height="12" viewBox="0 0 21 16" fill="none" aria-hidden="true">
-          <path d="M11.6 4.0C10.6 2.5 9.0 1.9 7.2 1.9C4.1 1.9 2.2 4.3 2.2 8.0C2.2 11.7 4.1 14.1 7.2 14.1C9.0 14.1 10.6 13.5 11.6 12.0" stroke="currentColor" stroke-width="2.15" stroke-linecap="round"/>
-          <circle cx="16.8" cy="4.2" r="2.3" stroke="currentColor" stroke-width="1.85"/>
+          <circle cx="4.2" cy="4.2" r="2.2" stroke="currentColor" stroke-width="1.85"/>
+          <path d="M18.6 4.0C17.6 2.5 16.0 1.9 14.2 1.9C11.1 1.9 9.2 4.3 9.2 8.0C9.2 11.7 11.1 14.1 14.2 14.1C16.0 14.1 17.6 13.5 18.6 12.0" stroke="currentColor" stroke-width="2.15" stroke-linecap="round"/>
         </svg>
       </th>
       <th class="pulse-w2-th-wind is-clickable${focusMetric === 'wind' ? ' is-lens-active' : ''}" onclick="window.togglePulseWeatherMetric('wind')" title="Швидкість і пориви вітру на 8 днів (натисніть для детального режиму)">
@@ -17854,29 +17895,15 @@ function buildPulseWeatherDailyLensItems(data) {
     const windArrowClass = getPulseWindArrowClass(windMax, gustMax);
 
     const bucket = hourlyByDate[dateStr] || { hums: [], presses: [], dayCodes: [] };
-    const dayBestCode = (bucket.dayCodes && bucket.dayCodes.length) ? Math.min(...bucket.dayCodes) : rawWCode;
-    const dayClearRatio = (bucket.dayCodes && bucket.dayCodes.length)
-      ? (bucket.dayCodes.filter(c => c <= 2).length / bucket.dayCodes.length)
-      : (rawWCode <= 2 ? 1 : 0);
-
-    // Єдиний узгоджений стан дня для верхньої метеограми й рядків таблиці
-    const hasRealPrecip = precipSum >= 0.2 || precipProbMax >= 30;
-    let effectiveWmoCode = rawWCode;
-    if (!hasRealPrecip) {
-      if (rawWCode === 0 || (dayBestCode === 0 && dayClearRatio >= 0.5)) {
-        effectiveWmoCode = 0;
-      } else if (rawWCode === 1 || rawWCode === 2 || dayBestCode <= 2) {
-        effectiveWmoCode = (dayBestCode <= 1 && dayClearRatio >= 0.6) ? 1 : 2;
-      } else if (rawWCode === 45 || rawWCode === 48) {
-        effectiveWmoCode = rawWCode;
-      } else {
-        effectiveWmoCode = 3;
-      }
-    } else if (rawWCode <= 3) {
-      effectiveWmoCode = (tMax <= 1) ? 71 : (precipSum >= 0.2 ? 61 : 51);
-    }
+    const { effectiveWmoCode, hasRealPrecip, dayBestCode, dayClearRatio } = resolvePulseWeatherDayConditionCode(
+      rawWCode,
+      precipSum,
+      precipProbMax,
+      tMax,
+      bucket.dayCodes
+    );
     const cond = getWeatherConditionInfo(effectiveWmoCode, 1, 22);
-    const condType = (WMO_WEATHER_MAP[effectiveWmoCode] && WMO_WEATHER_MAP[effectiveWmoCode].type) ? WMO_WEATHER_MAP[effectiveWmoCode].type : 'cloudy';
+    const condType = cond.type || 'cloudy';
     const avgHum = bucket.hums.length ? Math.round(bucket.hums.reduce((a, b) => a + b, 0) / bucket.hums.length) : 65;
     const minHum = bucket.hums.length ? Math.round(Math.min(...bucket.hums)) : avgHum;
     const maxHum = bucket.hums.length ? Math.round(Math.max(...bucket.hums)) : avgHum;
@@ -17984,7 +18011,7 @@ function buildPulseWeatherLensRowHtml(dayItem, focusMetric, weekMinTemp, weekMax
     statusTone = dayItem.precipSum > 0 ? 'tone-blue' : '';
     rowTitle = `${dayItem.fullDateLabel}: ${dayItem.cond.label} • Макс. ймовірність: ${dayItem.precipProbMax}%${dayItem.precipSum > 0 ? ` • Опади за добу: ${dayItem.precipSum} мм` : ' • без опадів'}`;
   } else if (focusMetric === 'temp') {
-    valHtml = `<span class="pulse-w2-temp-feels ${dayItem.minClass}">${dayItem.minSign}${dayItem.tMin}°</span><span class="pulse-w2-lens-sep">..</span><span class="pulse-w2-temp-actual ${dayItem.maxClass}">${dayItem.maxSign}${dayItem.tMax}°</span>`;
+    valHtml = `<span class="pulse-w2-temp-actual ${dayItem.maxClass}">${dayItem.maxSign}${dayItem.tMax}°</span><span class="pulse-w2-temp-range-sep">...</span><span class="pulse-w2-temp-min ${dayItem.minClass}">${dayItem.minSign}${dayItem.tMin}°</span>`;
     const span = Math.max(8, (weekMaxTemp - weekMinTemp));
     pct = (weekMaxTemp > weekMinTemp)
       ? Math.max(12, Math.min(100, Math.round(((dayItem.tMax - weekMinTemp) / span) * 85 + 15)))
@@ -17992,7 +18019,7 @@ function buildPulseWeatherLensRowHtml(dayItem, focusMetric, weekMinTemp, weekMax
     barTone = dayItem.tMax < 0 ? 'tone-cyan' : (dayItem.tMax >= 25 ? 'tone-orange' : (dayItem.tMax >= 15 ? 'tone-amber' : 'tone-teal'));
     statusHtml = dayItem.tMax < 0 ? 'Мороз' : (dayItem.tMax <= 4 ? 'Прохолодно' : (dayItem.tMax <= 15 ? 'Свіжо' : (dayItem.tMax <= 24 ? 'Тепло' : 'Спекотно')));
     statusTone = dayItem.tMax < 0 ? 'tone-cyan' : '';
-    rowTitle = `${dayItem.fullDateLabel}: вночі ${dayItem.minSign}${dayItem.tMin}°C, вдень до ${dayItem.maxSign}${dayItem.tMax}°C`;
+    rowTitle = `${dayItem.fullDateLabel}: вдень до ${dayItem.maxSign}${dayItem.tMax}°C, вночі ${dayItem.minSign}${dayItem.tMin}°C`;
   } else if (focusMetric === 'wind') {
     valHtml = `${buildPulseWindArrowSvgHtml(dayItem.windMax, dayItem.gustMax, dayItem.windInfo.arrowDeg, dayItem.windArrowClass, 17)}<span class="pulse-w2-lens-num${dayItem.windMax >= 8 ? ' tone-red' : ''}">${dayItem.windMax.toFixed(1)}</span>`;
     pct = Math.max(6, Math.min(100, Math.round((dayItem.windMax / 18) * 100)));
@@ -18003,7 +18030,7 @@ function buildPulseWeatherLensRowHtml(dayItem, focusMetric, weekMinTemp, weekMax
   } else if (focusMetric === 'hum') {
     valHtml = `<span class="pulse-w2-lens-num is-accent">${dayItem.avgHum}%</span>`;
     pct = Math.max(6, Math.min(100, dayItem.avgHum));
-    barTone = (dayItem.avgHum >= 40 && dayItem.avgHum <= 65) ? 'tone-green' : ((dayItem.avgHum < 35 || dayItem.avgHum > 82) ? 'tone-amber' : 'tone-blue');
+    barTone = (dayItem.avgHum >= 40 && dayItem.avgHum <= 65) ? 'tone-green' : ((dayItem.avgHum < 35 || dayItem.avgHum > 80) ? 'tone-amber' : 'tone-blue');
     statusHtml = dayItem.avgHum < 40 ? 'Сухо' : (dayItem.avgHum <= 65 ? 'Комфорт' : (dayItem.avgHum <= 80 ? 'Волого' : 'Сиро'));
     statusTone = (dayItem.avgHum >= 40 && dayItem.avgHum <= 65) ? 'tone-green' : '';
     rowTitle = `${dayItem.fullDateLabel}: середня вологість ${dayItem.avgHum}% (за добу ${dayItem.minHum}%-${dayItem.maxHum}%)`;
@@ -18201,7 +18228,7 @@ function buildPulseWeatherDaysOverviewRowHtml(dayItem, activeTab = 0) {
         </div>
       </td>
       <td class="pulse-w2-col-temp" title="${dayItem.fullDateLabel}: вдень ${dayItem.maxSign}${dayItem.tMax}°, вночі ${dayItem.minSign}${dayItem.tMin}°">
-        <span class="pulse-w2-temp-actual ${dayItem.maxClass}">${dayItem.maxSign}${dayItem.tMax}°</span>/<span class="pulse-w2-temp-feels ${dayItem.minClass}">${dayItem.minSign}${dayItem.tMin}°</span>
+        <span class="pulse-w2-temp-actual ${dayItem.maxClass}">${dayItem.maxSign}${dayItem.tMax}°</span><span class="pulse-w2-temp-range-sep">...</span><span class="pulse-w2-temp-min ${dayItem.minClass}">${dayItem.minSign}${dayItem.tMin}°</span>
       </td>
       <td class="pulse-w2-col-wind ${hasGusts ? 'has-gusts' : ''} ${gustStorm ? 'storm' : ''}" title="${windTooltip}">
         <div class="pulse-w2-wind-cell">
@@ -18471,8 +18498,7 @@ function buildPulseWeatherTabsStripHtml(data, activeTab = 0, tabOffset = 0) {
     const maxT = (daily.temperature_2m_max && daily.temperature_2m_max[d] !== undefined)
       ? Math.round(daily.temperature_2m_max[d])
       : 0;
-    const wCode = (daily.weather_code && daily.weather_code[d] !== undefined) ? daily.weather_code[d] : 3;
-    const cond = getWeatherConditionInfo(wCode, 1, 31);
+    const rawWCode = (daily.weather_code && daily.weather_code[d] !== undefined) ? daily.weather_code[d] : 3;
 
     const minClass = minT < 0 ? 'pulse-temp-subzero' : '';
     const maxClass = maxT < 0 ? 'pulse-temp-subzero' : '';
@@ -18480,19 +18506,34 @@ function buildPulseWeatherTabsStripHtml(data, activeTab = 0, tabOffset = 0) {
     const maxSign = maxT > 0 ? '+' : '';
 
     let dayAvgPrecip = 0;
+    let dayHourlyCodes = [];
     if (hourly.precipitation_probability && Array.isArray(hourly.precipitation_probability)) {
       const daySlice = hourly.precipitation_probability.slice(d * 24, (d + 1) * 24).filter(v => typeof v === 'number' && !isNaN(v));
       if (daySlice.length > 0) {
         dayAvgPrecip = Math.round(daySlice.reduce((sum, v) => sum + v, 0) / daySlice.length);
       }
     }
+    if (hourly.weather_code && Array.isArray(hourly.weather_code)) {
+      dayHourlyCodes = hourly.weather_code.slice(d * 24 + 9, d * 24 + 18).filter(v => typeof v === 'number' && !isNaN(v));
+    }
 
     const { precipMm, dayPrecipSlice } = getPulseWeatherDayPrecipMm(daily, hourly, d);
+    let precipProbMax = (daily.precipitation_probability_max && daily.precipitation_probability_max[d] !== undefined && daily.precipitation_probability_max[d] !== null)
+      ? Math.round(daily.precipitation_probability_max[d])
+      : 0;
     if (precipMm >= 0.1 && dayAvgPrecip <= 0) {
       dayAvgPrecip = Math.min(75, Math.max(8, Math.round(precipMm * 15)));
     } else if (precipMm >= 0.3 && dayAvgPrecip < 10) {
       dayAvgPrecip = Math.min(75, Math.max(12, Math.round(precipMm * 18)));
     }
+    if (precipMm >= 0.1 && precipProbMax <= 0) {
+      precipProbMax = Math.min(85, Math.max(15, Math.round(precipMm * 20)));
+    } else if (precipMm >= 0.3 && precipProbMax < 15) {
+      precipProbMax = Math.min(85, Math.max(15, Math.round(precipMm * 25)));
+    }
+
+    const { effectiveWmoCode } = resolvePulseWeatherDayConditionCode(rawWCode, precipMm, precipProbMax, maxT, dayHourlyCodes);
+    const cond = getWeatherConditionInfo(effectiveWmoCode, 1, 31);
 
     // 10-рівнева нелінійна шкала інтенсивності (3+3+4: світло-блакитний / небесний / спокійний глибокий синій)
     const { activeSegs, zone, intensityLabel } = getPulseWeatherDayPrecipGauge(precipMm);
@@ -18537,7 +18578,7 @@ function buildPulseWeatherTabsStripHtml(data, activeTab = 0, tabOffset = 0) {
     const precipMmText = precipMm > 0 ? `${precipMmFixed} мм` : '0 мм (без опадів)';
     const flaskTooltip = (d === 0 && precipMm > 0)
       ? `Опади сьогодні: ${precipMmFixed} мм (${activeSegs}/10 · ${intensityLabel})&#10;Поточні (вже випало): ${elapsedMm.toFixed(1)} мм (${elapsedSharePct}%)&#10;Можливо (очікується): ${remainingMm.toFixed(1)} мм (${remainingSharePct}%)&#10;${segScaleText}`
-      : `Добові опади (${tabTitle}): ${precipMmText}${activeSegs > 0 ? ` (${activeSegs}/10 · ${intensityLabel})` : ''}&#10;Середня ймовірність: ${dayAvgPrecip}%&#10;${segScaleText}`;
+      : `Добові опади (${tabTitle}): ${precipMmText}${activeSegs > 0 ? ` (${activeSegs}/10 · ${intensityLabel})` : ''}&#10;Макс. ймовірність: ${precipProbMax}% (сер. ${dayAvgPrecip}%)&#10;${segScaleText}`;
     const isRightSlot = d === (clampedOffset + 2);
 
     const flaskPopoverBody = (d === 0 && precipMm > 0)
@@ -18546,15 +18587,15 @@ function buildPulseWeatherTabsStripHtml(data, activeTab = 0, tabOffset = 0) {
             <div class="pulse-w2-pop-row"><span class="pulse-w2-pop-dot is-forecast is-zone-${zone}"></span>Добові опади (прогноз): <strong>${precipMmFixed} мм</strong></div>
             <div class="pulse-w2-pop-row"><span class="pulse-w2-pop-tick"></span>Поточні (випало): <strong>${elapsedMm.toFixed(1)} мм</strong> (${elapsedSharePct}%)</div>
             <div class="pulse-w2-pop-row pulse-w2-pop-remaining"><span class="pulse-w2-pop-spacer"></span>Можливо (очікується): <strong>${remainingMm.toFixed(1)} мм</strong> (${remainingSharePct}%)</div>
-            <div class="pulse-w2-pop-row pulse-w2-pop-marks">Ймовірність: ${dayAvgPrecip}% • ${segScaleText}</div>
+            <div class="pulse-w2-pop-row pulse-w2-pop-marks">Ймовірність: до ${precipProbMax}% • ${segScaleText}</div>
         `
       : `
             <div class="pulse-w2-pop-title">Добові опади (${tabTitle}): ${precipMmText}${activeSegs > 0 ? ` (${activeSegs}/10 · ${intensityLabel})` : ''}</div>
-            <div class="pulse-w2-pop-row">${precipMm > 0 ? `<span class="pulse-w2-pop-dot is-forecast is-zone-${zone}"></span>Добові (прогноз): <strong>${precipMmFixed} мм</strong> • Ймовірн.: ${dayAvgPrecip}%` : `Середня ймовірність: ${dayAvgPrecip}%`}</div>
+            <div class="pulse-w2-pop-row">${precipMm > 0 ? `<span class="pulse-w2-pop-dot is-forecast is-zone-${zone}"></span>Добові (прогноз): <strong>${precipMmFixed} мм</strong> • Ймовірн.: до ${precipProbMax}%` : `Макс. ймовірність: ${precipProbMax}% (сер. ${dayAvgPrecip}%)`}</div>
             <div class="pulse-w2-pop-row pulse-w2-pop-marks">${segScaleText}</div>
         `;
 
-    const clampedProb = Math.max(0, Math.min(100, dayAvgPrecip || 0));
+    const clampedProb = Math.max(0, Math.min(100, precipProbMax || 0));
 
     cardsHtml += `
       <button type="button" class="pulse-w2-tab ${d === activeTab ? 'active' : ''}${isRightSlot ? ' is-slot-right' : ''}" data-day-idx="${d}" onclick="window.setPulseWeatherTab(${d})" onmouseenter="this.classList.add('is-hovered')" onmouseleave="this.classList.remove('is-hovered')">
@@ -18568,16 +18609,16 @@ function buildPulseWeatherTabsStripHtml(data, activeTab = 0, tabOffset = 0) {
           <span class="pulse-w2-tab-title">${tabTitle}</span>
           <span class="pulse-w2-tab-date">${dowLabel} • ${dayNum} ${monthLabel}</span>
         </div>
-        <div class="pulse-w2-tab-weather-row" title="${cond.label} • Добові опади: ${precipMmText} (ймовірність ${dayAvgPrecip}%)">
+        <div class="pulse-w2-tab-weather-row" title="${cond.label} • Добові опади: ${precipMmText} (макс. ймовірність ${precipProbMax}%, середня ${dayAvgPrecip}%)">
           <div class="pulse-w2-tab-icon-wrap">
             <span class="pulse-w2-tab-icon">${cond.icon}</span>
-            <span class="pulse-w2-tab-prob-badge ${clampedProb >= 50 ? 'high' : ''}${clampedProb === 0 ? ' is-zero' : ''}" title="Середня ймовірність опадів за добу: ${dayAvgPrecip}%, очікується: ${precipMmText}">${dayAvgPrecip}<span class="pulse-w2-tab-prob-pct">%</span></span>
+            <span class="pulse-w2-tab-prob-badge ${clampedProb >= 50 ? 'high' : ''}${clampedProb === 0 ? ' is-zero' : ''}" title="Максимальна ймовірність опадів за добу: ${precipProbMax}% (середня ${dayAvgPrecip}%), очікується: ${precipMmText}">${clampedProb}<span class="pulse-w2-tab-prob-pct">%</span></span>
           </div>
         </div>
-        <div class="pulse-w2-tab-temps">
-          <span class="${minClass}">${minSign}${minT}°</span>
-          <span class="pulse-w2-tab-range-sep">...</span>
+        <div class="pulse-w2-tab-temps" title="Вдень до ${maxSign}${maxT}°C, вночі ${minSign}${minT}°C">
           <span class="${maxClass}">${maxSign}${maxT}°</span>
+          <span class="pulse-w2-tab-range-sep">...</span>
+          <span class="${minClass}">${minSign}${minT}°</span>
         </div>
       </button>
     `;
@@ -18746,13 +18787,43 @@ function renderPulseWeatherUI(data, city, updatedTime = '') {
   const targetDateForMoon = new Date(now.getFullYear(), now.getMonth(), now.getDate() + activeTab);
   const moonPhase = getMoonPhaseInfo(targetDateForMoon);
   const moonTimes = getMoonTimesForCityDay(targetDateStrAstro, city.lat, city.lon, data && data.utc_offset_seconds);
+  const nextAstroDate = new Date(targetDateForMoon.getFullYear(), targetDateForMoon.getMonth(), targetDateForMoon.getDate() + 1);
+  const nextAstroDateStr = `${nextAstroDate.getFullYear()}-${String(nextAstroDate.getMonth() + 1).padStart(2, '0')}-${String(nextAstroDate.getDate()).padStart(2, '0')}`;
+  const nextDayMoonTimes = (!moonTimes.hasSet || !moonTimes.hasRise)
+    ? getMoonTimesForCityDay(nextAstroDateStr, city.lat, city.lon, data && data.utc_offset_seconds)
+    : null;
+  const moonRiseDisplay = moonTimes.hasRise
+    ? moonTimes.rise
+    : ((nextDayMoonTimes && nextDayMoonTimes.hasRise) ? `${nextDayMoonTimes.rise}*` : '--:--');
+  const moonRiseTitle = moonTimes.hasRise
+    ? `Схід місяця: ${moonTimes.rise}`
+    : ((nextDayMoonTimes && nextDayMoonTimes.hasRise)
+      ? `Схід місяця: після опівночі о ${nextDayMoonTimes.rise} (наступної доби)`
+      : 'Схід місяця: цієї доби не сходить');
+  const moonSetDisplay = moonTimes.hasSet
+    ? moonTimes.set
+    : ((nextDayMoonTimes && nextDayMoonTimes.hasSet) ? `${nextDayMoonTimes.set}*` : '--:--');
+  const moonSetTitle = moonTimes.hasSet
+    ? `Захід місяця: ${moonTimes.set}`
+    : ((nextDayMoonTimes && nextDayMoonTimes.hasSet)
+      ? `Захід місяця: після опівночі о ${nextDayMoonTimes.set} (наступної доби)`
+      : 'Захід місяця: цієї доби не заходить');
   const moonSvgCompact = moonPhase.svg.replace(/width="13"\s+height="13"/g, 'width="11" height="11"');
   const sunSvgCompact = `<svg class="pulse-sun-icon-svg" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="#f59e0b" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4.5" fill="#fef08a" stroke="#f59e0b"></circle><path d="M12 2v2.5M12 19.5V22M4.93 4.93l1.77 1.77M17.3 17.3l1.77 1.77M2 12h2.5M19.5 12H22M4.93 19.07l1.77-1.77M17.3 6.7l1.77-1.77"></path></svg>`;
 
-  // 3. Розрахунок стану погоди та поради водіям/пішоходам для обраного дня
-  const tabWCode = (daily.weather_code && daily.weather_code[activeTab] !== undefined)
+  // 3. Розрахунок стану погоди та поради водіям/пішоходам для обраного дня (узгоджено з таблицею й картками)
+  const rawTabWCode = (daily.weather_code && daily.weather_code[activeTab] !== undefined)
     ? daily.weather_code[activeTab]
-    : ((activeTab === 0 && curr.weathercode !== undefined) ? curr.weathercode : 3);
+    : ((activeTab === 0 && curr.weather_code !== undefined) ? curr.weather_code : ((activeTab === 0 && curr.weathercode !== undefined) ? curr.weathercode : 3));
+  const tabMaxTempRaw = (daily.temperature_2m_max && daily.temperature_2m_max[activeTab] !== undefined) ? Math.round(daily.temperature_2m_max[activeTab]) : 5;
+  const { precipMm: tabPrecipMm } = getPulseWeatherDayPrecipMm(daily, hourly, activeTab);
+  const tabPrecipProbMax = (daily.precipitation_probability_max && daily.precipitation_probability_max[activeTab] !== undefined && daily.precipitation_probability_max[activeTab] !== null)
+    ? Math.round(daily.precipitation_probability_max[activeTab])
+    : 0;
+  const tabHourlyCodes = (hourly.weather_code && Array.isArray(hourly.weather_code))
+    ? hourly.weather_code.slice(activeTab * 24 + 9, activeTab * 24 + 18).filter(v => typeof v === 'number' && !isNaN(v))
+    : [];
+  const { effectiveWmoCode: tabWCode } = resolvePulseWeatherDayConditionCode(rawTabWCode, tabPrecipMm, tabPrecipProbMax, tabMaxTempRaw, tabHourlyCodes);
   const activeCondInfo = getWeatherConditionInfo(tabWCode, 1, 18);
   const skyConditionText = activeCondInfo.label
     ? (activeCondInfo.label.charAt(0).toUpperCase() + activeCondInfo.label.slice(1))
@@ -18877,7 +18948,7 @@ function renderPulseWeatherUI(data, city, updatedTime = '') {
       precipProbEstimated = true;
       precipVal = Math.min(85, Math.max(15, Math.round(slotPrecipMm * 32)));
     }
-    if (slotPrecipMm >= 0.2 && bestWmoRank < 50) {
+    if (slotPrecipMm >= 0.1 && bestWmoRank < 50) {
       wCode = tVal <= 1 ? 71 : (slotPrecipMm >= 0.5 ? 61 : 51);
     } else if (slotPrecipMm === 0 && precipVal < 15 && bestWmoRank >= 50) {
       wCode = 3;
@@ -18943,7 +19014,7 @@ function renderPulseWeatherUI(data, city, updatedTime = '') {
     const pressDelta = prevPressVal !== null ? (pressVal - prevPressVal) : null;
 
     // Геомагнітна активність (Магнітні бурі, Kp) для відповідного слоту k або 27-денного прогнозу NOAA
-    let kpVal = 1.5;
+    let kpVal = null;
     const dayGeomag = (window.currentGeomagForecast && window.currentGeomagForecast[activeTab])
       ? window.currentGeomagForecast[activeTab]
       : null;
@@ -18957,22 +19028,24 @@ function renderPulseWeatherUI(data, city, updatedTime = '') {
       if (!isNaN(outlookKp)) {
         kpVal = outlookKp;
       }
-    } else {
-      kpVal = parseFloat((1.6 + Math.sin((activeTab * 8 + k) * 0.7) * 0.6).toFixed(1));
     }
 
     let kpColor = 'green';
-    let kpTitle = `Спокійно (Kp ${kpVal.toFixed(1)})`;
-    if (kpVal >= 5.0) {
-      kpColor = 'red';
-      kpTitle = `Магнітна буря (Kp ${kpVal.toFixed(1)})`;
-    } else if (kpVal >= 3.0) {
-      kpColor = 'yellow';
-      kpTitle = `Помірна активність (Kp ${kpVal.toFixed(1)})`;
+    let kpTitle = 'Дані прогнозу NOAA очікуються';
+    let kpHtml = '—';
+    if (kpVal !== null) {
+      kpTitle = `Спокійно (Kp ${kpVal.toFixed(1)})`;
+      if (kpVal >= 5.0) {
+        kpColor = 'red';
+        kpTitle = `Магнітна буря (Kp ${kpVal.toFixed(1)})`;
+      } else if (kpVal >= 3.0) {
+        kpColor = 'yellow';
+        kpTitle = `Помірна активність (Kp ${kpVal.toFixed(1)})`;
+      }
+      const kpFixed = kpVal.toFixed(1);
+      const kpParts = kpFixed.split('.');
+      kpHtml = `${kpParts[0]}.<span class="pulse-decimal">${kpParts[1]}</span>`;
     }
-    const kpFixed = kpVal.toFixed(1);
-    const kpParts = kpFixed.split('.');
-    const kpHtml = `${kpParts[0]}.<span class="pulse-decimal">${kpParts[1]}</span>`;
 
     dayPressures.push(pressVal);
     dayKps.push(kpVal);
@@ -19092,7 +19165,7 @@ function renderPulseWeatherUI(data, city, updatedTime = '') {
           </div>
         </td>
         <td class="pulse-w2-col-temp" title="Температура: ${s.tSign}${s.tVal}°, відчувається: ${s.feelsSign}${s.feelsVal}°">
-          <span class="pulse-w2-temp-actual ${s.tClass}">${s.tSign}${s.tVal}°</span>/<span class="pulse-w2-temp-feels ${s.feelsClass}">${s.feelsSign}${s.feelsVal}°</span>
+          <span class="pulse-w2-temp-actual ${s.tClass}">${s.tSign}${s.tVal}°</span><span class="pulse-w2-temp-feels is-feels-paren">(${s.feelsSign}${s.feelsVal}°)</span>
         </td>
         <td class="pulse-w2-col-wind ${s.hasGusts ? 'has-gusts' : ''} ${s.gustStorm ? 'storm' : ''}" title="${s.windCellTooltip}">
           <div class="pulse-w2-wind-cell">
@@ -19187,17 +19260,18 @@ function renderPulseWeatherUI(data, city, updatedTime = '') {
     pressSummaryText = `Тиск коливається (${pMin}-${pMax})`;
   }
 
-  const kpDayMax = dayKps.length ? Math.max(...dayKps) : 1.5;
-  let kpSummaryText = `Kp ${kpDayMax.toFixed(1)} спокійно`;
+  const validDayKps = dayKps.filter(v => typeof v === 'number' && !isNaN(v));
+  const kpDayMax = validDayKps.length ? Math.max(...validDayKps) : null;
+  let kpSummaryText = kpDayMax === null ? 'Kp — очікується' : `Kp ${kpDayMax.toFixed(1)} спокійно`;
   let kpIconClass = 'text-success';
-  if (kpDayMax >= 5.0) {
+  if (kpDayMax !== null && kpDayMax >= 5.0) {
     kpSummaryText = `Kp ${kpDayMax.toFixed(1)} буря`;
     kpIconClass = 'text-danger';
-  } else if (kpDayMax >= 3.0) {
+  } else if (kpDayMax !== null && kpDayMax >= 3.0) {
     kpSummaryText = `Kp ${kpDayMax.toFixed(1)} збурення`;
     kpIconClass = 'text-warning';
   }
-  const slide5Tooltip = `Атмосферний тиск за добу: ${pMin}-${pMax} мм рт. ст. • Пікова геомагнітна активність: Kp ${kpDayMax.toFixed(1)}`;
+  const slide5Tooltip = `Атмосферний тиск за добу: ${pMin}-${pMax} мм рт. ст. • Пікова геомагнітна активність: ${kpDayMax !== null ? `Kp ${kpDayMax.toFixed(1)}` : 'очікується'}`;
 
   // 5. Історичні кліматичні рекорди (реальний архів Open-Meteo ERA5 з 1940 р.)
   let histDateObj = new Date(now.getFullYear(), now.getMonth(), now.getDate() + activeTab);
@@ -19266,7 +19340,7 @@ function renderPulseWeatherUI(data, city, updatedTime = '') {
         <div class="pulse-w2-rot-viewport">
           <div class="pulse-w2-rot-track" id="pulseWeatherRotTrack">
             <!-- Слайд 1: Варіант 1-4б (два короткі горизонтальні штрихи =) -->
-            <div class="pulse-w2-rot-slide pulse-w2-rot-sun" title="${daylightTooltip} • ${nightTooltip} • ${moonPhase.tooltip}">
+            <div class="pulse-w2-rot-slide pulse-w2-rot-sun" title="${daylightTooltip} • ${nightTooltip} (за Сонцем) • ${moonPhase.tooltip}">
               <span class="pulse-w2-astro-group is-sun">
                 <span class="pulse-w2-rot-time" title="Схід сонця: ${sunriseStr}">${sunriseStr}</span>
                 <span class="pulse-sun-spinner" title="Схід сонця: ${sunriseStr}">${sunSvgCompact}</span>
@@ -19276,11 +19350,11 @@ function renderPulseWeatherUI(data, city, updatedTime = '') {
               </span>
               <span class="pulse-w2-astro-sep is-double-dash" aria-hidden="true"></span>
               <span class="pulse-w2-astro-group is-moon">
-                <span class="pulse-w2-rot-time" title="${moonTimes.hasRise ? `Схід місяця: ${moonTimes.rise}` : 'Схід місяця: цієї доби не сходить'}">${moonTimes.rise}</span>
+                <span class="pulse-w2-rot-time" title="${moonRiseTitle}">${moonRiseDisplay}</span>
                 <span class="pulse-moon-phase-wrap" title="${moonPhase.tooltip}">${moonSvgCompact}</span>
-                <strong class="pulse-w2-rot-nightlight" title="${nightTooltip} • ${moonPhase.tooltip}">${nightStr}</strong>
+                <strong class="pulse-w2-rot-nightlight" title="${nightTooltip} (від заходу до сходу Сонця) • ${moonPhase.tooltip}">${nightStr}</strong>
                 <span class="pulse-moon-phase-wrap" title="${moonPhase.tooltip}">${moonSvgCompact}</span>
-                <span class="pulse-w2-rot-time" title="${moonTimes.hasSet ? `Захід місяця: ${moonTimes.set}` : 'Захід місяця: цієї доби не заходить'}">${moonTimes.set}</span>
+                <span class="pulse-w2-rot-time" title="${moonSetTitle}">${moonSetDisplay}</span>
               </span>
             </div>
             <!-- Слайд 2: Підсумок доби (небо, опади, пориви вітру) -->
@@ -19335,41 +19409,41 @@ function renderPulseWeatherUI(data, city, updatedTime = '') {
           <div class="pulse-w2-ticker-viewport" id="pulseWeatherHelpTicker" aria-hidden="${window.pulseWeatherState && window.pulseWeatherState.helpOpen ? 'false' : 'true'}" title="Довідка за показниками (наведіть для паузи, натисніть щоб повернутися до рекордів)">
             <div class="pulse-w2-ticker-track">
               <div class="pulse-w2-ticker-content">
-                <span class="pulse-w2-ticker-item">🧭 <strong>Атмосферний тиск:</strong> норма 750-760 мм рт. ст. (нижче 748 - знижений, вище 762 - підвищений)</span>
+                <span class="pulse-w2-ticker-item">🧭 <strong>Атмосферний тиск:</strong> норма 750-760 мм рт. ст. (нижче 750 - знижений, вище 760 - підвищений)</span>
                 <span class="pulse-w2-ticker-sep">•</span>
                 <span class="pulse-w2-ticker-item">🧲 <strong>Геомагнітні бурі (шкала Kp):</strong> 0-2 спокійно, 3-4 помірні збурення, 5+ магнітна буря</span>
                 <span class="pulse-w2-ticker-sep">•</span>
                 <span class="pulse-w2-ticker-item">💨 <strong>Вітер (м/с):</strong> швидкість, пориви та напрямок (стрілка показує куди дме, від 8 м/с - сильний)</span>
                 <span class="pulse-w2-ticker-sep">•</span>
-                <span class="pulse-w2-ticker-item">💧 <strong>Вологість (%):</strong> оптимальний комфортний рівень 40-60%</span>
+                <span class="pulse-w2-ticker-item">💧 <strong>Вологість (%):</strong> оптимальний комфортний рівень 40-65%</span>
                 <span class="pulse-w2-ticker-sep">•</span>
-                <span class="pulse-w2-ticker-item">🌡️ <strong>Температура (C°):</strong> фактична / відчувається (з урахуванням вітру та вологості)</span>
+                <span class="pulse-w2-ticker-item">🌡️ <strong>Температура (°C):</strong> по годинах фактична (відчувається), по днях макс ... мін</span>
                 <span class="pulse-w2-ticker-sep">•</span>
-                <span class="pulse-w2-ticker-item">🌧️ <strong>Опади (% / мм):</strong> ймовірність на годину та добова сума на картках днів</span>
+                <span class="pulse-w2-ticker-item">🌧️ <strong>Опади (% / мм):</strong> пікова ймовірність та добова сума на картках днів</span>
                 <span class="pulse-w2-ticker-sep">•</span>
                 <span class="pulse-w2-ticker-item">☀️ <strong>УФ-індекс (UV):</strong> 0-2 низький, 3-5 помірний, 6+ високий (потрібен захист)</span>
                 <span class="pulse-w2-ticker-sep">•</span>
-                <span class="pulse-w2-ticker-item">🌗 <strong>Сонце і Місяць:</strong> схід - тривалість дня/ночі - захід і фаза освітленості</span>
+                <span class="pulse-w2-ticker-item">🌗 <strong>Сонце і Місяць:</strong> схід - тривалість дня/ночі - захід (* після опівночі) і фаза освітленості</span>
                 <span class="pulse-w2-ticker-sep">•</span>
                 <span class="pulse-w2-ticker-item">📅 <strong>Рекорди МАКС/МІН:</strong> історичні дані для обраної дати з 1940 р. (Open-Meteo ERA5)</span>
                 <span class="pulse-w2-ticker-sep">•</span>
               </div>
               <div class="pulse-w2-ticker-content" aria-hidden="true">
-                <span class="pulse-w2-ticker-item">🧭 <strong>Атмосферний тиск:</strong> норма 750-760 мм рт. ст. (нижче 748 - знижений, вище 762 - підвищений)</span>
+                <span class="pulse-w2-ticker-item">🧭 <strong>Атмосферний тиск:</strong> норма 750-760 мм рт. ст. (нижче 750 - знижений, вище 760 - підвищений)</span>
                 <span class="pulse-w2-ticker-sep">•</span>
                 <span class="pulse-w2-ticker-item">🧲 <strong>Геомагнітні бурі (шкала Kp):</strong> 0-2 спокійно, 3-4 помірні збурення, 5+ магнітна буря</span>
                 <span class="pulse-w2-ticker-sep">•</span>
                 <span class="pulse-w2-ticker-item">💨 <strong>Вітер (м/с):</strong> швидкість, пориви та напрямок (стрілка показує куди дме, від 8 м/с - сильний)</span>
                 <span class="pulse-w2-ticker-sep">•</span>
-                <span class="pulse-w2-ticker-item">💧 <strong>Вологість (%):</strong> оптимальний комфортний рівень 40-60%</span>
+                <span class="pulse-w2-ticker-item">💧 <strong>Вологість (%):</strong> оптимальний комфортний рівень 40-65%</span>
                 <span class="pulse-w2-ticker-sep">•</span>
-                <span class="pulse-w2-ticker-item">🌡️ <strong>Температура (C°):</strong> фактична / відчувається (з урахуванням вітру та вологості)</span>
+                <span class="pulse-w2-ticker-item">🌡️ <strong>Температура (°C):</strong> по годинах фактична (відчувається), по днях макс ... мін</span>
                 <span class="pulse-w2-ticker-sep">•</span>
-                <span class="pulse-w2-ticker-item">🌧️ <strong>Опади (% / мм):</strong> ймовірність на годину та добова сума на картках днів</span>
+                <span class="pulse-w2-ticker-item">🌧️ <strong>Опади (% / мм):</strong> пікова ймовірність та добова сума на картках днів</span>
                 <span class="pulse-w2-ticker-sep">•</span>
                 <span class="pulse-w2-ticker-item">☀️ <strong>УФ-індекс (UV):</strong> 0-2 низький, 3-5 помірний, 6+ високий (потрібен захист)</span>
                 <span class="pulse-w2-ticker-sep">•</span>
-                <span class="pulse-w2-ticker-item">🌗 <strong>Сонце і Місяць:</strong> схід - тривалість дня/ночі - захід і фаза освітленості</span>
+                <span class="pulse-w2-ticker-item">🌗 <strong>Сонце і Місяць:</strong> схід - тривалість дня/ночі - захід (* після опівночі) і фаза освітленості</span>
                 <span class="pulse-w2-ticker-sep">•</span>
                 <span class="pulse-w2-ticker-item">📅 <strong>Рекорди МАКС/МІН:</strong> історичні дані для обраної дати з 1940 р. (Open-Meteo ERA5)</span>
                 <span class="pulse-w2-ticker-sep">•</span>
@@ -23897,7 +23971,7 @@ function getPressureClassAndStatus(val, prevVal = null) {
   let colorClass = 'green';
   let note = 'Комфортний, безпечний тиск';
   const jump = (prevVal !== null) ? Math.abs(val - prevVal) : 0;
-  if (jump >= 6) {
+  if (jump >= 5) {
     colorClass = 'red';
     note = `Різкий стрибок тиску (зміна на ${jump} мм)`;
   } else if (val < 742 || val > 766) {

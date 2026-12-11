@@ -18033,6 +18033,10 @@ body.dark-mode .pulse-w2-top-panel.is-extended-day {
   overflow: hidden;
   border-top-left-radius: 8px;
   border-top-right-radius: 8px;
+  transition: min-height 0.2s ease;
+}
+.pulse-w2-top-panel.is-days-mode .pulse-w2-tabs-stage {
+  min-height: 96px;
 }
 .pulse-w2-tabs {
   position: relative;
@@ -18076,8 +18080,8 @@ body.dark-mode .pulse-w2-meteogram {
   position: absolute;
   left: 0;
   right: 0;
-  top: 28px;
-  bottom: 11px;
+  top: 32px;
+  bottom: 14px;
   pointer-events: none;
   z-index: 1;
 }
@@ -18306,6 +18310,29 @@ body.dark-mode .pulse-w2-meteo-peak-ring.is-max {
 body.dark-mode .pulse-w2-meteo-peak-ring.is-min {
   stroke: rgba(56, 189, 248, 0.62);
 }
+.pulse-w2-meteo-peak-tag {
+  position: absolute;
+  font-size: 0.56rem;
+  font-weight: 700;
+  line-height: 1;
+  white-space: nowrap;
+  pointer-events: none;
+  font-variant-numeric: tabular-nums;
+  text-shadow: 0 1px 2px rgba(255, 255, 255, 0.92);
+}
+.pulse-w2-meteo-peak-tag.is-max {
+  transform: translate(-50%, calc(-100% - 2.5px));
+}
+.pulse-w2-meteo-peak-tag.is-min {
+  transform: translate(-50%, 2.5px);
+  color: #0284c7;
+}
+body.dark-mode .pulse-w2-meteo-peak-tag {
+  text-shadow: 0 1px 2px rgba(15, 23, 42, 0.92);
+}
+body.dark-mode .pulse-w2-meteo-peak-tag.is-min {
+  color: #38bdf8;
+}
 .pulse-w2-meteogram-cols {
   position: relative;
   z-index: 2;
@@ -18319,7 +18346,7 @@ body.dark-mode .pulse-w2-meteo-peak-ring.is-min {
   flex-direction: column;
   align-items: center;
   justify-content: flex-start;
-  padding: 3px 1px 2px;
+  padding: 3px 1px 3px;
   border: none;
   border-right: 1px solid rgba(148, 163, 184, 0.16);
   background: transparent;
@@ -18376,8 +18403,8 @@ body.dark-mode .pulse-w2-meteo-col.is-active .pulse-w2-meteo-day {
 .pulse-w2-meteo-slot {
   position: relative;
   width: 100%;
-  height: 17px;
-  margin-top: 1px;
+  height: 15px;
+  margin-top: 3px;
   flex-shrink: 0;
   pointer-events: none;
 }
@@ -20111,7 +20138,7 @@ body.dark-mode .pulse-w2-cell-precip.is-zero {
   color: #94a3b8;
 }
 
-/* Температура: формат "+1°/-3°" без пробілів (шапка та значення по центру) */
+/* Температура: по годинах "-7° (-12°)" з приглушеним відчуттям, по днях "-5°...-8°" */
 .pulse-w2-th-temp {
   width: 19%;
   text-align: center !important;
@@ -20125,12 +20152,13 @@ body.dark-mode .pulse-w2-cell-precip.is-zero {
   width: 19%;
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
-  padding: 2.5px 2px !important;
+  padding: 2.5px 1px !important;
   text-align: center !important;
+  letter-spacing: -0.2px;
 }
 .pulse-w2-temp-actual {
-  font-weight: 500;
-  font-size: 0.73rem;
+  font-weight: 600;
+  font-size: 0.71rem;
   color: var(--text-main, #0f172a);
 }
 body.dark-mode .pulse-w2-temp-actual {
@@ -20138,11 +20166,38 @@ body.dark-mode .pulse-w2-temp-actual {
 }
 .pulse-w2-temp-feels {
   font-weight: 400;
-  font-size: 0.65rem;
+  font-size: 0.62rem;
   color: #64748b;
+}
+.pulse-w2-temp-feels.is-feels-paren {
+  margin-left: 2px;
+  font-size: 0.60rem;
+  opacity: 0.66;
 }
 body.dark-mode .pulse-w2-temp-feels {
   color: #94a3b8;
+}
+body.dark-mode .pulse-w2-temp-feels.is-feels-paren {
+  color: #94a3b8;
+  opacity: 0.68;
+}
+.pulse-w2-temp-range-sep {
+  color: #94a3b8;
+  font-weight: 400;
+  font-size: 0.58rem;
+  letter-spacing: -0.4px;
+  margin: 0 1px;
+}
+body.dark-mode .pulse-w2-temp-range-sep {
+  color: #64748b;
+}
+.pulse-w2-temp-min {
+  font-weight: 500;
+  font-size: 0.68rem;
+  color: #475569;
+}
+body.dark-mode .pulse-w2-temp-min {
+  color: #cbd5e1;
 }
 
 /* Вітер: мінімальні внутрішні відступи, тісний зазор і збільшена витягнута стрілка 19px з дугами */
