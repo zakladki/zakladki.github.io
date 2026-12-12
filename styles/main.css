@@ -20111,7 +20111,7 @@ body.dark-mode .pulse-w2-cell-precip.is-zero {
   color: #94a3b8;
 }
 
-/* Температура: по годинах "-7° (-12°)" з приглушеним відчуттям, по днях "-5°...-8°" */
+/* Температура: по годинах "-7°  -12°" на одній горизонтальній лінії з м'яким диханням відчуття, по днях "-5°...-8°" */
 .pulse-w2-th-temp {
   width: 20%;
   text-align: center !important;
@@ -20130,7 +20130,7 @@ body.dark-mode .pulse-w2-cell-precip.is-zero {
 }
 .pulse-w2-temp-actual {
   font-weight: 600;
-  font-size: 0.74rem;
+  font-size: 0.76rem;
   color: var(--text-main, #0f172a);
 }
 body.dark-mode .pulse-w2-temp-actual {
@@ -20141,17 +20141,34 @@ body.dark-mode .pulse-w2-temp-actual {
   font-size: 0.65rem;
   color: #64748b;
 }
-.pulse-w2-temp-feels.is-feels-paren {
-  margin-left: 1.5px;
+.pulse-w2-temp-feels.is-feels-inline-breath {
+  --pulse-feels-opacity: 0.66;
+  margin-left: 4.5px;
   font-size: 0.64rem;
-  opacity: 0.64;
+  font-weight: 400;
+  opacity: var(--pulse-feels-opacity);
+  animation: pulseFeelsBreath 6.5s ease-in-out infinite;
+  will-change: opacity;
 }
 body.dark-mode .pulse-w2-temp-feels {
   color: #94a3b8;
 }
-body.dark-mode .pulse-w2-temp-feels.is-feels-paren {
+body.dark-mode .pulse-w2-temp-feels.is-feels-inline-breath {
+  --pulse-feels-opacity: 0.72;
   color: #94a3b8;
-  opacity: 0.68;
+}
+@keyframes pulseFeelsBreath {
+  0%, 62%, 95%, 100% {
+    opacity: var(--pulse-feels-opacity, 0.66);
+  }
+  76%, 82% {
+    opacity: 0.06;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .pulse-w2-temp-feels.is-feels-inline-breath {
+    animation: none;
+  }
 }
 .pulse-w2-temp-range-sep {
   color: #94a3b8;

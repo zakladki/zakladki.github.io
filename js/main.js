@@ -19154,7 +19154,7 @@ function renderPulseWeatherUI(data, city, updatedTime = '') {
           </div>
         </td>
         <td class="pulse-w2-col-temp" title="Температура: ${s.tSign}${s.tVal}°, відчувається: ${s.feelsSign}${s.feelsVal}°">
-          <span class="pulse-w2-temp-actual ${s.tClass}">${s.tSign}${s.tVal}°</span><span class="pulse-w2-temp-feels is-feels-paren">(${s.feelsSign}${s.feelsVal}°)</span>
+          <span class="pulse-w2-temp-actual ${s.tClass}">${s.tSign}${s.tVal}°</span><span class="pulse-w2-temp-feels is-feels-inline-breath">${s.feelsSign}${s.feelsVal}°</span>
         </td>
         <td class="pulse-w2-col-wind ${s.hasGusts ? 'has-gusts' : ''} ${s.gustStorm ? 'storm' : ''}" title="${s.windCellTooltip}">
           <div class="pulse-w2-wind-cell">
