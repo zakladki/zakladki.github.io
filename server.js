@@ -651,8 +651,77 @@ app.use((req, res, next) => {
   next();
 });
 
+function collectReferencedAssetText() {
+  const chunks = [];
+  const skipDirs = new Set(['node_modules', '.git', '.aistudio', 'public', 'dist']);
+  const allowedExt = new Set(['.html', '.js', '.css', '.json']);
+  const walk = (dirPath, depth = 0) => {
+    if (depth > 3) return;
+    let entries = [];
+    try {
+      entries = fs.readdirSync(dirPath, { withFileTypes: true });
+    } catch (e) {
+      return;
+    }
+    for (const entry of entries) {
+      if (entry.isDirectory()) {
+        if (!skipDirs.has(entry.name) && !entry.name.startsWith('.')) {
+          walk(path.join(dirPath, entry.name), depth + 1);
+        }
+      } else if (entry.isFile() && allowedExt.has(path.extname(entry.name).toLowerCase())) {
+        try {
+          chunks.push(fs.readFileSync(path.join(dirPath, entry.name), 'utf8'));
+        } catch (e) {}
+      }
+    }
+  };
+  walk(__dirname, 0);
+  return chunks.join('\n');
+}
+
+function cleanupOldAiStudioAttachments(maxAgeDays = 7) {
+  const uploadDir = path.join(__dirname, 'public', 'assets', 'aistudio');
+  if (!fs.existsSync(uploadDir)) return;
+
+  let entries = [];
+  try {
+    entries = fs.readdirSync(uploadDir, { withFileTypes: true });
+  } catch (e) {
+    return;
+  }
+
+  const cutoffMs = Date.now() - maxAgeDays * 24 * 60 * 60 * 1000;
+  const oldFiles = [];
+  for (const entry of entries) {
+    if (!entry.isFile() || entry.name.startsWith('.')) continue;
+    const fullPath = path.join(uploadDir, entry.name);
+    try {
+      const st = fs.statSync(fullPath);
+      if (st.mtimeMs < cutoffMs) {
+        oldFiles.push({ name: entry.name, fullPath });
+      }
+    } catch (e) {}
+  }
+
+  if (!oldFiles.length) return;
+
+  const codeCorpus = collectReferencedAssetText();
+  let deletedCount = 0;
+  for (const item of oldFiles) {
+    if (codeCorpus.includes(item.name)) continue;
+    try {
+      fs.unlinkSync(item.fullPath);
+      deletedCount++;
+    } catch (e) {}
+  }
+
+  if (deletedCount > 0) {
+    console.log(`[cleanup] Removed ${deletedCount} unused AI Studio attachment(s) older than ${maxAgeDays} days.`);
+  }
+}
+
 app.listen(PORT, '0.0.0.0', () => {
   console.log(`Server running on http://0.0.0.0:${PORT}`);
+  setTimeout(() => cleanupOldAiStudioAttachments(7), 2000);
+  setInterval(() => cleanupOldAiStudioAttachments(7), 24 * 60 * 60 * 1000).unref();
 });
-
-
