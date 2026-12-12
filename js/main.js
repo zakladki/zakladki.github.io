@@ -18000,7 +18000,7 @@ function buildPulseWeatherLensRowHtml(dayItem, focusMetric, weekMinTemp, weekMax
     statusTone = dayItem.precipSum > 0 ? 'tone-blue' : '';
     rowTitle = `${dayItem.fullDateLabel}: ${dayItem.cond.label} • Макс. ймовірність: ${dayItem.precipProbMax}%${dayItem.precipSum > 0 ? ` • Опади за добу: ${dayItem.precipSum} мм` : ' • без опадів'}`;
   } else if (focusMetric === 'temp') {
-    valHtml = `<span class="pulse-w2-temp-actual ${dayItem.maxClass}">${dayItem.maxSign}${dayItem.tMax}°</span><span class="pulse-w2-temp-range-sep">...</span><span class="pulse-w2-temp-min ${dayItem.minClass}">${dayItem.minSign}${dayItem.tMin}°</span>`;
+    valHtml = `<span class="pulse-w2-temp-actual ${dayItem.maxClass}">${dayItem.maxSign}${dayItem.tMax}°</span><span class="pulse-w2-temp-range-sep" aria-hidden="true"></span><span class="pulse-w2-temp-min ${dayItem.minClass}">${dayItem.minSign}${dayItem.tMin}°</span>`;
     const span = Math.max(8, (weekMaxTemp - weekMinTemp));
     pct = (weekMaxTemp > weekMinTemp)
       ? Math.max(12, Math.min(100, Math.round(((dayItem.tMax - weekMinTemp) / span) * 85 + 15)))
@@ -18217,7 +18217,7 @@ function buildPulseWeatherDaysOverviewRowHtml(dayItem, activeTab = 0) {
         </div>
       </td>
       <td class="pulse-w2-col-temp" title="${dayItem.fullDateLabel}: вдень ${dayItem.maxSign}${dayItem.tMax}°, вночі ${dayItem.minSign}${dayItem.tMin}°">
-        <span class="pulse-w2-temp-actual ${dayItem.maxClass}">${dayItem.maxSign}${dayItem.tMax}°</span><span class="pulse-w2-temp-range-sep">...</span><span class="pulse-w2-temp-min ${dayItem.minClass}">${dayItem.minSign}${dayItem.tMin}°</span>
+        <div class="pulse-w2-temp-grid is-range"><span class="pulse-w2-temp-actual ${dayItem.maxClass}">${dayItem.maxSign}${dayItem.tMax}°</span><span class="pulse-w2-temp-range-sep" aria-hidden="true"></span><span class="pulse-w2-temp-min ${dayItem.minClass}">${dayItem.minSign}${dayItem.tMin}°</span></div>
       </td>
       <td class="pulse-w2-col-wind ${hasGusts ? 'has-gusts' : ''} ${gustStorm ? 'storm' : ''}" title="${windTooltip}">
         <div class="pulse-w2-wind-cell">
@@ -18605,9 +18605,9 @@ function buildPulseWeatherTabsStripHtml(data, activeTab = 0, tabOffset = 0) {
           </div>
         </div>
         <div class="pulse-w2-tab-temps" title="Вдень до ${maxSign}${maxT}°C, вночі ${minSign}${minT}°C">
-          <span class="${maxClass}">${maxSign}${maxT}°</span>
-          <span class="pulse-w2-tab-range-sep">...</span>
-          <span class="${minClass}">${minSign}${minT}°</span>
+          <span class="pulse-w2-tab-temp-max ${maxClass}">${maxSign}${maxT}°</span>
+          <span class="pulse-w2-tab-range-sep" aria-hidden="true"></span>
+          <span class="pulse-w2-tab-temp-min ${minClass}">${minSign}${minT}°</span>
         </div>
       </button>
     `;
@@ -19154,7 +19154,7 @@ function renderPulseWeatherUI(data, city, updatedTime = '') {
           </div>
         </td>
         <td class="pulse-w2-col-temp" title="Температура: ${s.tSign}${s.tVal}°, відчувається: ${s.feelsSign}${s.feelsVal}°">
-          <span class="pulse-w2-temp-actual ${s.tClass}">${s.tSign}${s.tVal}°</span><span class="pulse-w2-temp-feels is-feels-inline-breath">${s.feelsSign}${s.feelsVal}°</span>
+          <div class="pulse-w2-temp-grid"><span class="pulse-w2-temp-actual ${s.tClass}">${s.tSign}${s.tVal}°</span><span class="pulse-w2-temp-feels is-feels-inline-breath">${s.feelsSign}${s.feelsVal}°</span></div>
         </td>
         <td class="pulse-w2-col-wind ${s.hasGusts ? 'has-gusts' : ''} ${s.gustStorm ? 'storm' : ''}" title="${s.windCellTooltip}">
           <div class="pulse-w2-wind-cell">

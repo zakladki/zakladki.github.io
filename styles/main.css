@@ -19297,23 +19297,34 @@ body.dark-mode .pulse-w2-tab-prob-badge.is-zero {
 }
 
 .pulse-w2-tab-temps {
-  font-size: 0.68rem;
+  font-size: 0.69rem;
   font-weight: 700;
-  display: flex;
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
   align-items: center;
-  justify-content: center;
   width: 100%;
   padding-left: 6px;
   box-sizing: border-box;
-  gap: 2px;
+  column-gap: 4.5px;
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
   line-height: 1.05;
 }
+.pulse-w2-tab-temp-max {
+  text-align: right;
+}
+.pulse-w2-tab-temp-min {
+  text-align: left;
+}
 .pulse-w2-tab-range-sep {
-  color: #94a3b8;
-  font-weight: normal;
-  font-size: 0.62rem;
+  display: inline-block;
+  width: 1px;
+  height: 9px;
+  border-radius: 1px;
+  background-color: rgba(100, 116, 139, 0.36);
+}
+body.dark-mode .pulse-w2-tab-range-sep {
+  background-color: rgba(148, 163, 184, 0.38);
 }
 
 /* ==========================================================================
@@ -20128,6 +20139,32 @@ body.dark-mode .pulse-w2-cell-precip.is-zero {
   padding: 2.5px 1px !important;
   text-align: center !important;
 }
+.pulse-w2-temp-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  align-items: baseline;
+  column-gap: 4.5px;
+  width: 100%;
+}
+.pulse-w2-temp-grid .pulse-w2-temp-actual {
+  text-align: right;
+}
+.pulse-w2-temp-grid .pulse-w2-temp-feels.is-feels-inline-breath {
+  margin-left: 0;
+  text-align: left;
+}
+.pulse-w2-temp-grid.is-range {
+  grid-template-columns: 1fr auto 1fr;
+  column-gap: 4px;
+}
+.pulse-w2-temp-grid.is-range .pulse-w2-temp-range-sep {
+  margin: 0;
+  align-self: center;
+  vertical-align: 0;
+}
+.pulse-w2-temp-grid.is-range .pulse-w2-temp-min {
+  text-align: left;
+}
 .pulse-w2-temp-actual {
   font-weight: 600;
   font-size: 0.76rem;
@@ -20171,18 +20208,20 @@ body.dark-mode .pulse-w2-temp-feels.is-feels-inline-breath {
   }
 }
 .pulse-w2-temp-range-sep {
-  color: #94a3b8;
-  font-weight: 400;
-  font-size: 0.62rem;
-  letter-spacing: -0.4px;
-  margin: 0 1px;
+  display: inline-block;
+  width: 1px;
+  height: 10px;
+  border-radius: 1px;
+  background-color: rgba(100, 116, 139, 0.36);
+  vertical-align: -1px;
+  margin: 0 4.5px;
 }
 body.dark-mode .pulse-w2-temp-range-sep {
-  color: #64748b;
+  background-color: rgba(148, 163, 184, 0.38);
 }
 .pulse-w2-temp-min {
   font-weight: 500;
-  font-size: 0.72rem;
+  font-size: 0.74rem;
   color: #475569;
 }
 body.dark-mode .pulse-w2-temp-min {
