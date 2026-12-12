@@ -17359,10 +17359,10 @@ function buildPulseWeatherMeteogramHtml(dailyItems, weekMinTemp, weekMaxTemp, ac
 
   const n = items.length;
   const svgW = 320;
-  const svgH = 50;
+  const svgH = 44;
   const colW = svgW / n;
-  const padTop = 14;
-  const padBot = 14;
+  const padTop = 6;
+  const padBot = 6;
   const plotH = svgH - padTop - padBot;
 
   const minT = (typeof weekMinTemp === 'number' && isFinite(weekMinTemp)) ? weekMinTemp : Math.min(...items.map(d => d.tMin));
@@ -17683,15 +17683,6 @@ function buildPulseWeatherMeteogramHtml(dailyItems, weekMinTemp, weekMaxTemp, ac
   const gradX1 = maxPts[0].x.toFixed(1);
   const gradX2 = (n > 1 ? maxPts[n - 1].x : svgW).toFixed(1);
 
-  const maxPeakItem = items[maxIdx];
-  const minPeakItem = items[minIdx];
-  const maxPeakXPct = Math.max(6.5, Math.min(93.5, ((maxIdx + 0.5) / n) * 100)).toFixed(2);
-  const maxPeakYPct = ((maxPts[maxIdx].y / svgH) * 100).toFixed(2);
-  const minPeakXPct = Math.max(6.5, Math.min(93.5, ((minIdx + 0.5) / n) * 100)).toFixed(2);
-  const minPeakYPct = ((minPts[minIdx].y / svgH) * 100).toFixed(2);
-  const maxPeakTxt = `${maxPeakItem.maxSign}${maxPeakItem.tMax}°`;
-  const minPeakTxt = `${minPeakItem.minSign}${minPeakItem.tMin}°`;
-
   return `
     <div class="pulse-w2-meteo-svg-wrap" aria-hidden="true">
       <svg class="pulse-w2-meteo-svg" viewBox="0 0 ${svgW} ${svgH}" preserveAspectRatio="none">
@@ -17712,8 +17703,6 @@ function buildPulseWeatherMeteogramHtml(dailyItems, weekMinTemp, weekMaxTemp, ac
         ${dotsMinHtml}
         ${dotsMaxHtml}
       </svg>
-      <span class="pulse-w2-meteo-peak-tag is-max" style="left: ${maxPeakXPct}%; top: ${maxPeakYPct}%; color: ${maxPeakColor};">${maxPeakTxt}</span>
-      <span class="pulse-w2-meteo-peak-tag is-min" style="left: ${minPeakXPct}%; top: ${minPeakYPct}%;">${minPeakTxt}</span>
     </div>
     <div class="pulse-w2-meteogram-cols" style="grid-template-columns: repeat(${n}, 1fr);">
       ${colsHtml}
