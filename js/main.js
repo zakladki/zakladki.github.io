@@ -5781,16 +5781,10 @@ let statusProgressNotifyTimer = null;
 const LEADERBOARD_FETCH_LIMIT = 100;
 const LEADERBOARD_MIN_CUBES_THRESHOLD = 50;
 const LEADERBOARD_SNAPSHOT_DOC_ID = 'leaderboard_v1';
-const LEADERBOARD_ARCHIVE_DOC_PREFIX = 'leaderboard_archive_';
-const LEADERBOARD_QUICK_YEAR_LIMIT = 100;
-const LEADERBOARD_QUICK_TOTAL_LIMIT = 100;
 const LEADERBOARD_CACHE_STORAGE_KEY = 'topz_lb_snapshot_v1';
-const LEADERBOARD_ARCHIVE_STORAGE_PREFIX = 'topz_lb_archive_v1_';
 const LEADERBOARD_MANUAL_REFRESH_AT_KEY = 'topz_lb_manual_refresh_at_v1';
 const LEADERBOARD_MANUAL_REFRESH_COOLDOWN_MS = 5 * 60 * 1000;
-const ADMIN_QUICK_SNAPSHOT_COOLDOWN_MS = 60 * 1000;
 const ADMIN_FULL_SNAPSHOT_COOLDOWN_MS = 5 * 60 * 1000;
-const ADMIN_ARCHIVE_COOLDOWN_MS = 5 * 60 * 1000;
 const ADMIN_STATS_CHECK_COOLDOWN_MS = 30 * 1000;
 const ADMIN_ORDERS_REFRESH_COOLDOWN_MS = 30 * 1000;
 const ADMIN_TREASURY_REFRESH_COOLDOWN_MS = 30 * 1000;
@@ -5798,9 +5792,7 @@ const ADMIN_EMAIL_LOOKUP_CACHE_TTL_MS = 30 * 1000;
 const REFERRAL_REFRESH_AT_PREFIX = 'topz_ref_refresh_at_';
 const REFERRAL_REFRESH_COOLDOWN_MS = 5 * 60 * 1000;
 const TREASURY_MANUAL_REFRESH_COOLDOWN_MS = 5 * 60 * 1000;
-let lastAdminQuickSnapshotAt = 0;
 let lastAdminFullSnapshotAt = 0;
-let lastAdminArchiveAt = 0;
 let lastAdminStatsCheckAt = 0;
 let lastReferralManualRefreshAt = 0;
 let lastPublicTreasuryManualRefreshAt = 0;
@@ -5817,7 +5809,6 @@ const ADMIN_TREASURY_CACHE_TTL_MS = 3 * 60 * 1000;
 const ADMIN_ORDERS_CACHE_TTL_MS = 3 * 60 * 1000;
 const ADMIN_ORDERS_FETCH_LIMIT = 25;
 let currentLeaderboardMode = 'year';
-let currentLeaderboardPeriod = 'current';
 let treasuryModalFeedState = {
   expanded: false,
   limit: TREASURY_FEED_INITIAL_LIMIT,
@@ -5848,8 +5839,6 @@ let leaderboardCache = {
   lastManualRefreshAt: 0,
   rulesDenied: false
 };
-const leaderboardArchiveCache = {};
-let lastAdminFullReportExport = null;
 
 function formatCooldownRemaining(ms) {
   const totalSec = Math.max(1, Math.ceil((Number(ms) || 0) / 1000));
@@ -7161,15 +7150,14 @@ function buildTreasuryFeedItemsHtml(feedItems, yearKey) {
   }).join('');
 }
 
-async function renderTreasuryModalBody(forceRefresh = false) {
-  const body = document.getElementById('treasuryModalBody');
+async function renderPublicTreasuryContent(body, forceRefresh = false) {
   if (!body) return;
 
   const yearKey = getTreasuryYearKey();
   body.innerHTML = `<div class="text-center py-4 text-muted"><i class="fas fa-spinner fa-spin fa-2x"></i></div>`;
 
   const { stats, loadWarning } = await fetchPublicTreasuryStats(yearKey, forceRefresh);
-  if (!document.getElementById('treasuryModalBody')) return;
+  if (!document.body.contains(body)) return;
 
   const remaining = Math.max(0, stats.annualLimit - stats.issuedTotal);
   const usedPct = stats.annualLimit > 0 ? Math.min(100, Math.round((stats.issuedTotal / stats.annualLimit) * 100)) : 0;
@@ -7178,8 +7166,8 @@ async function renderTreasuryModalBody(forceRefresh = false) {
     <div class="treasury-promo-box">
       <div class="treasury-promo-box-title"><i class="fas fa-ticket-alt"></i> Активувати промокод</div>
       <div class="treasury-promo-input-row">
-        <input type="text" id="treasuryPromoInput" class="treasury-promo-input" placeholder="Введіть код (наприклад, TOP-A7K9M2P4)" maxlength="28" autocomplete="off">
-        <button type="button" class="treasury-promo-submit db-op-accent" id="btnRedeemTreasuryPromo">
+        <input type="text" class="treasury-promo-input" placeholder="Введіть код (наприклад, TOP-A7K9M2P4)" maxlength="28" autocomplete="off">
+        <button type="button" class="treasury-promo-submit db-op-accent" data-db-ops="2-3|3-4||Активує промокод (рахується у ліміт 100 дій/добу).">
           <i class="fas fa-check"></i> Отримати
         </button>
       </div>
@@ -7214,16 +7202,16 @@ async function renderTreasuryModalBody(forceRefresh = false) {
     <div class="treasury-feed-section">
       <div class="treasury-feed-header">
         <span><i class="fas fa-list-ul"></i> Прозорий реєстр видач та активацій</span>
-        <button type="button" class="treasury-refresh-btn db-op-accent" id="btnRefreshTreasuryModal" title="Оновити">
+        <button type="button" class="treasury-refresh-btn db-op-accent" title="Оновити" data-db-ops="1-25||5 хв.|Оновлює бюджет скарбниці та операції (1 дія/добу з 100).">
           <i class="fas fa-sync-alt"></i>
         </button>
       </div>
-      <div id="treasuryFeedMount"></div>
+      <div class="treasury-feed-mount"></div>
     </div>
   `;
 
-  const promoInput = body.querySelector('#treasuryPromoInput');
-  const redeemBtn = body.querySelector('#btnRedeemTreasuryPromo');
+  const promoInput = body.querySelector('.treasury-promo-input');
+  const redeemBtn = body.querySelector('.treasury-promo-submit');
   if (redeemBtn && promoInput) {
     const doRedeem = async () => {
       redeemBtn.disabled = true;
@@ -7241,16 +7229,16 @@ async function renderTreasuryModalBody(forceRefresh = false) {
     });
   }
 
-  const feedMount = body.querySelector('#treasuryFeedMount');
+  const feedMount = body.querySelector('.treasury-feed-mount');
   const renderFeedMount = async (forceFeed = false) => {
     if (!feedMount) return;
     if (!treasuryModalFeedState.expanded) {
       feedMount.innerHTML = `
-        <button type="button" class="treasury-feed-toggle-btn db-op-accent" id="btnShowTreasuryFeed">
+        <button type="button" class="treasury-feed-toggle-btn db-op-accent" data-db-ops="до ~10|||Завантажує останні нарахування (1 дія/добу з 100).">
           <i class="fas fa-history"></i> Показати останні нарахування (${TREASURY_FEED_INITIAL_LIMIT})
         </button>
       `;
-      const showBtn = feedMount.querySelector('#btnShowTreasuryFeed');
+      const showBtn = feedMount.querySelector('.treasury-feed-toggle-btn');
       if (showBtn) {
         showBtn.onclick = () => {
           treasuryModalFeedState.expanded = true;
@@ -7271,24 +7259,24 @@ async function renderTreasuryModalBody(forceRefresh = false) {
       <div class="treasury-feed-list">${buildTreasuryFeedItemsHtml(items, yearKey)}</div>
       <div class="treasury-feed-actions-row">
         ${canExpandMore ? `
-          <button type="button" class="treasury-feed-sub-btn db-op-accent" id="btnMoreTreasuryFeed">
+          <button type="button" class="treasury-feed-sub-btn treasury-feed-more-btn db-op-accent" data-db-ops="до ~25|||Довантажує старіші записи реєстру (1 дія/добу з 100).">
             <i class="fas fa-chevron-down"></i> Показати до ${TREASURY_FEED_EXPANDED_LIMIT} записів
           </button>
         ` : ''}
-        <button type="button" class="treasury-feed-sub-btn" id="btnHideTreasuryFeed">
+        <button type="button" class="treasury-feed-sub-btn treasury-feed-hide-btn">
           <i class="fas fa-chevron-up"></i> Згорнути
         </button>
       </div>
     `;
 
-    const moreBtn = feedMount.querySelector('#btnMoreTreasuryFeed');
+    const moreBtn = feedMount.querySelector('.treasury-feed-more-btn');
     if (moreBtn) {
       moreBtn.onclick = () => {
         treasuryModalFeedState.limit = TREASURY_FEED_EXPANDED_LIMIT;
         renderFeedMount(false);
       };
     }
-    const hideBtn = feedMount.querySelector('#btnHideTreasuryFeed');
+    const hideBtn = feedMount.querySelector('.treasury-feed-hide-btn');
     if (hideBtn) {
       hideBtn.onclick = () => {
         treasuryModalFeedState.expanded = false;
@@ -7300,7 +7288,7 @@ async function renderTreasuryModalBody(forceRefresh = false) {
 
   renderFeedMount(forceRefresh);
 
-  const refreshBtn = body.querySelector('#btnRefreshTreasuryModal');
+  const refreshBtn = body.querySelector('.treasury-refresh-btn');
   if (refreshBtn) {
     refreshBtn.onclick = () => {
       const lastRefreshAt = getLastPublicTreasuryRefreshAt();
@@ -7312,8 +7300,26 @@ async function renderTreasuryModalBody(forceRefresh = false) {
       if (!checkAndIncrementDailyActionLimit()) return;
       invalidatePublicTreasuryCache();
       lastPublicTreasuryManualRefreshAt = Date.now();
-      renderTreasuryModalBody(true);
+      renderPublicTreasuryContent(body, true);
     };
+  }
+}
+
+async function renderTreasuryModalBody(forceRefresh = false) {
+  const body = document.getElementById('treasuryModalBody');
+  if (!body) return;
+  await renderPublicTreasuryContent(body, forceRefresh);
+}
+
+function renderTreasuryTab() {
+  const container = document.getElementById('cabinetTabContent');
+  if (!container) return;
+  treasuryModalFeedState.expanded = false;
+  treasuryModalFeedState.limit = TREASURY_FEED_INITIAL_LIMIT;
+  container.innerHTML = `<div class="cabinet-treasury-tab-wrap" id="cabinetTreasuryTabWrap"></div>`;
+  const wrap = container.querySelector('#cabinetTreasuryTabWrap');
+  if (wrap) {
+    renderPublicTreasuryContent(wrap, false);
   }
 }
 
@@ -7426,43 +7432,6 @@ function normalizeLeaderboardSortMode(mode) {
   return 'year';
 }
 
-function readStoredLeaderboardArchive(yearKey) {
-  const safeY = String(yearKey || '').trim();
-  if (!/^\d{4}$/.test(safeY)) return null;
-  try {
-    const raw = localStorage.getItem(`${LEADERBOARD_ARCHIVE_STORAGE_PREFIX}${safeY}`);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw);
-    return parsed && typeof parsed === 'object' ? parsed : null;
-  } catch (e) {
-    return null;
-  }
-}
-
-function writeStoredLeaderboardArchive(yearKey, entry) {
-  const safeY = String(yearKey || '').trim();
-  if (!/^\d{4}$/.test(safeY)) return;
-  try {
-    localStorage.setItem(`${LEADERBOARD_ARCHIVE_STORAGE_PREFIX}${safeY}`, JSON.stringify(entry));
-  } catch (e) {}
-}
-
-function getKnownArchivedYears(extraYears) {
-  const set = new Set();
-  const collect = (arr) => {
-    if (!Array.isArray(arr)) return;
-    arr.forEach(y => {
-      const sy = String(y || '').trim();
-      if (/^\d{4}$/.test(sy)) set.add(sy);
-    });
-  };
-  collect(extraYears);
-  if (leaderboardCache.snapshot) collect(leaderboardCache.snapshot.archivedYears);
-  const stored = readStoredLeaderboardCache();
-  if (stored && stored.snapshot) collect(stored.snapshot.archivedYears);
-  return Array.from(set).sort((a, b) => b.localeCompare(a));
-}
-
 function clearStoredLeaderboardCache() {
   try {
     localStorage.removeItem(LEADERBOARD_CACHE_STORAGE_KEY);
@@ -7524,18 +7493,12 @@ function normalizeLeaderboardSnapshotDoc(raw) {
     const num = Number(val);
     return Number.isFinite(num) ? num : null;
   };
-  const archivedYears = Array.isArray(raw.archivedYears)
-    ? Array.from(new Set(raw.archivedYears.map(y => String(y || '').trim()).filter(y => /^\d{4}$/.test(y)))).sort((a, b) => b.localeCompare(a))
-    : [];
   const cleanPeriodLabel = String(raw.periodLabel || 'Поточний зріз рейтингу').replace(/ТОП-\d+/g, 'ТОП');
   return {
     year: String(raw.year || getCurrentCubesYearKey()),
     mode: raw.mode === 'full' ? 'full' : 'quick',
     periodLabel: cleanPeriodLabel,
     generatedAt: String(raw.generatedAt || ''),
-    archivedAt: String(raw.archivedAt || ''),
-    isArchive: Boolean(raw.isArchive),
-    archivedYears,
     readsSpent: Number(raw.readsSpent) || 0,
     stats: {
       totalParticipants: toNullableInt(rawStats.totalParticipants),
@@ -7588,104 +7551,10 @@ async function syncUserLeaderboardEntry() {
   return patchStoredLeaderboardWithPayload(payload);
 }
 
-async function fetchLeaderboardEntries(mode = 'year', forceRefresh = false, period = 'current') {
+async function fetchLeaderboardEntries(mode = 'year', forceRefresh = false) {
   const safeMode = normalizeLeaderboardSortMode(mode);
-  const safePeriod = (period && /^\d{4}$/.test(String(period).trim())) ? String(period).trim() : 'current';
   const now = Date.now();
   const todayKey = getLocalDateKey();
-  const isAdmin = isAdminUser();
-
-  if (safePeriod !== 'current') {
-    const cachedArchive = leaderboardArchiveCache[safePeriod];
-    if (cachedArchive && cachedArchive.snapshot) {
-      if (!forceRefresh) {
-        return {
-          rows: sortSnapshotRowsByMode(cachedArchive.snapshot, safeMode),
-          snapshot: cachedArchive.snapshot,
-          fetchedAt: cachedArchive.fetchedAt || now,
-          period: safePeriod,
-          isArchive: true,
-          archivedYears: getKnownArchivedYears(),
-          fromCache: true,
-          rulesDenied: false
-        };
-      }
-      const lastManual = getLastLeaderboardManualRefreshAt();
-      const cdMs = getLeaderboardManualRefreshCooldownMs();
-      if (lastManual && (now - lastManual < cdMs)) {
-        return {
-          rows: sortSnapshotRowsByMode(cachedArchive.snapshot, safeMode),
-          snapshot: cachedArchive.snapshot,
-          fetchedAt: cachedArchive.fetchedAt || now,
-          period: safePeriod,
-          isArchive: true,
-          archivedYears: getKnownArchivedYears(),
-          fromCache: true,
-          cooldownActive: true,
-          cooldownRemainingMs: cdMs - (now - lastManual),
-          rulesDenied: false
-        };
-      }
-    }
-
-    if (!forceRefresh) {
-      const storedArch = readStoredLeaderboardArchive(safePeriod);
-      if (storedArch && storedArch.snapshot) {
-        const normalizedArch = normalizeLeaderboardSnapshotDoc(storedArch.snapshot);
-        if (normalizedArch) {
-          leaderboardArchiveCache[safePeriod] = {
-            snapshot: normalizedArch,
-            fetchedAt: Number(storedArch.fetchedAt) || now
-          };
-          return {
-            rows: sortSnapshotRowsByMode(normalizedArch, safeMode),
-            snapshot: normalizedArch,
-            fetchedAt: leaderboardArchiveCache[safePeriod].fetchedAt,
-            period: safePeriod,
-            isArchive: true,
-            archivedYears: getKnownArchivedYears(),
-            fromCache: true,
-            rulesDenied: false
-          };
-        }
-      }
-    }
-
-    await ensureFirebaseLoaded();
-    if (!firebaseDb) {
-      return { rows: [], snapshot: null, fetchedAt: 0, period: safePeriod, isArchive: true, archivedYears: getKnownArchivedYears(), rulesDenied: false };
-    }
-
-    try {
-      // Архів минулого року читається лише 1 раз і кешується в браузері назавжди
-      const docSnap = await firebaseDb
-        .collection('site_snapshots')
-        .doc(`${LEADERBOARD_ARCHIVE_DOC_PREFIX}${safePeriod}`)
-        .get();
-      const snapshot = docSnap.exists ? normalizeLeaderboardSnapshotDoc(docSnap.data()) : null;
-      if (snapshot) {
-        snapshot.isArchive = true;
-        leaderboardArchiveCache[safePeriod] = { snapshot, fetchedAt: now };
-        writeStoredLeaderboardArchive(safePeriod, { year: safePeriod, snapshot, fetchedAt: now });
-      }
-      if (forceRefresh) {
-        markLeaderboardManualRefreshedNow(now);
-      }
-      return {
-        rows: sortSnapshotRowsByMode(snapshot, safeMode),
-        snapshot,
-        fetchedAt: now,
-        period: safePeriod,
-        isArchive: true,
-        archivedYears: getKnownArchivedYears(),
-        fromCache: false,
-        rulesDenied: false
-      };
-    } catch (err) {
-      const denied = Boolean(err && err.code === 'permission-denied');
-      return { rows: [], snapshot: null, fetchedAt: 0, period: safePeriod, isArchive: true, archivedYears: getKnownArchivedYears(), rulesDenied: denied };
-    }
-  }
 
   if (leaderboardCache.snapshot && leaderboardCache.dateKey === todayKey) {
     if (!forceRefresh) {
@@ -7694,9 +7563,6 @@ async function fetchLeaderboardEntries(mode = 'year', forceRefresh = false, peri
         snapshot: leaderboardCache.snapshot,
         fetchedAt: leaderboardCache.fetchedAt || now,
         dateKey: todayKey,
-        period: 'current',
-        isArchive: false,
-        archivedYears: getKnownArchivedYears(),
         fromCache: true,
         rulesDenied: leaderboardCache.rulesDenied
       };
@@ -7709,9 +7575,6 @@ async function fetchLeaderboardEntries(mode = 'year', forceRefresh = false, peri
         snapshot: leaderboardCache.snapshot,
         fetchedAt: leaderboardCache.fetchedAt || now,
         dateKey: todayKey,
-        period: 'current',
-        isArchive: false,
-        archivedYears: getKnownArchivedYears(),
         fromCache: true,
         cooldownActive: true,
         cooldownRemainingMs: cdMs - (now - lastManual),
@@ -7734,9 +7597,6 @@ async function fetchLeaderboardEntries(mode = 'year', forceRefresh = false, peri
           snapshot: normalized,
           fetchedAt: leaderboardCache.fetchedAt,
           dateKey: todayKey,
-          period: 'current',
-          isArchive: false,
-          archivedYears: getKnownArchivedYears(),
           fromCache: true,
           rulesDenied: false
         };
@@ -7746,7 +7606,7 @@ async function fetchLeaderboardEntries(mode = 'year', forceRefresh = false, peri
 
   await ensureFirebaseLoaded();
   if (!firebaseDb) {
-    return { rows: [], snapshot: null, fetchedAt: 0, dateKey: '', period: 'current', isArchive: false, archivedYears: getKnownArchivedYears(), rulesDenied: false };
+    return { rows: [], snapshot: null, fetchedAt: 0, dateKey: '', rulesDenied: false };
   }
 
   try {
@@ -7773,104 +7633,51 @@ async function fetchLeaderboardEntries(mode = 'year', forceRefresh = false, peri
       snapshot,
       fetchedAt: now,
       dateKey: todayKey,
-      period: 'current',
-      isArchive: false,
-      archivedYears: getKnownArchivedYears(),
       fromCache: false,
       rulesDenied: false
     };
   } catch (err) {
     const denied = Boolean(err && err.code === 'permission-denied');
-    leaderboardCache.rulesDenied = denied;
-    return { rows: [], snapshot: null, fetchedAt: 0, dateKey: '', period: 'current', isArchive: false, archivedYears: getKnownArchivedYears(), rulesDenied: denied };
+    if (denied) leaderboardCache.rulesDenied = true;
+    return { rows: [], snapshot: null, fetchedAt: 0, dateKey: '', rulesDenied: denied };
   }
 }
 
-async function generateLeaderboardSnapshot({ mode = 'quick', periodLabel = '' } = {}) {
+async function generateLeaderboardSnapshot() {
   if (!isAdminUser() || !firebaseDb) {
     throw new Error('Потрібні права адміністратора');
   }
-  const safeMode = mode === 'full' ? 'full' : 'quick';
-  if (safeMode === 'quick') {
-    const cachedQuickAt = (
-      leaderboardCache.snapshot
-      && leaderboardCache.snapshot.mode === 'quick'
-      && leaderboardCache.snapshot.generatedAt
-    ) ? (Date.parse(leaderboardCache.snapshot.generatedAt) || 0) : 0;
-    const lastQuickAt = Math.max(lastAdminQuickSnapshotAt, cachedQuickAt);
-    const elapsedMs = Date.now() - lastQuickAt;
-    if (lastQuickAt > 0 && elapsedMs >= 0 && elapsedMs < ADMIN_QUICK_SNAPSHOT_COOLDOWN_MS) {
-      const err = new Error('COOLDOWN');
-      err.cooldownSec = Math.max(1, Math.ceil((ADMIN_QUICK_SNAPSHOT_COOLDOWN_MS - elapsedMs) / 1000));
-      throw err;
-    }
-  } else {
-    const cachedFullAt = (
-      leaderboardCache.snapshot
-      && leaderboardCache.snapshot.mode === 'full'
-      && leaderboardCache.snapshot.generatedAt
-    ) ? (Date.parse(leaderboardCache.snapshot.generatedAt) || 0) : 0;
-    const lastFullAt = Math.max(lastAdminFullSnapshotAt, cachedFullAt);
-    const elapsedMs = Date.now() - lastFullAt;
-    if (lastFullAt > 0 && elapsedMs >= 0 && elapsedMs < ADMIN_FULL_SNAPSHOT_COOLDOWN_MS) {
-      const err = new Error('COOLDOWN');
-      err.cooldownSec = Math.max(1, Math.ceil((ADMIN_FULL_SNAPSHOT_COOLDOWN_MS - elapsedMs) / 1000));
-      throw err;
-    }
-  }
-
-  let preservedArchivedYears = getKnownArchivedYears();
-  if (!leaderboardCache.snapshot) {
-    try {
-      const prevDoc = await firebaseDb.collection('site_snapshots').doc(LEADERBOARD_SNAPSHOT_DOC_ID).get();
-      if (prevDoc && prevDoc.exists) {
-        const d = prevDoc.data() || {};
-        preservedArchivedYears = getKnownArchivedYears(d.archivedYears);
-      }
-    } catch (e) {}
+  const cachedFullAt = (
+    leaderboardCache.snapshot
+    && leaderboardCache.snapshot.mode === 'full'
+    && leaderboardCache.snapshot.generatedAt
+  ) ? (Date.parse(leaderboardCache.snapshot.generatedAt) || 0) : 0;
+  const lastFullAt = Math.max(lastAdminFullSnapshotAt, cachedFullAt);
+  const elapsedMs = Date.now() - lastFullAt;
+  if (lastFullAt > 0 && elapsedMs >= 0 && elapsedMs < ADMIN_FULL_SNAPSHOT_COOLDOWN_MS) {
+    const err = new Error('COOLDOWN');
+    err.cooldownSec = Math.max(1, Math.ceil((ADMIN_FULL_SNAPSHOT_COOLDOWN_MS - elapsedMs) / 1000));
+    throw err;
   }
 
   const curYear = getCurrentCubesYearKey();
   const docsMap = new Map();
-  let readsSpent = 0;
   let countedTotalUsers = null;
   const usersCol = firebaseDb.collection('users');
 
-  if (safeMode === 'full') {
-    const [activeUsersSnap, countSnap] = await Promise.all([
-      usersCol.where('profile.cubesTotalEarned', '>=', LEADERBOARD_MIN_CUBES_THRESHOLD).get(),
-      typeof usersCol.count === 'function' ? usersCol.count().get().catch(() => null) : Promise.resolve(null)
-    ]);
-    readsSpent = (activeUsersSnap ? activeUsersSnap.size : 0) + (countSnap ? 1 : 0);
-    if (countSnap && typeof countSnap.data === 'function') {
-      const cVal = Number(countSnap.data().count);
-      if (Number.isFinite(cVal) && cVal >= 0) countedTotalUsers = cVal;
-    }
-    if (activeUsersSnap) {
-      activeUsersSnap.forEach(doc => {
-        if (!doc.id || doc.id.length < 10) return;
-        docsMap.set(doc.id, doc.data() || {});
-      });
-    }
-  } else {
-    const [topTotalSnap, topYearSnap, countSnap] = await Promise.all([
-      usersCol.where('profile.cubesTotalEarned', '>=', LEADERBOARD_MIN_CUBES_THRESHOLD).orderBy('profile.cubesTotalEarned', 'desc').limit(LEADERBOARD_QUICK_TOTAL_LIMIT).get(),
-      usersCol.where('profile.cubesYearEarned', '>=', LEADERBOARD_MIN_CUBES_THRESHOLD).orderBy('profile.cubesYearEarned', 'desc').limit(LEADERBOARD_QUICK_YEAR_LIMIT).get(),
-      typeof usersCol.count === 'function' ? usersCol.count().get().catch(() => null) : Promise.resolve(null)
-    ]);
-    readsSpent = (topTotalSnap ? topTotalSnap.size : 0) + (topYearSnap ? topYearSnap.size : 0) + (countSnap ? 1 : 0);
-    if (countSnap && typeof countSnap.data === 'function') {
-      const cVal = Number(countSnap.data().count);
-      if (Number.isFinite(cVal) && cVal >= 0) countedTotalUsers = cVal;
-    }
-    [topTotalSnap, topYearSnap].forEach(snap => {
-      if (!snap) return;
-      snap.forEach(doc => {
-        if (!doc.id || doc.id.length < 10) return;
-        if (!docsMap.has(doc.id)) {
-          docsMap.set(doc.id, doc.data() || {});
-        }
-      });
+  const [activeUsersSnap, countSnap] = await Promise.all([
+    usersCol.where('profile.cubesTotalEarned', '>=', LEADERBOARD_MIN_CUBES_THRESHOLD).get(),
+    typeof usersCol.count === 'function' ? usersCol.count().get().catch(() => null) : Promise.resolve(null)
+  ]);
+  const readsSpent = (activeUsersSnap ? activeUsersSnap.size : 0) + (countSnap ? 1 : 0);
+  if (countSnap && typeof countSnap.data === 'function') {
+    const cVal = Number(countSnap.data().count);
+    if (Number.isFinite(cVal) && cVal >= 0) countedTotalUsers = cVal;
+  }
+  if (activeUsersSnap) {
+    activeUsersSnap.forEach(doc => {
+      if (!doc.id || doc.id.length < 10) return;
+      docsMap.set(doc.id, doc.data() || {});
     });
   }
 
@@ -7884,11 +7691,9 @@ async function generateLeaderboardSnapshot({ mode = 'quick', periodLabel = '' } 
     const payload = buildLeaderboardPayload(uid, prof, d.displayName || '', curYear);
     const row = toCompactSnapshotRow(payload);
     allRows.push(row);
-    if (safeMode === 'full') {
-      if (row.cubesYearEarned > 0) activeYearParticipants += 1;
-      sumYearCubes += row.cubesYearEarned;
-      sumTotalCubes += row.cubesTotalEarned;
-    }
+    if (row.cubesYearEarned > 0) activeYearParticipants += 1;
+    sumYearCubes += row.cubesYearEarned;
+    sumTotalCubes += row.cubesTotalEarned;
   });
 
   const topYear = allRows.filter(r => r.cubesYearEarned >= LEADERBOARD_MIN_CUBES_THRESHOLD);
@@ -7897,23 +7702,17 @@ async function generateLeaderboardSnapshot({ mode = 'quick', periodLabel = '' } 
   const topAll = allRows.filter(r => r.cubesTotalEarned >= LEADERBOARD_MIN_CUBES_THRESHOLD);
   sortLeaderboardRowsList(topAll, 'all');
 
-  const todayDdMm = `${String(new Date().getDate()).padStart(2, '0')}.${String(new Date().getMonth() + 1).padStart(2, '0')}`;
-  const defaultLabel = safeMode === 'full'
-    ? `Повний звіт (${curYear}: 01.01 - ${todayDdMm} та за весь час)`
-    : `Оперативний ТОП (${curYear} + весь час)`;
-
   const snapshotPayload = {
     year: curYear,
-    mode: safeMode,
-    periodLabel: (String(periodLabel || '').trim() || defaultLabel).slice(0, 80),
+    mode: 'full',
+    periodLabel: `Рейтинг (${curYear} + весь час)`,
     generatedAt: new Date().toISOString(),
-    archivedYears: preservedArchivedYears,
     readsSpent,
     stats: {
-      totalParticipants: safeMode === 'full' ? (countedTotalUsers !== null ? countedTotalUsers : allRows.length) : countedTotalUsers,
-      activeYearParticipants: safeMode === 'full' ? activeYearParticipants : null,
-      sumYearCubes: safeMode === 'full' ? sumYearCubes : null,
-      sumTotalCubes: safeMode === 'full' ? sumTotalCubes : null
+      totalParticipants: countedTotalUsers !== null ? countedTotalUsers : allRows.length,
+      activeYearParticipants,
+      sumYearCubes,
+      sumTotalCubes
     },
     topYear: topYear.slice(0, LEADERBOARD_FETCH_LIMIT),
     topAll: topAll.slice(0, LEADERBOARD_FETCH_LIMIT)
@@ -7925,20 +7724,8 @@ async function generateLeaderboardSnapshot({ mode = 'quick', periodLabel = '' } 
     .set(snapshotPayload);
 
   const normalized = normalizeLeaderboardSnapshotDoc(snapshotPayload);
-  if (safeMode === 'full') {
-    const fullSorted = [...allRows];
-    sortLeaderboardRowsList(fullSorted, 'all');
-    lastAdminFullReportExport = {
-      generatedAt: normalized.generatedAt,
-      participantsAll: fullSorted
-    };
-  }
   const now = Date.now();
-  if (safeMode === 'quick') {
-    lastAdminQuickSnapshotAt = now;
-  } else {
-    lastAdminFullSnapshotAt = now;
-  }
+  lastAdminFullSnapshotAt = now;
   lastAdminStatsCheckAt = now;
   const todayKey = getLocalDateKey();
   leaderboardCache.snapshot = normalized;
@@ -7948,159 +7735,6 @@ async function generateLeaderboardSnapshot({ mode = 'quick', periodLabel = '' } 
   leaderboardCache.rulesDenied = false;
   writeStoredLeaderboardCache({ snapshot: normalized, fetchedAt: now, dateKey: todayKey });
   return normalized;
-}
-
-async function publishLeaderboardYearArchive(targetYearKey) {
-  if (!isAdminUser() || !firebaseDb) {
-    throw new Error('Потрібні права адміністратора');
-  }
-  const targetYear = String(targetYearKey || getCurrentCubesYearKey()).trim();
-  if (!/^\d{4}$/.test(targetYear)) {
-    throw new Error('Некоректний рік архіву');
-  }
-
-  const curSnap = leaderboardCache.snapshot;
-  const canReuseCurrentFull = Boolean(
-    curSnap
-    && curSnap.mode === 'full'
-    && curSnap.year === targetYear
-    && curSnap.generatedAt
-  );
-
-  let archivePayload;
-  let readsSpent = 0;
-
-  if (canReuseCurrentFull) {
-    const nowIso = new Date().toISOString();
-    archivePayload = {
-      year: targetYear,
-      mode: 'full',
-      isArchive: true,
-      archivedAt: nowIso,
-      periodLabel: `Підсумковий архів ${targetYear} року`,
-      generatedAt: curSnap.generatedAt,
-      readsSpent: 0,
-      stats: { ...curSnap.stats },
-      topYear: [...(curSnap.topYear || [])],
-      topAll: [...(curSnap.topAll || [])]
-    };
-  } else {
-    const elapsedMs = Date.now() - lastAdminArchiveAt;
-    if (lastAdminArchiveAt > 0 && elapsedMs >= 0 && elapsedMs < ADMIN_ARCHIVE_COOLDOWN_MS) {
-      const err = new Error('COOLDOWN');
-      err.cooldownSec = Math.max(1, Math.ceil((ADMIN_ARCHIVE_COOLDOWN_MS - elapsedMs) / 1000));
-      throw err;
-    }
-
-    const usersCol = firebaseDb.collection('users');
-    const [activeUsersSnap, countSnap] = await Promise.all([
-      usersCol.where('profile.cubesTotalEarned', '>=', LEADERBOARD_MIN_CUBES_THRESHOLD).get(),
-      typeof usersCol.count === 'function' ? usersCol.count().get().catch(() => null) : Promise.resolve(null)
-    ]);
-    readsSpent = (activeUsersSnap ? activeUsersSnap.size : 0) + (countSnap ? 1 : 0);
-    let countedTotalUsers = null;
-    if (countSnap && typeof countSnap.data === 'function') {
-      const cVal = Number(countSnap.data().count);
-      if (Number.isFinite(cVal) && cVal >= 0) countedTotalUsers = cVal;
-    }
-
-    const allRows = [];
-    let activeYearParticipants = 0;
-    let sumYearCubes = 0;
-    let sumTotalCubes = 0;
-
-    if (activeUsersSnap) {
-      activeUsersSnap.forEach(doc => {
-        if (!doc.id || doc.id.length < 10) return;
-        const d = doc.data() || {};
-        const prof = d.profile || {};
-        const payload = buildLeaderboardPayload(doc.id, prof, d.displayName || '', targetYear);
-        const row = toCompactSnapshotRow(payload);
-        allRows.push(row);
-        if (row.cubesYearEarned > 0) activeYearParticipants += 1;
-        sumYearCubes += row.cubesYearEarned;
-        sumTotalCubes += row.cubesTotalEarned;
-      });
-    }
-
-    const topYear = allRows.filter(r => r.cubesYearEarned >= LEADERBOARD_MIN_CUBES_THRESHOLD);
-    sortLeaderboardRowsList(topYear, 'year');
-
-    const topAll = allRows.filter(r => r.cubesTotalEarned >= LEADERBOARD_MIN_CUBES_THRESHOLD);
-    sortLeaderboardRowsList(topAll, 'all');
-
-    const nowIso = new Date().toISOString();
-    archivePayload = {
-      year: targetYear,
-      mode: 'full',
-      isArchive: true,
-      archivedAt: nowIso,
-      periodLabel: `Підсумковий архів ${targetYear} року`,
-      generatedAt: nowIso,
-      readsSpent,
-      stats: {
-        totalParticipants: countedTotalUsers !== null ? countedTotalUsers : allRows.length,
-        activeYearParticipants,
-        sumYearCubes,
-        sumTotalCubes
-      },
-      topYear: topYear.slice(0, LEADERBOARD_FETCH_LIMIT),
-      topAll: topAll.slice(0, LEADERBOARD_FETCH_LIMIT)
-    };
-    lastAdminArchiveAt = Date.now();
-  }
-
-  const nextArchivedYears = getKnownArchivedYears([targetYear]);
-  await firebaseDb
-    .collection('site_snapshots')
-    .doc(`${LEADERBOARD_ARCHIVE_DOC_PREFIX}${targetYear}`)
-    .set(archivePayload);
-
-  await firebaseDb
-    .collection('site_snapshots')
-    .doc(LEADERBOARD_SNAPSHOT_DOC_ID)
-    .set({ archivedYears: nextArchivedYears }, { merge: true });
-
-  const normalizedArch = normalizeLeaderboardSnapshotDoc(archivePayload);
-  const now = Date.now();
-  leaderboardArchiveCache[targetYear] = { snapshot: normalizedArch, fetchedAt: now };
-  writeStoredLeaderboardArchive(targetYear, { year: targetYear, snapshot: normalizedArch, fetchedAt: now });
-
-  if (leaderboardCache.snapshot) {
-    leaderboardCache.snapshot.archivedYears = nextArchivedYears;
-    writeStoredLeaderboardCache({
-      snapshot: leaderboardCache.snapshot,
-      fetchedAt: leaderboardCache.fetchedAt || now,
-      dateKey: leaderboardCache.dateKey || getLocalDateKey()
-    });
-  }
-
-  return { archive: normalizedArch, readsSpent, reusedFull: canReuseCurrentFull, archivedYears: nextArchivedYears };
-}
-
-function downloadLeaderboardSnapshotJson(snapshot) {
-  if (!snapshot) return false;
-  const datePart = (snapshot.generatedAt || new Date().toISOString()).slice(0, 10);
-  const fileName = `topzakladki-rating-${datePart}.json`;
-  const exportObj = { ...snapshot };
-  if (
-    lastAdminFullReportExport
-    && lastAdminFullReportExport.generatedAt === snapshot.generatedAt
-    && Array.isArray(lastAdminFullReportExport.participantsAll)
-  ) {
-    exportObj.participantsAll = lastAdminFullReportExport.participantsAll;
-  }
-  const jsonText = JSON.stringify(exportObj, null, 2);
-  const blob = new Blob([jsonText], { type: 'application/json;charset=utf-8' });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = fileName;
-  document.body.appendChild(a);
-  a.click();
-  document.body.removeChild(a);
-  setTimeout(() => URL.revokeObjectURL(url), 1500);
-  return true;
 }
 
 function getCurrentSectionCubePageKey() {
@@ -8791,29 +8425,21 @@ async function performDailyCubeRoll() {
   }, 760);
 }
 
-function computeUserLeaderboardHeaderRank(sortMode = 'year', period = 'current') {
+function computeUserLeaderboardHeaderRank(sortMode = 'year') {
   if (!currentUser) {
     return { label: '—', state: 'guest', rankNum: -1, yearEarned: 0, totalEarned: 0, title: 'Увійдіть через Google' };
   }
   const safeSort = normalizeLeaderboardSortMode(sortMode);
-  const safePeriod = (period && /^\d{4}$/.test(String(period))) ? String(period) : 'current';
-  const curYear = getCurrentCubesYearKey();
   const payload = buildLeaderboardPayload(currentUser.uid, userProfileSettings, currentUser.displayName);
   const yearEarned = payload ? payload.cubesYearEarned : getUserCubesYearEarned();
   const totalEarned = payload ? payload.cubesTotalEarned : getUserCubesTotalEarned();
 
-  let snapshot = null;
-  if (safePeriod !== 'current') {
-    const cachedArch = leaderboardArchiveCache[safePeriod] || readStoredLeaderboardArchive(safePeriod);
-    if (cachedArch && cachedArch.snapshot) snapshot = cachedArch.snapshot;
-  } else {
-    const stored = readStoredLeaderboardCache();
-    snapshot = leaderboardCache.snapshot || (stored && stored.snapshot ? stored.snapshot : null);
-  }
+  const stored = readStoredLeaderboardCache();
+  const snapshot = leaderboardCache.snapshot || (stored && stored.snapshot ? stored.snapshot : null);
 
   if (!snapshot) {
     const activeScore = safeSort === 'year' ? yearEarned : totalEarned;
-    if (safePeriod === 'current' && activeScore < LEADERBOARD_MIN_CUBES_THRESHOLD) {
+    if (activeScore < LEADERBOARD_MIN_CUBES_THRESHOLD) {
       return {
         label: `< ${LEADERBOARD_MIN_CUBES_THRESHOLD}`,
         state: 'below-min',
@@ -8835,10 +8461,9 @@ function computeUserLeaderboardHeaderRank(sortMode = 'year', period = 'current')
 
   const rows = sortSnapshotRowsByMode(snapshot, safeSort);
   const idx = rows.findIndex(r => r.uid === currentUser.uid);
-  const displayYear = snapshot.year || (safePeriod !== 'current' ? safePeriod : curYear);
   const selfRow = idx >= 0 ? rows[idx] : null;
-  const shownYear = selfRow ? selfRow.cubesYearEarned : (safePeriod !== 'current' ? 0 : yearEarned);
-  const shownTotal = selfRow ? selfRow.cubesTotalEarned : (safePeriod !== 'current' ? 0 : totalEarned);
+  const shownYear = selfRow ? selfRow.cubesYearEarned : yearEarned;
+  const shownTotal = selfRow ? selfRow.cubesTotalEarned : totalEarned;
 
   if (idx >= 0) {
     const rankNum = idx + 1;
@@ -8849,13 +8474,13 @@ function computeUserLeaderboardHeaderRank(sortMode = 'year', period = 'current')
       rankNum,
       yearEarned: shownYear,
       totalEarned: shownTotal,
-      periodLabel: safePeriod !== 'current' ? `Архів ${displayYear}` : 'Місце в ТОП',
+      periodLabel: 'Місце в ТОП',
       title: `Ваше місце: #${rankNum} із ${rows.length}. Натисніть, щоб відкрити позицію в рейтингу`
     };
   }
 
   const activeScore = safeSort === 'year' ? yearEarned : totalEarned;
-  if (safePeriod === 'current' && activeScore < LEADERBOARD_MIN_CUBES_THRESHOLD) {
+  if (activeScore < LEADERBOARD_MIN_CUBES_THRESHOLD) {
     return {
       label: `< ${LEADERBOARD_MIN_CUBES_THRESHOLD}`,
       state: 'below-min',
@@ -8868,15 +8493,13 @@ function computeUserLeaderboardHeaderRank(sortMode = 'year', period = 'current')
   }
 
   return {
-    label: safePeriod !== 'current' ? '—' : 'Поза ТОП',
+    label: 'Поза ТОП',
     state: 'over-100',
     rankNum: -1,
     yearEarned: shownYear,
     totalEarned: shownTotal,
-    periodLabel: safePeriod !== 'current' ? `Архів ${displayYear}` : 'Місце в ТОП',
-    title: safePeriod !== 'current'
-      ? `Поза рейтингом архіву ${displayYear}`
-      : 'Поза поточним рейтингом'
+    periodLabel: 'Місце в ТОП',
+    title: 'Поза поточним рейтингом'
   };
 }
 
@@ -8885,10 +8508,7 @@ function refreshCabinetHeaderRankAndScores() {
   const activeSort = currentCabinetTab === 'leaderboard'
     ? normalizeLeaderboardSortMode(currentLeaderboardMode)
     : 'year';
-  const activePeriod = currentCabinetTab === 'leaderboard'
-    ? currentLeaderboardPeriod
-    : 'current';
-  const rankInfo = computeUserLeaderboardHeaderRank(activeSort, activePeriod);
+  const rankInfo = computeUserLeaderboardHeaderRank(activeSort);
   const curYear = getCurrentCubesYearKey();
 
   const rankBox = document.getElementById('btnCabinetRankBox');
@@ -8936,10 +8556,7 @@ function renderUserCabinetContent() {
   const activeLbSort = currentCabinetTab === 'leaderboard'
     ? normalizeLeaderboardSortMode(currentLeaderboardMode)
     : 'year';
-  const activeLbPeriod = currentCabinetTab === 'leaderboard'
-    ? currentLeaderboardPeriod
-    : 'current';
-  const rankInfo = computeUserLeaderboardHeaderRank(activeLbSort, activeLbPeriod);
+  const rankInfo = computeUserLeaderboardHeaderRank(activeLbSort);
 
   // Перелік розділів кабінету: Дашборд завжди перший та активний за замовчуванням
   const cabinetTabsList = [
@@ -8960,6 +8577,12 @@ function renderUserCabinetContent() {
       name: 'Рейтинг активності',
       icon: '<i class="fas fa-trophy text-warning"></i>',
       desc: 'ТОП за поточний рік та за весь час'
+    },
+    {
+      id: 'treasury',
+      name: 'Скарбниця і промокоди',
+      icon: '<i class="fas fa-landmark text-warning"></i>',
+      desc: `Активація промокодів, фонд ${TREASURY_ANNUAL_LIMIT.toLocaleString('uk-UA')} кубів/рік та реєстр`
     },
     {
       id: 'hints',
@@ -9090,10 +8713,19 @@ function renderUserCabinetContent() {
         <span class="cabinet-tab-badge-title">${currentTabObj.name}</span>
       </div>
 
-      ${currentCabinetTab !== 'dashboard' ? `
-        <button type="button" class="cabinet-bar-back-dash" id="btnCabinetBarBackDash" title="Повернутися на Дашборд">
-          <i class="fas fa-tachometer-alt"></i><span>На Дашборд</span>
-        </button>
+      ${(currentCabinetTab !== 'dashboard' || (isAdmin && currentCabinetTab !== 'admin')) ? `
+        <div class="cabinet-bar-right-actions">
+          ${isAdmin && currentCabinetTab !== 'admin' ? `
+            <button type="button" class="cabinet-bar-back-dash cabinet-bar-admin-btn admin-ctrl-accent" id="btnCabinetBarOpenAdmin" title="Відкрити Адмін-панель">
+              <i class="fas fa-crown text-warning"></i><span>Адмін-панель</span>
+            </button>
+          ` : ''}
+          ${currentCabinetTab !== 'dashboard' ? `
+            <button type="button" class="cabinet-bar-back-dash" id="btnCabinetBarBackDash" title="Повернутися на Дашборд">
+              <i class="fas fa-tachometer-alt"></i><span>На Дашборд</span>
+            </button>
+          ` : ''}
+        </div>
       ` : ''}
 
       <!-- Випадаюче вікно вибору розділу -->
@@ -9157,6 +8789,14 @@ function renderUserCabinetContent() {
     };
   }
 
+  const barOpenAdminBtn = body.querySelector('#btnCabinetBarOpenAdmin');
+  if (barOpenAdminBtn && isAdmin) {
+    barOpenAdminBtn.onclick = () => {
+      currentCabinetTab = 'admin';
+      renderUserCabinetContent();
+    };
+  }
+
   const headerRankBtn = body.querySelector('#btnCabinetRankBox');
   if (headerRankBtn) {
     headerRankBtn.onclick = () => {
@@ -9181,7 +8821,6 @@ function renderUserCabinetContent() {
   const headerYearBtn = body.querySelector('#cabinetHeaderYearBox');
   if (headerYearBtn) {
     headerYearBtn.onclick = () => {
-      currentLeaderboardPeriod = 'current';
       currentLeaderboardMode = 'year';
       if (currentCabinetTab !== 'leaderboard') {
         currentCabinetTab = 'leaderboard';
@@ -9195,7 +8834,6 @@ function renderUserCabinetContent() {
   const headerAllBtn = body.querySelector('#cabinetHeaderAllBox');
   if (headerAllBtn) {
     headerAllBtn.onclick = () => {
-      currentLeaderboardPeriod = 'current';
       currentLeaderboardMode = 'all';
       if (currentCabinetTab !== 'leaderboard') {
         currentCabinetTab = 'leaderboard';
@@ -9255,6 +8893,8 @@ function renderUserCabinetContent() {
     renderLevelsAndStatusesTab();
   } else if (currentCabinetTab === 'leaderboard') {
     renderLeaderboardTab();
+  } else if (currentCabinetTab === 'treasury') {
+    renderTreasuryTab();
   } else if (currentCabinetTab === 'hints') {
     renderHintsTab();
   } else if (currentCabinetTab === 'settings') {
@@ -9719,7 +9359,10 @@ function renderDashboardTab() {
 
   const dashTreasuryBtn = container.querySelector('#btnDashOpenTreasury');
   if (dashTreasuryBtn) {
-    dashTreasuryBtn.onclick = () => openTreasuryModal();
+    dashTreasuryBtn.onclick = () => {
+      currentCabinetTab = 'treasury';
+      renderUserCabinetContent();
+    };
   }
 
   const dashLeaderboardBtn = container.querySelector('#btnDashOpenLeaderboard');
@@ -10036,10 +9679,6 @@ async function renderLeaderboardTab(forceRefresh = false) {
   const curYear = getCurrentCubesYearKey();
   const isAdmin = isAdminUser();
   const safeMode = normalizeLeaderboardSortMode(currentLeaderboardMode);
-  const safePeriod = (currentLeaderboardPeriod && /^\d{4}$/.test(String(currentLeaderboardPeriod)))
-    ? String(currentLeaderboardPeriod)
-    : 'current';
-  const initialArchivedYears = getKnownArchivedYears();
 
   container.innerHTML = `
     <div class="cabinet-leaderboard-wrap">
@@ -10047,23 +9686,13 @@ async function renderLeaderboardTab(forceRefresh = false) {
 
       <div class="lb-toolbar-row">
         <div class="lb-toolbar-left" id="lbToolbarLeft">
-          ${initialArchivedYears.length > 0 ? `
-            <div class="lb-select-group">
-              <label for="lbArchivePeriodSelect"><i class="fas fa-archive"></i> Період:</label>
-              <select id="lbArchivePeriodSelect" class="lb-toolbar-select">
-                <option value="current" ${safePeriod === 'current' ? 'selected' : ''}>Поточний (${curYear} + весь час)</option>
-                ${initialArchivedYears.map(y => `<option value="${escapeHtml(y)}" ${safePeriod === y ? 'selected' : ''}>Архів ${escapeHtml(y)} року</option>`).join('')}
-              </select>
-            </div>
-          ` : `
-            <div class="lb-period-pill">
-              <i class="fas fa-calendar-check text-primary"></i> Поточний рейтинг (${curYear} + весь час)
-            </div>
-          `}
+          <div class="lb-period-pill">
+            <i class="fas fa-calendar-check text-primary"></i> Поточний рейтинг (${curYear} + весь час)
+          </div>
           <div class="lb-select-group lb-mobile-sort-wrap">
             <label for="lbMobileSortSelect"><i class="fas fa-sort-amount-down"></i> Сортування:</label>
             <select id="lbMobileSortSelect" class="lb-toolbar-select">
-              <option value="year" ${safeMode === 'year' ? 'selected' : ''}>За ${safePeriod === 'current' ? curYear : safePeriod} рік</option>
+              <option value="year" ${safeMode === 'year' ? 'selected' : ''}>За ${curYear} рік</option>
               <option value="all" ${safeMode === 'all' ? 'selected' : ''}>За весь час</option>
               <option value="status" ${safeMode === 'status' ? 'selected' : ''}>За статусом</option>
               <option value="level" ${safeMode === 'level' ? 'selected' : ''}>За рівнем</option>
@@ -10075,11 +9704,11 @@ async function renderLeaderboardTab(forceRefresh = false) {
             <i class="fas fa-sync-alt me-1"></i> Оновити
           </button>
           ${isAdmin ? `
-            <button type="button" class="btn btn-sm btn-outline-primary font-weight-bold admin-ctrl-accent db-op-accent" id="btnAdminQuickSnapshotLb" data-rich-tip="Оперативний зріз на щодень|Швидке регулярне оновлення верхівки рейтингу (бере до ~201 читання + 1 запис, кулдаун 60 сек.). Саме цей режим рекомендовано використовувати щодня чи щотижня.">
-              <i class="fas fa-bolt me-1"></i> Оновити ТОП
+            <button type="button" class="btn btn-sm btn-outline-primary font-weight-bold admin-ctrl-accent db-op-accent" id="btnAdminUpdateLeaderboardLb" data-rich-tip="Оновлення таблиці лідерів|Повний прохід по учасниках від 50 куб. за весь час: оновлює таблицю лідерів і всі 4 показники статистики в Адмінці (1 чит./учасник + 1 зап., кулдаун 5 хв.).">
+              <i class="fas fa-trophy me-1"></i> Оновити таблицю лідерів
             </button>
-            <button type="button" class="btn btn-sm btn-outline-secondary admin-ctrl-accent" id="btnAdminOpenStatsTab" title="Перейти до панелі звітів у Адмінці">
-              <i class="fas fa-sliders-h me-1"></i> Звіти в адмінці
+            <button type="button" class="btn btn-sm btn-outline-secondary admin-ctrl-accent" id="btnAdminOpenStatsTab" title="Перейти до статистики в Адмінці">
+              <i class="fas fa-chart-bar me-1"></i> Статистика
             </button>
           ` : ''}
         </div>
@@ -10109,16 +9738,6 @@ async function renderLeaderboardTab(forceRefresh = false) {
   }
 
   const bindToolbarControls = () => {
-    const periodSel = container.querySelector('#lbArchivePeriodSelect');
-    if (periodSel) {
-      periodSel.onchange = () => {
-        const nextPeriod = periodSel.value || 'current';
-        if (nextPeriod !== currentLeaderboardPeriod) {
-          currentLeaderboardPeriod = nextPeriod;
-          renderLeaderboardTab(false);
-        }
-      };
-    }
     const mobileSortSel = container.querySelector('#lbMobileSortSelect');
     if (mobileSortSel) {
       mobileSortSel.onchange = () => {
@@ -10132,25 +9751,34 @@ async function renderLeaderboardTab(forceRefresh = false) {
   };
   bindToolbarControls();
 
-  const adminQuickBtn = container.querySelector('#btnAdminQuickSnapshotLb');
-  if (adminQuickBtn && isAdmin) {
-    adminQuickBtn.onclick = async () => {
-      adminQuickBtn.disabled = true;
-      adminQuickBtn.innerHTML = '<i class="fas fa-spinner fa-spin me-1"></i> Оновлення...';
+  const adminUpdateBtn = container.querySelector('#btnAdminUpdateLeaderboardLb');
+  if (adminUpdateBtn && isAdmin) {
+    adminUpdateBtn.onclick = async () => {
+      adminUpdateBtn.disabled = true;
+      adminUpdateBtn.innerHTML = '<i class="fas fa-spinner fa-spin me-1"></i> Оновлення...';
       try {
-        const snap = await generateLeaderboardSnapshot({ mode: 'quick' });
-        currentLeaderboardPeriod = 'current';
-        showQuickToast(`Зріз рейтингу оновлено (${snap.topAll.length} учасн., витрачено ~${snap.readsSpent} читань).`, 'success');
+        const snap = await generateLeaderboardSnapshot();
+        showQuickToast(
+          buildDbActionToastHtml({
+            title: `Таблицю лідерів оновлено (${snap.topAll.length} у ТОПі, гравців у базі: ${snap.stats.totalParticipants})`,
+            reads: `~${snap.readsSpent}`,
+            writes: 1,
+            deletes: 0,
+            actionSpent: 0
+          }),
+          'success',
+          { duration: 15000, closeable: true, showProgress: true }
+        );
         renderLeaderboardTab(false);
       } catch (err) {
         if (err && err.message === 'COOLDOWN') {
-          showQuickToast(`Швидкий зріз щойно оновлювався. Зачекайте ${err.cooldownSec} сек.`, 'info');
+          showQuickToast(`Таблиця щойно оновлювалася. Зачекайте ${formatCooldownRemaining((err.cooldownSec || 1) * 1000)}`, 'info', { duration: 5500 });
         } else {
-          showQuickToast('Помилка формування зрізу. Перевірте правила Firestore.', 'warning');
+          showQuickToast('Помилка оновлення таблиці лідерів. Перевірте правила Firestore.', 'warning', { duration: 5500 });
         }
-        if (document.body.contains(adminQuickBtn)) {
-          adminQuickBtn.disabled = false;
-          adminQuickBtn.innerHTML = '<i class="fas fa-bolt me-1"></i> Оновити ТОП';
+        if (document.body.contains(adminUpdateBtn)) {
+          adminUpdateBtn.disabled = false;
+          adminUpdateBtn.innerHTML = '<i class="fas fa-trophy me-1"></i> Оновити таблицю лідерів';
         }
       }
     };
@@ -10165,36 +9793,39 @@ async function renderLeaderboardTab(forceRefresh = false) {
     };
   }
 
-  const result = await fetchLeaderboardEntries(safeMode, forceRefresh, safePeriod);
+  const result = await fetchLeaderboardEntries(safeMode, forceRefresh);
   const mount = container.querySelector('#lbContentMount');
   if (!mount || currentCabinetTab !== 'leaderboard') return;
 
   if (forceRefresh && result.cooldownActive) {
     const remMs = result.cooldownRemainingMs || getLeaderboardManualRefreshCooldownMs();
-    showQuickToast(`Таблиця вже оновлювалася нещодавно. Повторити можна за ${formatCooldownRemaining(remMs)}`, 'info');
+    showQuickToast(`Таблиця вже оновлювалася нещодавно. Повторити можна за ${formatCooldownRemaining(remMs)}`, 'info', { duration: 5500 });
+  } else if (forceRefresh && !result.rulesDenied) {
+    const totalCountPart = result.snapshot && result.snapshot.stats && result.snapshot.stats.totalParticipants !== null && result.snapshot.stats.totalParticipants !== undefined
+      ? `, усього гравців: ${result.snapshot.stats.totalParticipants.toLocaleString('uk-UA')}`
+      : '';
+    showQuickToast(
+      buildDbActionToastHtml({
+        title: `Дані таблиці лідерів оновлено (${result.rows.length} у ТОПі${totalCountPart})`,
+        reads: result.fromCache ? 0 : 1,
+        writes: 0,
+        deletes: 0,
+        actionSpent: 1
+      }),
+      'success',
+      { duration: 15000, closeable: true, showProgress: true }
+    );
   }
 
-  const { rows, snapshot, rulesDenied, isArchive } = result;
-  const displayYear = (snapshot && snapshot.year) ? snapshot.year : (isArchive ? safePeriod : curYear);
-  const loadedArchivedYears = getKnownArchivedYears(result.archivedYears);
+  const { rows, snapshot, rulesDenied } = result;
+  const displayYear = (snapshot && snapshot.year) ? snapshot.year : curYear;
 
-  // Оновити панель періоду, якщо після першого читання з'явилися архівні роки
   const toolbarLeft = container.querySelector('#lbToolbarLeft');
   if (toolbarLeft) {
     toolbarLeft.innerHTML = `
-      ${loadedArchivedYears.length > 0 ? `
-        <div class="lb-select-group">
-          <label for="lbArchivePeriodSelect"><i class="fas fa-archive"></i> Період:</label>
-          <select id="lbArchivePeriodSelect" class="lb-toolbar-select">
-            <option value="current" ${safePeriod === 'current' ? 'selected' : ''}>Поточний (${curYear} + весь час)</option>
-            ${loadedArchivedYears.map(y => `<option value="${escapeHtml(y)}" ${safePeriod === y ? 'selected' : ''}>Архів ${escapeHtml(y)} року</option>`).join('')}
-          </select>
-        </div>
-      ` : `
-        <div class="lb-period-pill">
-          <i class="fas fa-calendar-check text-primary"></i> Поточний рейтинг (${curYear} + весь час)
-        </div>
-      `}
+      <div class="lb-period-pill">
+        <i class="fas fa-calendar-check text-primary"></i> Поточний рейтинг (${curYear} + весь час)
+      </div>
       <div class="lb-select-group lb-mobile-sort-wrap">
         <label for="lbMobileSortSelect"><i class="fas fa-sort-amount-down"></i> Сортування:</label>
         <select id="lbMobileSortSelect" class="lb-toolbar-select">
@@ -10209,11 +9840,10 @@ async function renderLeaderboardTab(forceRefresh = false) {
   }
 
   const selfIdx = currentUser ? rows.findIndex(r => r.uid === currentUser.uid) : -1;
-  const archivedSelfRow = isArchive && selfIdx >= 0 ? rows[selfIdx] : null;
   const selfPayload = currentUser ? buildLeaderboardPayload(currentUser.uid, userProfileSettings, currentUser.displayName) : null;
-  const selfCardIsAnon = archivedSelfRow ? archivedSelfRow.isAnonymous : (selfPayload ? selfPayload.isAnonymous : false);
+  const selfCardIsAnon = selfPayload ? selfPayload.isAnonymous : false;
   const selfActiveScore = selfPayload ? (safeMode === 'year' ? selfPayload.cubesYearEarned : selfPayload.cubesTotalEarned) : 0;
-  const selfBelowMin = Boolean(!isArchive && selfPayload && selfIdx < 0 && selfActiveScore < LEADERBOARD_MIN_CUBES_THRESHOLD);
+  const selfBelowMin = Boolean(selfPayload && selfIdx < 0 && selfActiveScore < LEADERBOARD_MIN_CUBES_THRESHOLD);
   const selfNeededCubes = selfBelowMin ? Math.max(1, LEADERBOARD_MIN_CUBES_THRESHOLD - selfActiveScore) : 0;
 
   refreshCabinetHeaderRankAndScores();
@@ -10223,13 +9853,11 @@ async function renderLeaderboardTab(forceRefresh = false) {
       <div class="lb-user-status-pos">
         ${selfIdx >= 0 ? `
           <span class="lb-rank-inline-pill ${selfIdx < 3 ? `is-top-${selfIdx + 1}` : ''}">#${selfIdx + 1}</span>
-          <span>Ваше місце в ${isArchive ? `архіві ${escapeHtml(displayYear)}` : 'рейтингу'}: <strong>#${selfIdx + 1} із ${rows.length}</strong></span>
+          <span>Ваше місце в рейтингу: <strong>#${selfIdx + 1} із ${rows.length}</strong></span>
           ${selfIdx >= 5 ? `<button type="button" class="lb-privacy-link" id="btnLbJumpSelf">Показати рядок ↓</button>` : ''}
         ` : (selfBelowMin
           ? `<span class="lb-min-hint"><i class="fas fa-info-circle"></i> Для входу в рейтинг потрібно від ${LEADERBOARD_MIN_CUBES_THRESHOLD} куб. (вам ще ${selfNeededCubes} куб.)</span>`
-          : (isArchive
-            ? `<span>У архіві ${escapeHtml(displayYear)} року ви поза рейтингом.</span>`
-            : `<span>Ваше місце: <strong>поза поточним рейтингом</strong>.</span>`))}
+          : `<span>Ваше місце: <strong>поза поточним рейтингом</strong>.</span>`)}
       </div>
     </div>
   ` : `
@@ -10249,8 +9877,8 @@ async function renderLeaderboardTab(forceRefresh = false) {
   const summaryStripHtml = snapshot ? `
     <div class="lb-snapshot-strip">
       <div class="lb-snapshot-meta">
-        ${isArchive ? '<span class="lb-archive-tag"><i class="fas fa-archive"></i> Архів</span>' : `<i class="fas ${snapshot.mode === 'full' ? 'fa-chart-pie text-success' : 'fa-camera text-primary'}"></i>`}
-        <span><strong>${escapeHtml(snapshot.periodLabel)}</strong> · дані оновлено ${escapeHtml(snapshotDateStr || 'нещодавно')}</span>
+        <i class="fas fa-chart-pie text-primary"></i>
+        <span><strong>${escapeHtml(snapshot.periodLabel)}</strong> · оновлено ${escapeHtml(snapshotDateStr || 'нещодавно')}</span>
       </div>
       <div class="lb-snapshot-pills">
         <span><i class="fas fa-filter text-primary"></i> Поріг: <strong>від ${LEADERBOARD_MIN_CUBES_THRESHOLD} куб.</strong></span>
@@ -10278,10 +9906,10 @@ async function renderLeaderboardTab(forceRefresh = false) {
     ? `
       <div class="lb-empty-state">
         <i class="fas fa-trophy"></i>
-        <h6>${snapshot ? `У цьому списку поки що немає учасників від ${LEADERBOARD_MIN_CUBES_THRESHOLD} куб.` : (isArchive ? `Архів за ${escapeHtml(displayYear)} рік не знайдено` : 'Зріз рейтингу ще не сформовано')}</h6>
+        <h6>${snapshot ? `У цьому списку поки що немає учасників від ${LEADERBOARD_MIN_CUBES_THRESHOLD} куб.` : 'Таблицю лідерів ще не сформовано'}</h6>
         <p class="mb-0">${snapshot
           ? `Для потрапляння до рейтингу потрібно набрати щонайменше ${LEADERBOARD_MIN_CUBES_THRESHOLD} куб. активності.`
-          : (isAdmin ? 'Натисніть «Оновити ТОП» вгорі або перейдіть у «Звіти в адмінці», щоб створити знімок таблиці.' : 'Адміністратор періодично оновлює загальний зріз рейтингу. Зазирніть трохи згодом!')}</p>
+          : (isAdmin ? 'Натисніть «Оновити таблицю лідерів» вгорі або перейдіть у вкладку «Статистика» в Адмінці.' : 'Дані таблиці оновлюються орієнтовно раз на місяць або раз на квартал. Зазирніть трохи згодом!')}</p>
       </div>
     `
     : `
@@ -10357,8 +9985,8 @@ async function renderLeaderboardTab(forceRefresh = false) {
     <div class="cabinet-levels-note mt-3">
       <i class="fas fa-award"></i>
       <div class="lb-footer-note-body">
-        <div><strong>${isArchive ? `Архів ${escapeHtml(displayYear)} року:` : 'Річні підсумки:'}</strong> ${isArchive ? `це зафіксований підсумковий зріз за ${escapeHtml(displayYear)} рік (зберігається в пам'яті вашого браузера без зайвих звернень до бази).` : `рейтинг ${curYear} року враховує всі куби з 1 січня до 31 грудня (витрати на статуси не зменшують позицію). Натискайте на заголовки колонок для сортування таблиці (0 читань бази).`}</div>
-        ${currentUser && selfPayload && !isArchive ? `
+        <div><strong>Регламент рейтингу:</strong> дані загальної таблиці оновлюються орієнтовно раз на місяць (інколи раз на квартал). За ${curYear} рік враховуються всі зібрані куби з 1 січня до 31 грудня (витрати на статуси не зменшують позицію). Натискайте на заголовки колонок для сортування таблиці (0 читань бази).</div>
+        ${currentUser && selfPayload ? `
           <div class="lb-footer-vis-note">
             <span>Видимість вашого профілю в таблиці: <strong>${selfCardIsAnon ? 'Анонімно' : 'Публічне ім\'я'}</strong></span>
             <span aria-hidden="true">·</span>
@@ -10891,7 +10519,10 @@ function renderHintsTab() {
 
   const hintsTreasuryBtn = container.querySelector('#btnHintsOpenTreasury');
   if (hintsTreasuryBtn) {
-    hintsTreasuryBtn.onclick = () => openTreasuryModal();
+    hintsTreasuryBtn.onclick = () => {
+      currentCabinetTab = 'treasury';
+      renderUserCabinetContent();
+    };
   }
 
   const hintsLevelsBtn = container.querySelector('#btnHintsOpenLevels');
@@ -11461,6 +11092,23 @@ function showQuickToast(msg, type = 'info', options = {}) {
   toast._timer = setTimeout(() => {
     toast.classList.remove('show');
   }, duration);
+}
+
+function buildDbActionToastHtml({ title, reads = 0, writes = 0, deletes = 0, actionSpent = 0 }) {
+  const used = getDailyActionsCount();
+  const left = Math.max(0, DAILY_ACTION_LIMIT - used);
+  const readsTxt = typeof reads === 'string' ? reads : String(Number(reads) || 0);
+  const writesTxt = typeof writes === 'string' ? writes : String(Number(writes) || 0);
+  const deletesTxt = typeof deletes === 'string' ? deletes : String(Number(deletes) || 0);
+  const actionLine = actionSpent > 0
+    ? `Дії: використано ${actionSpent} (${used}/${DAILY_ACTION_LIMIT}, залишилось ${left})`
+    : `Дії: не витрачено (адмін-операція · ліміт: ${used}/${DAILY_ACTION_LIMIT}, залишилось ${left})`;
+
+  return `
+    <div class="custom-toast-title">${escapeHtml(title)}</div>
+    <div class="custom-toast-sub">База: читань ${escapeHtml(readsTxt)} · записів ${escapeHtml(writesTxt)} · видалень ${escapeHtml(deletesTxt)}</div>
+    <div class="custom-toast-meta-line">${escapeHtml(actionLine)}</div>
+  `;
 }
 
 let _pendingConfirmResolver = null;
@@ -13837,14 +13485,10 @@ async function renderAdminStatsPanel(container, forceRefresh = false) {
 
   const curYear = getCurrentCubesYearKey();
   const res = await fetchLeaderboardEntries('year', forceRefresh);
-  if (!document.body.contains(container) || currentAdminSubTab !== 'stats') return;
+  if (!document.body.contains(container) || currentCabinetTab !== 'admin' || currentAdminSubTab !== 'stats') return;
 
   const snap = res.snapshot;
   const rulesDenied = Boolean(res.rulesDenied);
-  const nowDate = new Date();
-  const todayDdMm = `${String(nowDate.getDate()).padStart(2, '0')}.${String(nowDate.getMonth() + 1).padStart(2, '0')}`;
-  const ytdPreset = `Звіт ${curYear} (01.01 - ${todayDdMm}) та за весь час`;
-  const yearEndPreset = `Підсумковий звіт ${curYear} року + за весь час`;
 
   const snapDateStr = snap && snap.generatedAt
     ? new Date(snap.generatedAt).toLocaleString('uk-UA', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })
@@ -13864,12 +13508,22 @@ async function renderAdminStatsPanel(container, forceRefresh = false) {
     ? `${statsObj.sumTotalCubes.toLocaleString('uk-UA')} куб.`
     : '-';
 
-  const hasFullParticipantExport = Boolean(
-    lastAdminFullReportExport
-    && snap
-    && lastAdminFullReportExport.generatedAt === snap.generatedAt
-    && Array.isArray(lastAdminFullReportExport.participantsAll)
-  );
+  if (forceRefresh && res.cooldownActive) {
+    const remMs = res.cooldownRemainingMs || ADMIN_STATS_CHECK_COOLDOWN_MS;
+    showQuickToast(`Зріз статистики щойно перевірявся. Зачекайте ${formatCooldownRemaining(remMs)}`, 'info', { duration: 5500 });
+  } else if (forceRefresh && !rulesDenied) {
+    showQuickToast(
+      buildDbActionToastHtml({
+        title: `Зріз статистики перевірено (учасників у базі: ${kpiTotalUsers})`,
+        reads: res.fromCache ? 0 : 1,
+        writes: 0,
+        deletes: 0,
+        actionSpent: 0
+      }),
+      'info',
+      { duration: 15000, closeable: true, showProgress: true }
+    );
+  }
 
   const renderPreviewList = (rows, scoreKey) => {
     if (!Array.isArray(rows) || rows.length === 0) {
@@ -13896,9 +13550,9 @@ async function renderAdminStatsPanel(container, forceRefresh = false) {
     <div class="admin-treasury-card mb-3">
       <div class="d-flex align-items-center justify-content-between flex-wrap gap-2">
         <div>
-          <h6 class="admin-treasury-card-title mb-1"><i class="fas fa-database text-primary"></i> Поточний єдиний зріз на сайті</h6>
+          <h6 class="admin-treasury-card-title mb-1"><i class="fas fa-database text-primary"></i> Поточний зріз на сайті</h6>
           <div class="small text-muted">
-            ${snap ? `<strong>${escapeHtml(snap.periodLabel)}</strong> · ${snap.mode === 'full' ? 'Повний звіт' : 'Оперативний зріз'} ·` : 'Зріз ще не створено ·'}
+            ${snap ? `<strong>${escapeHtml(snap.periodLabel)}</strong> ·` : 'Зріз ще не створено ·'}
             оновлено: <strong>${escapeHtml(snapDateStr)}</strong>
             ${snap && snap.readsSpent ? ` · витрачено ~${snap.readsSpent} читань` : ''}
           </div>
@@ -13906,9 +13560,6 @@ async function renderAdminStatsPanel(container, forceRefresh = false) {
         <div class="d-flex align-items-center gap-2 flex-wrap">
           <button type="button" class="btn btn-sm btn-outline-secondary admin-ctrl-accent db-op-accent" id="btnAdminRefreshStatsCard" title="Перечитати 1 документ зрізу з бази">
             <i class="fas fa-sync-alt"></i> Перевірити
-          </button>
-          <button type="button" class="btn btn-sm btn-outline-primary admin-ctrl-accent" id="btnAdminDownloadSnapJson" ${!snap ? 'disabled' : ''} title="${hasFullParticipantExport ? 'Скачати повний JSON-звіт усіх користувачів (0 чит.)' : 'Скачати JSON-архів поточного зрізу (0 чит.)'}">
-            <i class="fas fa-download"></i> ${hasFullParticipantExport ? 'Повний JSON (0 чит.)' : 'JSON-архів (0 чит.)'}
           </button>
           <button type="button" class="btn btn-sm btn-outline-success admin-ctrl-accent" id="btnAdminGoPublicLeaderboard">
             <i class="fas fa-trophy"></i> Відкрити на сайті
@@ -13936,100 +13587,19 @@ async function renderAdminStatsPanel(container, forceRefresh = false) {
       </div>
     </div>
 
-    <div class="admin-treasury-forms-grid">
-      <div class="admin-treasury-card">
-        <div class="d-flex align-items-center justify-content-between flex-wrap gap-2">
-          <h6 class="admin-treasury-card-title mb-0"><i class="fas fa-bolt text-success"></i> Оперативний ТОП</h6>
-          <span class="admin-stats-cost-badge is-eco"><i class="fas fa-leaf"></i> до ~201 чит. + 1 зап.</span>
-        </div>
-        <p class="small text-muted mb-1">
-          Бере лише верхівку активних лідерів (від ${LEADERBOARD_MIN_CUBES_THRESHOLD} куб. за ${escapeHtml(curYear)} рік та за весь час, без стартових входів). Інтервал оновлення - 60 сек.
-        </p>
-        <div class="admin-treasury-field">
-          <label>Підпис таблиці на сайті</label>
-          <input type="text" id="adminQuickSnapLabel" class="form-control form-control-sm" value="Оперативний ТОП (${escapeHtml(curYear)} + весь час)" maxlength="80">
-        </div>
-        <button type="button" class="btn btn-success btn-sm font-weight-bold w-100 mt-auto admin-ctrl-accent db-op-accent" id="btnAdminBuildQuickSnap" data-rich-tip="Оперативний зріз на щодень|Швидке оновлення верхівки лідерів за рік і за весь час (до ~201 читання + 1 запис). Економний варіант для регулярного використання.">
-          <i class="fas fa-bolt mr-1"></i> Оновити ТОП
-        </button>
-      </div>
-
-      <div class="admin-treasury-card">
-        <div class="d-flex align-items-center justify-content-between flex-wrap gap-2">
-          <h6 class="admin-treasury-card-title mb-0"><i class="fas fa-chart-pie text-warning"></i> Повний звіт (рік + весь час)</h6>
-          <span class="admin-stats-cost-badge is-heavy"><i class="fas fa-users"></i> Від 50 куб. + 1 зап.</span>
-        </div>
-        <p class="small text-muted mb-1">
-          Перечитує лише гравців від 50 куб. за весь час (відсікає стартові +10 та випадкові входи) і фіксує статистику з 01.01.${escapeHtml(curYear)} та за весь час (плюс JSON).
-        </p>
-        <div class="admin-treasury-field">
-          <label>Назва зафіксованого звіту</label>
-          <select id="adminFullSnapPreset" class="form-control form-control-sm mb-1">
-            <option value="${escapeHtml(ytdPreset)}">${escapeHtml(ytdPreset)}</option>
-            <option value="${escapeHtml(yearEndPreset)}">${escapeHtml(yearEndPreset)}</option>
-            <option value="">Ввести власну назву...</option>
-          </select>
-          <input type="text" id="adminFullSnapLabel" class="form-control form-control-sm" value="${escapeHtml(ytdPreset)}" maxlength="80">
-        </div>
-        <button type="button" class="btn btn-warning btn-sm font-weight-bold w-100 text-dark mt-auto admin-ctrl-accent db-op-accent" id="btnAdminBuildFullSnap" data-rich-tip="Рідкісний детальний підсумок|Перечитує всіх активних від 50 куб. за весь час, рахує всю статистику й зберігає торішніх лідерів. Запускайте рідко: раз на місяць, квартал або 31 грудня.">
-          <i class="fas fa-file-invoice mr-1"></i> Сформувати повний звіт
-        </button>
-        <div class="admin-stats-confirm-box mt-2" id="adminFullSnapConfirmBox" style="display:none;">
-          <div class="mb-2"><strong>Підтвердження:</strong> зараз буде прочитано гравців, які зібрали від 50 кубів (1 читання на активного учасника, без входів за +10 стартових кубів) і зафіксовано зріз з початку року та за весь час. Продовжити?</div>
-          <div class="d-flex gap-2">
-            <button type="button" class="btn btn-sm btn-warning font-weight-bold flex-fill text-dark admin-ctrl-accent db-op-accent" id="btnAdminConfirmFullSnap" data-rich-tip="Підтвердження повного звіту|Запустить перерахунок усіх гравців від 50 куб. за весь час (1 чит./учасник + 1 зап.) і оновить таблицю та статистику.">Так, сформувати</button>
-            <button type="button" class="btn btn-sm btn-outline-secondary" id="btnAdminCancelFullSnap">Скасувати</button>
-          </div>
-        </div>
-      </div>
-    </div>
-
     <div class="admin-treasury-card mb-3">
-      <div class="d-flex align-items-center justify-content-between flex-wrap gap-2">
-        <h6 class="admin-treasury-card-title mb-0"><i class="fas fa-archive text-primary"></i> Річний архів на сайті (Спосіб Б)</h6>
-        <span class="admin-stats-cost-badge ${snap && snap.mode === 'full' && snap.year === curYear ? 'is-eco' : 'is-heavy'}">
-          <i class="fas fa-database"></i> ${snap && snap.mode === 'full' && snap.year === curYear ? `0 чит. + 2 зап. (для ${curYear})` : 'Від 50 куб. + 2 зап.'}
-        </span>
+      <div class="d-flex align-items-center justify-content-between flex-wrap gap-2 mb-1">
+        <h6 class="admin-treasury-card-title mb-0"><i class="fas fa-trophy text-primary"></i> Оновлення таблиці лідерів</h6>
+        <span class="admin-stats-cost-badge is-eco"><i class="fas fa-users"></i> Від ${LEADERBOARD_MIN_CUBES_THRESHOLD} куб. + 1 зап.</span>
       </div>
-      <p class="small text-muted mt-1 mb-2">
-        Фіксує незмінний підсумковий архів обраного року в базі (користувачі завантажують його 1 раз і кешують у браузері назавжди). Працює навіть у січні наступного року - торішні куби зберігаються в профілях автоматично.
+      <p class="small text-muted mb-2">
+        Перечитує всіх активних гравців від ${LEADERBOARD_MIN_CUBES_THRESHOLD} куб. за весь час (відсікає стартові +10 та разові входи), оновлює загальну таблицю на сайті та всі 4 показники статистики вище. Оптимально натискати раз на місяць або раз на квартал.
       </p>
-      ${(() => {
-        const archivedYearsList = getKnownArchivedYears(snap ? snap.archivedYears : []);
-        const prevYearNum = Number(curYear) - 1;
-        const archiveSelectableYears = prevYearNum >= 2026 ? [curYear, String(prevYearNum)] : [curYear];
-        const canReuseInitial = Boolean(snap && snap.mode === 'full' && snap.year === curYear);
-        const initialArchDbOps = canReuseInitial
-          ? '0 (з Повного звіту)|2|5 хв.|Публікує незмінний підсумковий архів року на сайті.'
-          : '1 на учасника (від 50 куб.)|2|5 хв.|Формує та публікує підсумковий архів року на сайті.';
-        return `
-          <div class="d-flex align-items-center gap-2 flex-wrap mb-2">
-            <span class="small text-muted">Архіви на сайті:</span>
-            ${archivedYearsList.length === 0
-              ? '<span class="small text-muted">поки немає</span>'
-              : archivedYearsList.map(y => `
-                <button type="button" class="btn btn-sm btn-outline-primary py-0 px-2 admin-view-archive-btn" data-arch-year="${escapeHtml(y)}" title="Відкрити архів ${escapeHtml(y)} року в таблиці рейтингу">
-                  <i class="fas fa-external-link-alt mr-1"></i> ${escapeHtml(y)}
-                </button>
-              `).join('')}
-          </div>
-          <div class="d-flex align-items-center gap-2 flex-wrap">
-            <select id="adminArchiveYearSelect" class="form-control form-control-sm" style="max-width: 240px;">
-              ${archiveSelectableYears.map(y => `<option value="${escapeHtml(y)}">${y === curYear ? `Зафіксувати ${escapeHtml(y)} рік` : `Зафіксувати минулий ${escapeHtml(y)} рік`}</option>`).join('')}
-            </select>
-            <button type="button" class="btn btn-sm btn-primary font-weight-bold admin-ctrl-accent db-op-accent" id="btnAdminPublishYearArchive" data-rich-tip="Річний архів на сайті|Фіксує незмінний підсумковий архів обраного року. Якщо щойно сформовано Повний звіт за цей рік - спрацює за 0 читань (лише 2 записи)." data-db-ops="${initialArchDbOps}">
-              <i class="fas fa-archive mr-1"></i> Закріпити в архів на сайті
-            </button>
-          </div>
-          <div class="admin-stats-confirm-box mt-2" id="adminArchiveConfirmBox" style="display:none;">
-            <div class="mb-2" id="adminArchiveConfirmText"></div>
-            <div class="d-flex gap-2">
-              <button type="button" class="btn btn-sm btn-primary font-weight-bold flex-fill admin-ctrl-accent db-op-accent" id="btnAdminConfirmArchive" data-db-ops="${initialArchDbOps}">Так, закріпити</button>
-              <button type="button" class="btn btn-sm btn-outline-secondary" id="btnAdminCancelArchive">Скасувати</button>
-            </div>
-          </div>
-        `;
-      })()}
+      <div>
+        <button type="button" class="btn btn-primary btn-sm font-weight-bold admin-ctrl-accent db-op-accent" id="btnAdminUpdateLeaderboard" data-rich-tip="Оновлення таблиці лідерів|Єдина кнопка для повного оновлення таблиці лідерів і 4 показників статистики за активними учасниками від 50 куб. (1 чит./учасник + 1 зап., кулдаун 5 хв.).">
+          <i class="fas fa-sync-alt mr-1"></i> Оновити таблицю лідерів
+        </button>
+      </div>
     </div>
 
     <div class="admin-treasury-forms-grid">
@@ -14044,86 +13614,7 @@ async function renderAdminStatsPanel(container, forceRefresh = false) {
     </div>
   `;
 
-  container.querySelectorAll('.admin-view-archive-btn').forEach(btn => {
-    btn.onclick = () => {
-      const y = btn.getAttribute('data-arch-year');
-      if (y) {
-        currentLeaderboardPeriod = y;
-        currentCabinetTab = 'leaderboard';
-        renderUserCabinetContent();
-      }
-    };
-  });
-
-  const archiveSelect = container.querySelector('#adminArchiveYearSelect');
-  const archiveTriggerBtn = container.querySelector('#btnAdminPublishYearArchive');
-  const archiveConfirmBox = container.querySelector('#adminArchiveConfirmBox');
-  const archiveConfirmText = container.querySelector('#adminArchiveConfirmText');
-  const archiveConfirmBtn = container.querySelector('#btnAdminConfirmArchive');
-  const archiveCancelBtn = container.querySelector('#btnAdminCancelArchive');
-  if (archiveSelect && archiveTriggerBtn && archiveConfirmBox && archiveConfirmBtn && archiveCancelBtn) {
-    const syncArchiveDbOps = () => {
-      const targetY = archiveSelect.value || curYear;
-      const canReuseSel = Boolean(snap && snap.mode === 'full' && snap.year === targetY);
-      const opsVal = canReuseSel
-        ? '0 (з Повного звіту)|2|5 хв.|Публікує незмінний підсумковий архів року на сайті.'
-        : '1 на учасника (від 50 куб.)|2|5 хв.|Формує та публікує підсумковий архів року на сайті.';
-      archiveTriggerBtn.setAttribute('data-db-ops', opsVal);
-      archiveConfirmBtn.setAttribute('data-db-ops', opsVal);
-    };
-    archiveSelect.onchange = syncArchiveDbOps;
-    syncArchiveDbOps();
-
-    archiveTriggerBtn.onclick = () => {
-      const targetY = archiveSelect.value || curYear;
-      const canReuse = Boolean(snap && snap.mode === 'full' && snap.year === targetY);
-      if (!canReuse) {
-        const elapsedMs = Date.now() - lastAdminArchiveAt;
-        if (lastAdminArchiveAt > 0 && elapsedMs >= 0 && elapsedMs < ADMIN_ARCHIVE_COOLDOWN_MS) {
-          showQuickToast(`Архів щойно формувався. Наступний можливий за ${formatCooldownRemaining(ADMIN_ARCHIVE_COOLDOWN_MS - elapsedMs)}`, 'info');
-          return;
-        }
-      }
-      if (archiveConfirmText) {
-        archiveConfirmText.innerHTML = canReuse
-          ? `<strong>Підтвердження:</strong> щойно сформований Повний звіт за ${escapeHtml(targetY)} рік буде закріплено в публічному архіві сайту (<strong>0 читань</strong>, 2 записи). Продовжити?`
-          : `<strong>Підтвердження:</strong> буде прочитано активних учасників від 50 куб. і зафіксовано вічний архів за <strong>${escapeHtml(targetY)} рік</strong> (доступний у рейтингу для всіх гравців). Продовжити?`;
-      }
-      archiveConfirmBox.style.display = 'block';
-      archiveTriggerBtn.style.display = 'none';
-    };
-    archiveCancelBtn.onclick = () => {
-      archiveConfirmBox.style.display = 'none';
-      archiveTriggerBtn.style.display = 'inline-flex';
-    };
-    archiveConfirmBtn.onclick = async () => {
-      const targetY = archiveSelect.value || curYear;
-      archiveConfirmBtn.disabled = true;
-      archiveCancelBtn.disabled = true;
-      archiveConfirmBtn.innerHTML = '<i class="fas fa-spinner fa-spin mr-1"></i> Архівація...';
-      try {
-        const archRes = await publishLeaderboardYearArchive(targetY);
-        showQuickToast(
-          archRes.reusedFull
-            ? `Архів ${targetY} року закріплено на сайті з Повного звіту (0 чит.).`
-            : `Архів ${targetY} року сформовано та опубліковано (~${archRes.readsSpent} чит.).`,
-          'success'
-        );
-        renderAdminStatsPanel(container, false);
-      } catch (err) {
-        if (err && err.message === 'COOLDOWN') {
-          showQuickToast(`Архів щойно формувався. Зачекайте ${formatCooldownRemaining((err.cooldownSec || 1) * 1000)}`, 'info');
-        } else {
-          showQuickToast('Не вдалося закріпити архів року. Перевірте правила Firestore.', 'warning');
-        }
-        if (document.body.contains(archiveConfirmBtn)) {
-          archiveConfirmBtn.disabled = false;
-          archiveCancelBtn.disabled = false;
-          archiveConfirmBtn.innerHTML = 'Так, закріпити';
-        }
-      }
-    };
-  }
+  bindAdminSubNavEvents(container);
 
   const refreshStatsBtn = container.querySelector('#btnAdminRefreshStatsCard');
   if (refreshStatsBtn) {
@@ -14137,67 +13628,17 @@ async function renderAdminStatsPanel(container, forceRefresh = false) {
     };
   }
 
-  const downloadBtn = container.querySelector('#btnAdminDownloadSnapJson');
-  if (downloadBtn && snap) {
-    downloadBtn.onclick = () => {
-      downloadLeaderboardSnapshotJson(snap);
-      showQuickToast('JSON-архів зрізу завантажено (0 читань бази).', 'success');
-    };
-  }
-
   const goPublicBtn = container.querySelector('#btnAdminGoPublicLeaderboard');
   if (goPublicBtn) {
     goPublicBtn.onclick = () => {
-      currentLeaderboardPeriod = 'current';
       currentCabinetTab = 'leaderboard';
       renderUserCabinetContent();
     };
   }
 
-  const quickBtn = container.querySelector('#btnAdminBuildQuickSnap');
-  const quickLabelInput = container.querySelector('#adminQuickSnapLabel');
-  if (quickBtn) {
-    quickBtn.onclick = async () => {
-      quickBtn.disabled = true;
-      quickBtn.innerHTML = '<i class="fas fa-spinner fa-spin mr-1"></i> Формування...';
-      try {
-        const label = quickLabelInput ? quickLabelInput.value.trim() : '';
-        const newSnap = await generateLeaderboardSnapshot({ mode: 'quick', periodLabel: label });
-        showQuickToast(`Оперативний ТОП оновлено (~${newSnap.readsSpent} чит., 1 зап.).`, 'success');
-        renderAdminStatsPanel(container, false);
-      } catch (err) {
-        if (err && err.message === 'COOLDOWN') {
-          showQuickToast(`Швидкий зріз щойно оновлювався. Зачекайте ${err.cooldownSec} сек.`, 'info');
-        } else {
-          showQuickToast('Не вдалося сформувати зріз. Перевірте правила Firestore.', 'warning');
-        }
-        if (document.body.contains(quickBtn)) {
-          quickBtn.disabled = false;
-          quickBtn.innerHTML = '<i class="fas fa-bolt mr-1"></i> Оновити ТОП';
-        }
-      }
-    };
-  }
-
-  const fullPresetSelect = container.querySelector('#adminFullSnapPreset');
-  const fullLabelInput = container.querySelector('#adminFullSnapLabel');
-  if (fullPresetSelect && fullLabelInput) {
-    fullPresetSelect.onchange = () => {
-      if (fullPresetSelect.value) {
-        fullLabelInput.value = fullPresetSelect.value;
-      } else {
-        fullLabelInput.value = '';
-        fullLabelInput.focus();
-      }
-    };
-  }
-
-  const fullTriggerBtn = container.querySelector('#btnAdminBuildFullSnap');
-  const fullConfirmBox = container.querySelector('#adminFullSnapConfirmBox');
-  const fullConfirmBtn = container.querySelector('#btnAdminConfirmFullSnap');
-  const fullCancelBtn = container.querySelector('#btnAdminCancelFullSnap');
-  if (fullTriggerBtn && fullConfirmBox && fullConfirmBtn && fullCancelBtn) {
-    fullTriggerBtn.onclick = () => {
+  const updateLbBtn = container.querySelector('#btnAdminUpdateLeaderboard');
+  if (updateLbBtn) {
+    updateLbBtn.onclick = async () => {
       const cachedFullAt = (
         leaderboardCache.snapshot
         && leaderboardCache.snapshot.mode === 'full'
@@ -14206,39 +13647,85 @@ async function renderAdminStatsPanel(container, forceRefresh = false) {
       const lastFullAt = Math.max(lastAdminFullSnapshotAt, cachedFullAt);
       const elapsedMs = Date.now() - lastFullAt;
       if (lastFullAt > 0 && elapsedMs >= 0 && elapsedMs < ADMIN_FULL_SNAPSHOT_COOLDOWN_MS) {
-        showQuickToast(`Повний звіт щойно формувався. Наступний можливий за ${formatCooldownRemaining(ADMIN_FULL_SNAPSHOT_COOLDOWN_MS - elapsedMs)}`, 'info');
+        showQuickToast(`Таблицю щойно оновлювали. Наступне оновлення можливе за ${formatCooldownRemaining(ADMIN_FULL_SNAPSHOT_COOLDOWN_MS - elapsedMs)}`, 'info');
         return;
       }
-      fullConfirmBox.style.display = 'block';
-      fullTriggerBtn.style.display = 'none';
-    };
-    fullCancelBtn.onclick = () => {
-      fullConfirmBox.style.display = 'none';
-      fullTriggerBtn.style.display = 'block';
-    };
-    fullConfirmBtn.onclick = async () => {
-      fullConfirmBtn.disabled = true;
-      fullCancelBtn.disabled = true;
-      fullConfirmBtn.innerHTML = '<i class="fas fa-spinner fa-spin mr-1"></i> Рахуємо...';
+      updateLbBtn.disabled = true;
+      updateLbBtn.innerHTML = '<i class="fas fa-spinner fa-spin mr-1"></i> Оновлення...';
       try {
-        const label = fullLabelInput ? fullLabelInput.value.trim() : '';
-        const newSnap = await generateLeaderboardSnapshot({ mode: 'full', periodLabel: label });
-        showQuickToast(`Повний звіт сформовано! Учасників: ${newSnap.stats.totalParticipants}, витрачено ~${newSnap.readsSpent} чит.`, 'success');
+        const newSnap = await generateLeaderboardSnapshot();
+        showQuickToast(
+          buildDbActionToastHtml({
+            title: `Таблицю лідерів оновлено (${newSnap.topAll.length} у ТОПі, гравців у базі: ${newSnap.stats.totalParticipants})`,
+            reads: `~${newSnap.readsSpent}`,
+            writes: 1,
+            deletes: 0,
+            actionSpent: 0
+          }),
+          'success',
+          { duration: 15000, closeable: true, showProgress: true }
+        );
         renderAdminStatsPanel(container, false);
       } catch (err) {
         if (err && err.message === 'COOLDOWN') {
-          showQuickToast(`Повний звіт щойно формувався. Зачекайте ${formatCooldownRemaining((err.cooldownSec || 1) * 1000)}`, 'info');
+          showQuickToast(`Таблицю щойно оновлювали. Зачекайте ${formatCooldownRemaining((err.cooldownSec || 1) * 1000)}`, 'info', { duration: 5500 });
         } else {
-          showQuickToast('Помилка формування повного звіту. Перевірте правила Firestore.', 'warning');
+          showQuickToast('Помилка оновлення таблиці лідерів. Перевірте правила Firestore.', 'warning', { duration: 5500 });
         }
-        if (document.body.contains(fullConfirmBtn)) {
-          fullConfirmBtn.disabled = false;
-          fullCancelBtn.disabled = false;
-          fullConfirmBtn.innerHTML = 'Так, сформувати';
+        if (document.body.contains(updateLbBtn)) {
+          updateLbBtn.disabled = false;
+          updateLbBtn.innerHTML = '<i class="fas fa-sync-alt mr-1"></i> Оновити таблицю лідерів';
         }
       }
     };
   }
+}
+
+async function closeOrRefundTreasuryPromo(code, fallbackYearKey, closeMode = 'manual') {
+  if (!firebaseDb || !code) return { closed: false, refundAmount: 0, closedAt: '' };
+  const nowIso = new Date().toISOString();
+  const promoRef = firebaseDb.collection('cube_promocodes').doc(code);
+  const res = await firebaseDb.runTransaction(async (tx) => {
+    const pSnap = await tx.get(promoRef);
+    if (!pSnap.exists) return { closed: false, refundAmount: 0 };
+    const p = pSnap.data() || {};
+    if (!p.active) return { closed: false, refundAmount: 0 };
+    const used = Number(p.usedCount) || 0;
+    const maxU = Number(p.maxUses) || 1;
+    const amt = Number(p.amount) || 0;
+    const unusedSlots = Math.max(0, maxU - used);
+    const refund = unusedSlots * amt;
+    const pYear = String(p.year || fallbackYearKey || getTreasuryYearKey());
+    const statsRef = firebaseDb.collection('treasury_stats').doc(pYear);
+    const stSnap = await tx.get(statsRef);
+    if (stSnap.exists && refund > 0) {
+      const st = stSnap.data() || {};
+      tx.update(statsRef, {
+        issuedTotal: Math.max(0, (Number(st.issuedTotal) || 0) - refund),
+        promoReserved: Math.max(0, (Number(st.promoReserved) || 0) - refund),
+        updatedAt: nowIso
+      });
+      const reasonTxt = closeMode === 'expired'
+        ? `Автоповернення після завершення терміну дії (${unusedSlots}/${maxU}) у скарбницю`
+        : `Повернення невикористаних активацій (${unusedSlots}/${maxU}) у скарбницю`;
+      tx.set(firebaseDb.collection('treasury_ledger').doc(`refund_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`), {
+        type: 'promo_refund',
+        recipientDisplay: `Закриття ${code}`,
+        amount: refund,
+        code,
+        reason: reasonTxt,
+        year: pYear,
+        createdAt: nowIso
+      });
+    }
+    tx.update(promoRef, {
+      active: false,
+      closedAt: nowIso,
+      autoExpired: closeMode === 'expired'
+    });
+    return { closed: true, refundAmount: refund };
+  });
+  return { ...res, closedAt: nowIso };
 }
 
 async function renderAdminTreasuryPanel(container, forceRefresh = false) {
@@ -14277,7 +13764,7 @@ async function renderAdminTreasuryPanel(container, forceRefresh = false) {
     try {
       const [statsSnap, usersSnap, promosSnap, grantsSnap] = await Promise.all([
         firebaseDb.collection('treasury_stats').doc(yearKey).get(),
-        firebaseDb.collection('users').orderBy('lastLoginAt', 'desc').limit(50).get().catch(err => {
+        firebaseDb.collection('users').orderBy('lastLoginAt', 'desc').limit(10).get().catch(err => {
           if (err && err.code === 'permission-denied') rulesWarning = true;
           return null;
         }),
@@ -14323,6 +13810,44 @@ async function renderAdminTreasuryPanel(container, forceRefresh = false) {
           promosList.push({ code: doc.id, ...(doc.data() || {}) });
         });
         promosList.sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
+
+        const checkNowMs = Date.now();
+        const expiredActivePromos = promosList.filter(p => {
+          if (!p.active || !p.expiresAt) return false;
+          const expMs = Date.parse(p.expiresAt);
+          return Number.isFinite(expMs) && expMs <= checkNowMs;
+        });
+        if (expiredActivePromos.length > 0) {
+          let autoClosedCount = 0;
+          let autoRefundedTotal = 0;
+          for (const expPromo of expiredActivePromos) {
+            try {
+              const refRes = await closeOrRefundTreasuryPromo(expPromo.code, yearKey, 'expired');
+              if (refRes && refRes.closed) {
+                expPromo.active = false;
+                expPromo.closedAt = refRes.closedAt;
+                expPromo.autoExpired = true;
+                autoClosedCount += 1;
+                autoRefundedTotal += refRes.refundAmount;
+                if (refRes.refundAmount > 0 && String(expPromo.year || yearKey) === String(yearKey)) {
+                  stats.issuedTotal = Math.max(0, stats.issuedTotal - refRes.refundAmount);
+                  stats.promoReserved = Math.max(0, stats.promoReserved - refRes.refundAmount);
+                }
+              }
+            } catch (autoErr) {
+              console.warn('Помилка автоповернення простроченого промокоду:', expPromo.code, autoErr);
+            }
+          }
+          if (autoClosedCount > 0) {
+            invalidatePublicTreasuryCache();
+            showQuickToast(
+              autoRefundedTotal > 0
+                ? `Автоматично закрито прострочених промокодів: ${autoClosedCount}. У скарбницю повернуто +${autoRefundedTotal} кубів!`
+                : `Автоматично закрито прострочених промокодів: ${autoClosedCount}.`,
+              'info'
+            );
+          }
+        }
       }
 
       if (grantsSnap) {
@@ -14347,6 +13872,7 @@ async function renderAdminTreasuryPanel(container, forceRefresh = false) {
       }
     }
   }
+  if (!document.body.contains(container) || currentCabinetTab !== 'admin' || currentAdminSubTab !== 'treasury') return;
 
   const remaining = Math.max(0, stats.annualLimit - stats.issuedTotal);
   const usedPct = stats.annualLimit > 0 ? Math.min(100, Math.round((stats.issuedTotal / stats.annualLimit) * 100)) : 0;
@@ -14364,28 +13890,38 @@ async function renderAdminTreasuryPanel(container, forceRefresh = false) {
       const amt = Number(p.amount) || 0;
       const leftSlots = Math.max(0, maxU - used);
       const isExhausted = leftSlots === 0;
-      const isActive = Boolean(p.active) && !isExhausted;
+      const expMs = p.expiresAt ? Date.parse(p.expiresAt) : NaN;
+      const isExpired = Number.isFinite(expMs) && expMs <= Date.now();
+      const isActive = Boolean(p.active) && !isExhausted && !isExpired;
+      const expiresLabel = Number.isFinite(expMs)
+        ? new Date(expMs).toLocaleString('uk-UA', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })
+        : '';
+      const statusLabel = isActive
+        ? 'Активний'
+        : (isExhausted ? 'Розібрано' : ((isExpired || p.autoExpired) ? 'Термін вийшов' : 'Закрито'));
+      const statusClass = isActive ? 'is-active' : ((isExpired || p.autoExpired) && !isExhausted ? 'is-expired' : 'is-closed');
       return `
         <div class="admin-promo-row ${isActive ? 'is-active' : 'is-closed'}">
           <div class="admin-promo-main">
             <div class="admin-promo-top">
               <code class="admin-promo-code">${escapeHtml(p.code)}</code>
-              <span class="admin-promo-type-pill ${p.isSiteDrop ? 'is-drop' : 'is-tg'}">
-                ${p.isSiteDrop ? '⚡ Дроп на сайті' : '💬 Telegram / ручний'}
-              </span>
-              <span class="admin-promo-status-pill ${isActive ? 'is-active' : 'is-closed'}">
-                ${isActive ? 'Активний' : (isExhausted ? 'Розібрано' : 'Закрито')}
+              <span class="admin-promo-status-pill ${statusClass}">
+                ${statusLabel}
               </span>
             </div>
             <div class="admin-promo-meta">
               <span>Номінал: <strong>+${amt}</strong></span> ·
               <span>Активовано: <strong>${used}/${maxU}</strong></span> ·
               <span>Причина: ${escapeHtml(p.reason || '')}</span>
+              ${expiresLabel ? ` · <span>${isExpired || p.autoExpired ? 'Діяв до' : 'Діє до'}: <strong>${escapeHtml(expiresLabel)}</strong></span>` : ''}
             </div>
           </div>
           <div class="admin-promo-actions">
-            <button type="button" class="btn btn-sm btn-outline-secondary admin-copy-promo-btn admin-ctrl-accent" data-code="${escapeHtml(p.code)}" title="Копіювати код">
+            <button type="button" class="btn btn-sm btn-outline-secondary admin-copy-promo-btn admin-ctrl-accent" data-code="${escapeHtml(p.code)}" title="Копіювати лише код">
               <i class="far fa-copy"></i>
+            </button>
+            <button type="button" class="btn btn-sm btn-outline-info admin-copy-tg-promo-btn admin-ctrl-accent" data-code="${escapeHtml(p.code)}" data-amount="${amt}" data-max="${maxU}" data-used="${used}" data-reason="${escapeHtml(p.reason || '')}" data-expires="${escapeHtml(expiresLabel)}" title="Копіювати готовий пост для Telegram">
+              <i class="fab fa-telegram-plane me-1"></i> Пост TG
             </button>
             ${p.active ? `
               <button type="button" class="btn btn-sm btn-outline-danger admin-close-promo-btn admin-ctrl-accent db-op-accent" data-code="${escapeHtml(p.code)}" title="${leftSlots > 0 ? `Закрити та повернути ${leftSlots * amt} кубів у скарбницю` : 'Перенести в архів'}">
@@ -14524,16 +14060,26 @@ async function renderAdminTreasuryPanel(container, forceRefresh = false) {
         </div>
         <div class="admin-treasury-two-cols">
           <div class="admin-treasury-field">
-            <label>Кубів на 1 особу</label>
+            <label>Кубів на 1 особу (1-500)</label>
             <input type="number" id="adminPromoAmountInput" class="form-control form-control-sm" min="1" max="500" value="15">
           </div>
           <div class="admin-treasury-field">
-            <label>Кількість активацій</label>
+            <label>Кількість активацій (1-200)</label>
             <input type="number" id="adminPromoMaxUsesInput" class="form-control form-control-sm" min="1" max="200" value="10">
           </div>
         </div>
         <div class="admin-promo-cost-preview" id="adminPromoCostPreview">
-          Резерв зі скарбниці: <strong>150 кубів</strong> (доступно: ${remaining})
+          Резерв зі скарбниці: <strong>150 кубів</strong> · ліміт на 1 код: <strong>до ${TREASURY_PROMO_MAX_TOTAL.toLocaleString('uk-UA')} куб.</strong> (доступно: ${remaining.toLocaleString('uk-UA')})
+        </div>
+        <div class="admin-treasury-field">
+          <label>Термін дії промокоду</label>
+          <select id="adminPromoExpirySelect" class="form-control form-control-sm">
+            <option value="0" selected>Безстроково (доки не розберуть або не закриєте)</option>
+            <option value="24">24 години (потім автоповернення залишку)</option>
+            <option value="72">3 дні (потім автоповернення залишку)</option>
+            <option value="168">7 днів (потім автоповернення залишку)</option>
+            <option value="720">30 днів (потім автоповернення залишку)</option>
+          </select>
         </div>
         <div class="admin-treasury-field">
           <label>Назва / причина акції (у прозорий реєстр)</label>
@@ -14558,6 +14104,7 @@ async function renderAdminTreasuryPanel(container, forceRefresh = false) {
     </div>
   `;
 
+  bindAdminSubNavEvents(container);
   const previewBtn = container.querySelector('#btnAdminPreviewPublicTreasury');
   if (previewBtn) previewBtn.onclick = () => openTreasuryModal();
   const refreshAdminTreasuryBtn = container.querySelector('#btnAdminRefreshTreasury');
@@ -14857,10 +14404,19 @@ async function renderAdminTreasuryPanel(container, forceRefresh = false) {
     const a = Math.max(1, Math.floor(Number(promoAmtInput.value) || 0));
     const m = Math.max(1, Math.floor(Number(promoMaxInput.value) || 0));
     const total = a * m;
-    const overLimit = total > remaining || total > TREASURY_PROMO_MAX_TOTAL;
-    promoCostPreview.classList.toggle('is-warn', overLimit);
-    promoCostPreview.innerHTML = `Резерв зі скарбниці: <strong>${total.toLocaleString('uk-UA')} кубів</strong> (доступно: ${remaining.toLocaleString('uk-UA')})`;
+    const overPromoCap = total > TREASURY_PROMO_MAX_TOTAL;
+    const overTreasuryRemain = total > remaining;
+    promoCostPreview.classList.toggle('is-warn', overPromoCap || overTreasuryRemain);
+    if (overPromoCap) {
+      const suggestedPerUser = Math.max(1, Math.floor(TREASURY_PROMO_MAX_TOTAL / m));
+      promoCostPreview.innerHTML = `Перевищено ліміт на 1 код! Потрібно <strong>${total.toLocaleString('uk-UA')}</strong> куб., максимум <strong>${TREASURY_PROMO_MAX_TOTAL.toLocaleString('uk-UA')}</strong> (напр., ${m} × ${suggestedPerUser} куб.).`;
+    } else if (overTreasuryRemain) {
+      promoCostPreview.innerHTML = `Недостатньо у скарбниці! Потрібно <strong>${total.toLocaleString('uk-UA')}</strong> куб., доступно <strong>${remaining.toLocaleString('uk-UA')}</strong>.`;
+    } else {
+      promoCostPreview.innerHTML = `Резерв зі скарбниці: <strong>${total.toLocaleString('uk-UA')} кубів</strong> · ліміт на 1 код: <strong>до ${TREASURY_PROMO_MAX_TOTAL.toLocaleString('uk-UA')} куб.</strong> (доступно: ${remaining.toLocaleString('uk-UA')})`;
+    }
   };
+  updatePromoCostPreview();
   if (promoAmtInput) promoAmtInput.oninput = updatePromoCostPreview;
   if (promoMaxInput) promoMaxInput.oninput = updatePromoCostPreview;
 
@@ -14890,6 +14446,10 @@ async function renderAdminTreasuryPanel(container, forceRefresh = false) {
       }
 
       const isSiteDrop = false;
+      const expiryHours = Math.max(0, Math.floor(Number(container.querySelector('#adminPromoExpirySelect')?.value || 0) || 0));
+      const expiresAtIso = expiryHours > 0
+        ? new Date(Date.now() + expiryHours * 3600 * 1000).toISOString()
+        : null;
       const reason = (container.querySelector('#adminPromoReasonInput')?.value || '').trim();
       if (!reason) {
         showQuickToast('Вкажіть назву або причину акції.', 'warning');
@@ -14928,7 +14488,7 @@ async function renderAdminTreasuryPanel(container, forceRefresh = false) {
             updatedAt: nowIso
           }, { merge: true });
 
-          tx.set(promoRef, {
+          const promoPayload = {
             code: rawCode,
             amount,
             maxUses,
@@ -14940,7 +14500,11 @@ async function renderAdminTreasuryPanel(container, forceRefresh = false) {
             year: yearKey,
             createdBy: currentUser.email || '',
             createdAt: nowIso
-          });
+          };
+          if (expiresAtIso) {
+            promoPayload.expiresAt = expiresAtIso;
+          }
+          tx.set(promoRef, promoPayload);
 
           tx.set(firebaseDb.collection('treasury_ledger').doc(ledgerId), {
             type: 'promo_pool',
@@ -14989,47 +14553,48 @@ async function renderAdminTreasuryPanel(container, forceRefresh = false) {
     };
   });
 
+  // Копіювання готового поста для Telegram
+  container.querySelectorAll('.admin-copy-tg-promo-btn').forEach(btn => {
+    btn.onclick = () => {
+      const code = btn.getAttribute('data-code') || '';
+      const amt = Number(btn.getAttribute('data-amount')) || 0;
+      const maxU = Number(btn.getAttribute('data-max')) || 1;
+      const used = Number(btn.getAttribute('data-used')) || 0;
+      const reason = btn.getAttribute('data-reason') || '';
+      const expiresLabel = btn.getAttribute('data-expires') || '';
+      if (!code) return;
+
+      const leftSlots = Math.max(0, maxU - used);
+      const slotsHint = used > 0
+        ? `залишилось місць: ${leftSlots} із ${maxU}`
+        : `отримають перші ${maxU} учасників`;
+
+      const postLines = [
+        '🎁 Промокод на куби активності!',
+        `🔑 Код: ${code}`,
+        `💎 Нагорода: +${amt} куб. (${slotsHint})`,
+        reason ? `📝 Привід: ${reason}` : '',
+        expiresLabel ? `⏳ Діє до: ${expiresLabel}` : '',
+        '👉 Де активувати: Особистий кабінет -> «Скарбниця і промокоди» або натисніть іконку Куба -> «Скарбниця (10 000/рік) і промокоди».'
+      ].filter(Boolean).join('\n');
+
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(postLines)
+          .then(() => showQuickToast(`Готовий пост для Telegram з кодом ${code} скопійовано!`, 'success'))
+          .catch(() => {});
+      }
+    };
+  });
+
   // Закриття промокоду з поверненням невикористаного залишку у скарбницю
   container.querySelectorAll('.admin-close-promo-btn').forEach(btn => {
     btn.onclick = async () => {
       const code = btn.getAttribute('data-code') || '';
       if (!code) return;
       btn.disabled = true;
-      const nowIso = new Date().toISOString();
       try {
-        const promoRef = firebaseDb.collection('cube_promocodes').doc(code);
-        const refundAmount = await firebaseDb.runTransaction(async (tx) => {
-          const pSnap = await tx.get(promoRef);
-          if (!pSnap.exists) return 0;
-          const p = pSnap.data() || {};
-          if (!p.active) return 0;
-          const used = Number(p.usedCount) || 0;
-          const maxU = Number(p.maxUses) || 1;
-          const amt = Number(p.amount) || 0;
-          const refund = Math.max(0, maxU - used) * amt;
-          const pYear = String(p.year || yearKey);
-          const statsRef = firebaseDb.collection('treasury_stats').doc(pYear);
-          const stSnap = await tx.get(statsRef);
-          if (stSnap.exists && refund > 0) {
-            const st = stSnap.data() || {};
-            tx.update(statsRef, {
-              issuedTotal: Math.max(0, (Number(st.issuedTotal) || 0) - refund),
-              promoReserved: Math.max(0, (Number(st.promoReserved) || 0) - refund),
-              updatedAt: nowIso
-            });
-            tx.set(firebaseDb.collection('treasury_ledger').doc(`refund_${Date.now()}`), {
-              type: 'promo_refund',
-              recipientDisplay: `Закриття ${code}`,
-              amount: refund,
-              code,
-              reason: `Повернення невикористаних активацій (${maxU - used}/${maxU}) у скарбницю`,
-              year: pYear,
-              createdAt: nowIso
-            });
-          }
-          tx.update(promoRef, { active: false, closedAt: nowIso });
-          return refund;
-        });
+        const res = await closeOrRefundTreasuryPromo(code, yearKey, 'manual');
+        const refundAmount = res ? res.refundAmount : 0;
 
         showQuickToast(
           refundAmount > 0
@@ -17645,25 +17210,27 @@ function buildPulseWeatherMeteogramHtml(dailyItems, weekMinTemp, weekMaxTemp, ac
         <path class="pulse-w2-meteo-magnet-body" d="M 11.8 2.4 H 4.2 A 2.6 2.6 0 0 0 4.2 7.6 H 11.8" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="butt" />
       </svg>
     `;
-    const pressHint = `, тиск ${d.avgPress} мм${pressDeltaNum !== 0 ? ` (${pressDeltaNum > 0 ? `+${pressDeltaNum}` : pressDeltaNum} мм)` : ''}`;
+    const pressHint = `Тиск: ${d.avgPress} мм${pressDeltaNum !== 0 ? ` (${pressDeltaNum > 0 ? `+${pressDeltaNum}` : pressDeltaNum} мм)` : ''}`;
     const kpHint = (d.kpVal !== null && d.kpVal !== undefined && !isNaN(d.kpVal))
-      ? `, Kp ${Number(d.kpVal).toFixed(1)}`
+      ? ` · Kp ${Number(d.kpVal).toFixed(1)}`
       : '';
     const condLabel = (d.cond && d.cond.label) ? d.cond.label : '';
-    const precipHint = (prob >= 10 || sum >= 0.1)
-      ? `, опади ${prob}%${sum > 0 ? ` (${sum.toFixed(1)} мм)` : ''}`
-      : '';
-    const windHint = `, вітер ${Math.round(windVal)} м/с ${windDirCode}${gustVal > windVal + 1 ? ` (пор. ${Math.round(gustVal)})` : ''}`;
+    const precipText = `опади ${prob}%${sum > 0 ? ` (${sum.toFixed(1)} мм)` : ''}`;
+    const skyLine = condLabel ? `${condLabel.charAt(0).toUpperCase() + condLabel.slice(1)} · ${precipText}` : `Опади: ${precipText}`;
+    const windLine = `Вітер: ${Math.round(windVal)} м/с ${windDirCode}${gustVal > windVal + 1 ? ` (пориви до ${Math.round(gustVal)})` : ''}`;
+    const pressLine = `${pressHint}${kpHint}`;
     const isHourlyPreview = Boolean(window.pulseWeatherState && window.pulseWeatherState.focusMetric === 'days' && window.pulseWeatherState.meteogramHourlyPreview);
     const colActionHint = (isAct && isHourlyPreview)
-      ? 'Натисніть ще раз, щоб повернутися до таблиці по днях'
+      ? 'Натисніть ще раз для повернення до таблиці по днях'
       : 'Натисніть для погодинного розкладу цього дня';
-    const colTitle = `${d.fullDateLabel}: ${d.maxSign}${d.tMax}°...${d.minSign}${d.tMin}°${condLabel ? ` (${condLabel}${precipHint}${windHint}${pressHint}${kpHint})` : `${precipHint}${windHint}${pressHint}${kpHint}`} • ${colActionHint}`;
+    const colHead = `${d.fullDateLabel}: ${d.maxSign}${d.tMax}° | ${d.minSign}${d.tMin}°`;
+    const colRichTip = `${colHead}|${skyLine}\n${windLine}\n${pressLine}\n${colActionHint}`;
+    const colAria = `${colHead} — ${skyLine}, ${windLine}, ${pressLine}. ${colActionHint}`;
 
     const windSvgHtml = buildPulseWindArrowSvgHtml(windVal, gustVal, windArrowDeg, windCls, 15);
 
     return `
-      <button type="button" class="pulse-w2-meteo-col${d.isToday ? ' is-today' : ''}${isAct ? ' is-active' : ''}" style="--meteo-delay: ${i * 90}ms;" onclick="window.selectPulseMeteogramDay(${d.dayIdx})" title="${colTitle}" aria-label="${colTitle}">
+      <button type="button" class="pulse-w2-meteo-col${d.isToday ? ' is-today' : ''}${isAct ? ' is-active' : ''}" style="--meteo-delay: ${i * 90}ms;" onclick="window.selectPulseMeteogramDay(${d.dayIdx})" data-rich-tip="${escapeHtml(colRichTip)}" aria-label="${escapeHtml(colAria)}">
         <span class="pulse-w2-meteo-day">${dayShortLbl}</span>
         <span class="pulse-w2-meteo-slot">
           <span class="pulse-w2-meteo-sky-slot" aria-hidden="true">${skyVisualHtml}</span>
@@ -17722,11 +17289,13 @@ function buildPulseWeatherTableHeadHtml(focusMetric = null, isDaysHourly = false
     : (isSingleLens
       ? `onclick="window.togglePulseWeatherMetric('time')"`
       : `onclick="window.togglePulseWeatherMetric('days')"`);
-  const col0Title = (isDaysMode && isDaysHourly)
-    ? 'Повернутися до зведеної таблиці по днях (8 днів)'
+  const col0RichTip = (isDaysMode && isDaysHourly)
+    ? 'Назад до тижня|Повернутися до зведеної таблиці по днях (8 днів).'
     : (isSingleLens
-      ? 'Повернутися до погодинної таблиці'
-      : (isDaysMode ? 'Повернутися до погодинного розкладу (0:00-21:00)' : 'Зведений прогноз на 8 днів (натисніть для перегляду по днях)'));
+      ? 'Повернутися до годин|Відкрити погодинну таблицю для обраного дня.'
+      : (isDaysMode
+        ? 'Погодинний режим|Повернутися до розкладу по годинах (0:00-21:00).'
+        : 'Прогноз на 8 днів|Зведений огляд тижня.\nНатисніть для перегляду по днях.'));
   const clockSvg = `<svg class="pulse-w2-clock-icon" width="16" height="16" viewBox="0 0 18 18" fill="none" aria-hidden="true"><circle cx="9" cy="9" r="6.8" stroke="currentColor" stroke-width="1.9"/><path d="M9 4.7V9.3L12.1 11.1" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
   const col0Content = isShowDaysText
     ? '<span class="pulse-w2-th-day-label">День</span>'
@@ -17734,25 +17303,25 @@ function buildPulseWeatherTableHeadHtml(focusMetric = null, isDaysHourly = false
 
   return `
     <tr class="pulse-w2-th-row${(focusMetric && !(isDaysMode && isDaysHourly)) ? ' is-lens-mode' : ''}">
-      <th class="pulse-w2-th-time${col0Class}" ${col0Click} title="${col0Title}">
+      <th class="pulse-w2-th-time${col0Class}" ${col0Click} data-rich-tip="${escapeHtml(col0RichTip)}">
         ${col0Content}
       </th>
-      <th class="pulse-w2-th-weather is-clickable${focusMetric === 'weather' ? ' is-lens-active' : ''}" onclick="window.togglePulseWeatherMetric('weather')" title="Стан неба та опади на 8 днів (натисніть для детального режиму)">
+      <th class="pulse-w2-th-weather is-clickable${focusMetric === 'weather' ? ' is-lens-active' : ''}" onclick="window.togglePulseWeatherMetric('weather')" data-rich-tip="Небо та опади|Детальна розшифровка стану неба й опадів на 8 днів.\nНатисніть для відкриття.">
         <svg class="pulse-w2-weather-th-icon" width="19" height="16" viewBox="0 0 24 20" fill="none" aria-hidden="true">
           <path d="M6.5 11.6H17.6C19.7 11.6 21.2 10.1 21.2 8.2C21.2 6.5 19.9 5.2 18.1 5.0C17.5 2.7 15.3 1.3 12.6 1.3C9.8 1.3 7.6 3.0 7.2 5.4C5.1 5.6 3.6 7.1 3.6 8.8C3.6 10.4 4.9 11.6 6.5 11.6Z" fill="currentColor" fill-opacity="0.12" stroke="currentColor" stroke-width="2.0" stroke-linecap="round" stroke-linejoin="round"/>
           <path d="M7.6 15.2L6.6 17.9M12.2 15.2L11.2 17.9M16.8 15.2L15.8 17.9" stroke="currentColor" stroke-width="1.95" stroke-linecap="round"/>
         </svg>
       </th>
-      <th class="pulse-w2-th-temp is-clickable${focusMetric === 'temp' ? ' is-lens-active' : ''}" onclick="window.togglePulseWeatherMetric('temp')" title="Температура макс/мін на 8 днів (натисніть для детального режиму)">
+      <th class="pulse-w2-th-temp is-clickable${focusMetric === 'temp' ? ' is-lens-active' : ''}" onclick="window.togglePulseWeatherMetric('temp')" data-rich-tip="Температура (°C)|Денний максимум і нічний мінімум на 8 днів.\nНатисніть для порівняльної шкали.">
         <svg class="pulse-w2-temp-th-icon" width="16" height="12" viewBox="0 0 21 16" fill="none" aria-hidden="true">
           <circle cx="4.2" cy="4.2" r="2.2" stroke="currentColor" stroke-width="1.85"/>
           <path d="M18.6 4.0C17.6 2.5 16.0 1.9 14.2 1.9C11.1 1.9 9.2 4.3 9.2 8.0C9.2 11.7 11.1 14.1 14.2 14.1C16.0 14.1 17.6 13.5 18.6 12.0" stroke="currentColor" stroke-width="2.15" stroke-linecap="round"/>
         </svg>
       </th>
-      <th class="pulse-w2-th-wind is-clickable${focusMetric === 'wind' ? ' is-lens-active' : ''}" onclick="window.togglePulseWeatherMetric('wind')" title="Швидкість і пориви вітру на 8 днів (натисніть для детального режиму)">
+      <th class="pulse-w2-th-wind is-clickable${focusMetric === 'wind' ? ' is-lens-active' : ''}" onclick="window.togglePulseWeatherMetric('wind')" data-rich-tip="Вітер і пориви|Швидкість вітру та пориви на 8 днів.\nНатисніть для детальної шкали.">
         <i class="fas fa-wind"></i>
       </th>
-      <th class="pulse-w2-th-hum is-clickable${focusMetric === 'hum' ? ' is-lens-active' : ''}" onclick="window.togglePulseWeatherMetric('hum')" title="Середня вологість повітря на 8 днів (натисніть для детального режиму)">
+      <th class="pulse-w2-th-hum is-clickable${focusMetric === 'hum' ? ' is-lens-active' : ''}" onclick="window.togglePulseWeatherMetric('hum')" data-rich-tip="Вологість повітря|Середня та добовий розмах вологості на 8 днів.\nНатисніть для детальної шкали.">
         <svg class="pulse-w2-hum-drops-icon" width="17" height="14" viewBox="0 0 20 16" fill="currentColor" aria-hidden="true">
           <path d="M4.0 2.6C5.45 4.35 5.6 5.55 5.6 6.1A1.6 1.6 0 1 1 2.4 6.1C2.4 5.55 2.55 4.35 4.0 2.6Z"/>
           <path d="M10.0 0.8C11.45 2.55 11.6 3.75 11.6 4.3A1.6 1.6 0 1 1 8.4 4.3C8.4 3.75 8.55 2.55 10.0 0.8Z"/>
@@ -17761,13 +17330,13 @@ function buildPulseWeatherTableHeadHtml(focusMetric = null, isDaysHourly = false
           <path d="M13.2 8.4C14.75 10.25 14.9 11.5 14.9 12.1A1.7 1.7 0 1 1 11.5 12.1C11.5 11.5 11.65 10.25 13.2 8.4Z"/>
         </svg>
       </th>
-      <th class="pulse-w2-th-press is-clickable${focusMetric === 'press' ? ' is-lens-active' : ''}" onclick="window.togglePulseWeatherMetric('press')" title="Атмосферний тиск на 8 днів (натисніть для детального режиму)">
+      <th class="pulse-w2-th-press is-clickable${focusMetric === 'press' ? ' is-lens-active' : ''}" onclick="window.togglePulseWeatherMetric('press')" data-rich-tip="Атмосферний тиск|Добовий тиск (мм рт. ст.) і різкі зміни за 8 днів.\nНатисніть для детальної шкали.">
         <svg class="pulse-w2-press-icon" width="21" height="13" viewBox="0 0 21 13" fill="none" aria-hidden="true">
           <path d="M 1.3 7.6 L 4.9 2.9 L 8.5 7.6" stroke="currentColor" stroke-width="2.0" stroke-linecap="round" stroke-linejoin="round"/>
           <path d="M 12.5 5.4 L 16.1 10.1 L 19.7 5.4" stroke="currentColor" stroke-width="2.0" stroke-linecap="round" stroke-linejoin="round"/>
         </svg>
       </th>
-      <th class="pulse-w2-th-geomag is-clickable${focusMetric === 'geomag' ? ' is-lens-active' : ''}" onclick="window.togglePulseWeatherMetric('geomag')" title="Геомагнітна активність Kp на 8 днів (натисніть для детального режиму)">
+      <th class="pulse-w2-th-geomag is-clickable${focusMetric === 'geomag' ? ' is-lens-active' : ''}" onclick="window.togglePulseWeatherMetric('geomag')" data-rich-tip="Геомагнітний фон (Kp)|Магнітна активність та бурі за прогнозом NOAA.\nНатисніть для детальної шкали.">
         <svg class="pulse-w2-geomag-icon" width="17" height="13" viewBox="0 0 18 14" fill="none" aria-hidden="true">
           <path d="M 13.8 3.4 H 6.0 A 3.6 3.6 0 0 0 6.0 10.6 H 13.8" stroke="currentColor" stroke-width="2.8" stroke-linecap="butt"/>
           <path d="M 14.5 3.4 H 16.6 M 14.5 10.6 H 16.6" stroke="currentColor" stroke-width="2.8" stroke-linecap="butt" opacity="0.58"/>
@@ -18072,14 +17641,16 @@ function buildPulseWeatherLensRowHtml(dayItem, focusMetric, weekMinTemp, weekMax
 
   const canDrill = dayItem.dayIdx >= 0 && dayItem.dayIdx < 8;
   const drillAttr = canDrill ? ` onclick="window.openPulseWeatherDayFromLens(${dayItem.dayIdx})"` : '';
-  const drillHint = canDrill ? ' • Натисніть, щоб відкрити погодинний прогноз' : '';
+  const drillHint = canDrill ? '\nНатисніть, щоб відкрити погодинний прогноз.' : '';
+  const dayColTip = `${dayItem.fullDateLabel}|${canDrill ? 'Натисніть, щоб відкрити погодинний прогноз цього дня.' : 'Зведений день тижня.'}`;
+  const lensCellTip = `${dayItem.fullDateLabel}|${rowTitle.replace(dayItem.fullDateLabel + ': ', '')}${drillHint}`;
 
   return `
     <tr class="pulse-w2-row pulse-w2-lens-row${dayItem.isToday ? ' pulse-w2-row-current' : ''}${canDrill ? ' is-drillable' : ''}"${drillAttr}>
-      <td class="pulse-w2-col-time is-day-cell${dayItem.isWeekend ? ' is-weekend' : ''}" title="${dayItem.fullDateLabel}${drillHint}">
+      <td class="pulse-w2-col-time is-day-cell${dayItem.isWeekend ? ' is-weekend' : ''}" data-rich-tip="${escapeHtml(dayColTip)}">
         <span class="pulse-w2-day-badge">${dayItem.dayBadge}</span>
       </td>
-      <td colspan="6" class="pulse-w2-lens-cell" title="${rowTitle}${drillHint}">
+      <td colspan="6" class="pulse-w2-lens-cell" data-rich-tip="${escapeHtml(lensCellTip)}">
         <div class="pulse-w2-lens-grid is-${focusMetric}">
           <span class="pulse-w2-lens-val">${valHtml}</span>
           <span class="pulse-w2-lens-bar-track"><span class="pulse-w2-lens-bar-fill ${barTone}" style="width: ${pct}%;"></span></span>
@@ -18150,14 +17721,18 @@ function buildPulseWeatherDaysOverviewRowHtml(dayItem, activeTab = 0) {
     ? `<div class="pulse-w2-row-flask-track"><span class="pulse-w2-row-flask-fill is-daily-grad" style="height: ${dayFillPct}%;"></span></div>`
     : '<span class="pulse-w2-row-dry-mark"></span>';
   const precipNote = dayItem.precipSum > 0 ? `${dayItem.precipSum} мм (${dayActiveSegs}/10 · ${dayIntensityLabel})` : 'без опадів';
-  const weatherTooltip = `${dayItem.fullDateLabel}: ${dayItem.cond.label} • Опади: ${precipNote} (${dayItem.precipProbMax}%)`;
+  const drillHint = 'Натисніть для погодинного прогнозу цього дня.';
+  const weatherRichTip = `${dayItem.fullDateLabel} · Стан неба|${dayItem.cond.label}\nОпади: ${precipNote} (${dayItem.precipProbMax}%)\n${drillHint}`;
 
   const hasGusts = (dayItem.gustMax >= 8.5 && (dayItem.gustMax - dayItem.windMax >= 2.0));
   const gustStorm = dayItem.gustMax >= 17;
+  const windCalmHint = dayItem.windArrowClass === 'wind-still' ? ' · штиль' : '';
+  const windRichTip = `${dayItem.fullDateLabel} · Вітер|Напрям: ${dayItem.windInfo.dirName} (${dayItem.windInfo.code})\nШвидкість до ${dayItem.windMax.toFixed(1)} м/с${hasGusts ? ` · пориви до ${dayItem.gustMax.toFixed(1)} м/с` : ''}${windCalmHint}`;
+
   let windValHtml = '';
   if (hasGusts) {
     windValHtml = `
-      <div class="pulse-wind-val-box" title="Вітер до ${dayItem.windMax.toFixed(1)} м/с • пориви до ${dayItem.gustMax.toFixed(1)} м/с">
+      <div class="pulse-wind-val-box" data-rich-tip="${escapeHtml(windRichTip)}">
         <div class="pulse-wind-cycler">
           <div class="pulse-wind-line">
             <span class="pulse-w2-wind-num ${dayItem.windMax >= 8 ? 'high' : ''}">${formatWindValHtml(dayItem.windMax)}</span>
@@ -18171,8 +17746,6 @@ function buildPulseWeatherDaysOverviewRowHtml(dayItem, activeTab = 0) {
   } else {
     windValHtml = `<span class="pulse-w2-wind-num ${dayItem.windMax >= 8 ? 'high' : ''}">${formatWindValHtml(dayItem.windMax)}</span>`;
   }
-  const windCalmHint = dayItem.windArrowClass === 'wind-still' ? ' · штиль' : '';
-  const windTooltip = `Вітер: ${dayItem.windInfo.dirName} (${dayItem.windInfo.code}), до ${dayItem.windMax.toFixed(1)} м/с${hasGusts ? ` • пориви до ${dayItem.gustMax.toFixed(1)} м/с` : ''}${windCalmHint}`;
 
   let kpHtml = '—';
   let kpBadgeCls = 'green';
@@ -18184,7 +17757,6 @@ function buildPulseWeatherDaysOverviewRowHtml(dayItem, activeTab = 0) {
   }
 
   const isSelected = dayItem.dayIdx === activeTab;
-  const drillHint = 'Натисніть, щоб відкрити погодинний прогноз цього дня під метеограмою';
 
   const dailyScaleText = 'Шкала (доба, 3+3+4): 0.1–0.6 • 1.0–3.5 • 5.5–15+ мм';
   const dayPopoverBody = dayItem.precipSum > 0
@@ -18199,9 +17771,15 @@ function buildPulseWeatherDaysOverviewRowHtml(dayItem, activeTab = 0) {
       <div class="pulse-w2-pop-row pulse-w2-pop-marks">${dailyScaleText}</div>
     `;
 
+  const dayTip = `${dayItem.fullDateLabel}|${drillHint}`;
+  const tempTip = `${dayItem.fullDateLabel} · Температура|Вдень до ${dayItem.maxSign}${dayItem.tMax}°C\nВночі до ${dayItem.minSign}${dayItem.tMin}°C`;
+  const humTip = `${dayItem.fullDateLabel} · Вологість|Середня за добу: ${dayItem.avgHum}%\nКоливання: ${dayItem.minHum}%–${dayItem.maxHum}%`;
+  const pressTip = `${dayItem.fullDateLabel} · Тиск|Середній: ${dayItem.avgPress} мм (${dayItem.minPress}-${dayItem.maxPress} мм)${dayItem.pressInfo && dayItem.pressInfo.note ? `\n${dayItem.pressInfo.note}` : ''}`;
+  const kpTip = `${dayItem.fullDateLabel} · Магнітний фон|${dayItem.kpTitle}`;
+
   return `
     <tr class="pulse-w2-row is-drillable${isSelected ? ' pulse-w2-row-current' : ''}" onclick="window.selectPulseMeteogramDay(${dayItem.dayIdx})">
-      <td class="pulse-w2-col-time is-day-cell${dayItem.isWeekend ? ' is-weekend' : ''}" title="${dayItem.fullDateLabel} • ${drillHint}">
+      <td class="pulse-w2-col-time is-day-cell${dayItem.isWeekend ? ' is-weekend' : ''}" data-rich-tip="${escapeHtml(dayTip)}">
         <span class="pulse-w2-day-badge">${dayItem.dayBadge}</span>
       </td>
       <td class="pulse-w2-col-weather">
@@ -18210,28 +17788,28 @@ function buildPulseWeatherDaysOverviewRowHtml(dayItem, activeTab = 0) {
             ${dayIndicatorHtml}
             <div class="pulse-w2-flask-popover">${dayPopoverBody}</div>
           </div>
-          <span class="pulse-w2-cell-icon" title="${weatherTooltip} • ${drillHint}">${dayItem.cond.icon}</span>
-          <span class="pulse-w2-cell-precip ${dayItem.precipProbMax >= 50 ? 'high' : (dayItem.precipProbMax <= 0 ? 'is-zero' : '')}" title="${weatherTooltip} • ${drillHint}">
+          <span class="pulse-w2-cell-icon" data-rich-tip="${escapeHtml(weatherRichTip)}">${dayItem.cond.icon}</span>
+          <span class="pulse-w2-cell-precip ${dayItem.precipProbMax >= 50 ? 'high' : (dayItem.precipProbMax <= 0 ? 'is-zero' : '')}" data-rich-tip="${escapeHtml(weatherRichTip)}">
             <span class="pulse-w2-cell-precip-val">${dayItem.precipProbMax}</span><span class="pulse-w2-precip-pct">%</span>
           </span>
         </div>
       </td>
-      <td class="pulse-w2-col-temp" title="${dayItem.fullDateLabel}: вдень ${dayItem.maxSign}${dayItem.tMax}°, вночі ${dayItem.minSign}${dayItem.tMin}°">
+      <td class="pulse-w2-col-temp" data-rich-tip="${escapeHtml(tempTip)}">
         <div class="pulse-w2-temp-grid is-range"><span class="pulse-w2-temp-actual ${dayItem.maxClass}">${dayItem.maxSign}${dayItem.tMax}°</span><span class="pulse-w2-temp-range-sep" aria-hidden="true"></span><span class="pulse-w2-temp-min ${dayItem.minClass}">${dayItem.minSign}${dayItem.tMin}°</span></div>
       </td>
-      <td class="pulse-w2-col-wind ${hasGusts ? 'has-gusts' : ''} ${gustStorm ? 'storm' : ''}" title="${windTooltip}">
+      <td class="pulse-w2-col-wind ${hasGusts ? 'has-gusts' : ''} ${gustStorm ? 'storm' : ''}" data-rich-tip="${escapeHtml(windRichTip)}">
         <div class="pulse-w2-wind-cell">
           ${buildPulseWindArrowSvgHtml(dayItem.windMax, dayItem.gustMax, dayItem.windInfo.arrowDeg, dayItem.windArrowClass, 19)}
           ${windValHtml}
         </div>
       </td>
-      <td class="pulse-w2-col-hum" title="Середня вологість повітря: ${dayItem.avgHum}% (${dayItem.minHum}-${dayItem.maxHum}%)">
+      <td class="pulse-w2-col-hum" data-rich-tip="${escapeHtml(humTip)}">
         <span class="pulse-w2-hum-num">${dayItem.avgHum}</span>
       </td>
-      <td class="pulse-w2-col-press" title="Середній тиск: ${dayItem.avgPress} мм (${dayItem.minPress}-${dayItem.maxPress} мм)${dayItem.pressInfo && dayItem.pressInfo.note ? ` • ${dayItem.pressInfo.note}` : ''}">
+      <td class="pulse-w2-col-press" data-rich-tip="${escapeHtml(pressTip)}">
         <span class="pulse-w2-press-badge ${dayItem.pressInfo.colorClass}">${dayItem.avgPress}</span>
       </td>
-      <td class="pulse-w2-col-geomag" title="${dayItem.kpTitle}">
+      <td class="pulse-w2-col-geomag" data-rich-tip="${escapeHtml(kpTip)}">
         <span class="pulse-w2-kp-badge ${kpBadgeCls}">${kpHtml}</span>
       </td>
     </tr>
@@ -18598,13 +18176,13 @@ function buildPulseWeatherTabsStripHtml(data, activeTab = 0, tabOffset = 0) {
           <span class="pulse-w2-tab-title">${tabTitle}</span>
           <span class="pulse-w2-tab-date">${dowLabel} • ${dayNum} ${monthLabel}</span>
         </div>
-        <div class="pulse-w2-tab-weather-row" title="${cond.label} • Добові опади: ${precipMmText} (макс. ймовірність ${precipProbMax}%, середня ${dayAvgPrecip}%)">
+        <div class="pulse-w2-tab-weather-row" data-rich-tip="${escapeHtml(`${tabTitle} (${dowLabel}, ${dayNum} ${monthLabel})|${cond.label}\nДобові опади: ${precipMmText}\nЙмовірність: макс. ${precipProbMax}%, середня ${dayAvgPrecip}%`)}">
           <div class="pulse-w2-tab-icon-wrap">
             <span class="pulse-w2-tab-icon">${cond.icon}</span>
-            <span class="pulse-w2-tab-prob-badge ${clampedProb >= 50 ? 'high' : ''}${clampedProb === 0 ? ' is-zero' : ''}" title="Максимальна ймовірність опадів за добу: ${precipProbMax}% (середня ${dayAvgPrecip}%), очікується: ${precipMmText}">${clampedProb}<span class="pulse-w2-tab-prob-pct">%</span></span>
+            <span class="pulse-w2-tab-prob-badge ${clampedProb >= 50 ? 'high' : ''}${clampedProb === 0 ? ' is-zero' : ''}" data-rich-tip="${escapeHtml(`Опади · ${tabTitle}|Макс. ймовірність: ${precipProbMax}% (середня ${dayAvgPrecip}%)\nОчікується за добу: ${precipMmText}`)}">${clampedProb}<span class="pulse-w2-tab-prob-pct">%</span></span>
           </div>
         </div>
-        <div class="pulse-w2-tab-temps" title="Вдень до ${maxSign}${maxT}°C, вночі ${minSign}${minT}°C">
+        <div class="pulse-w2-tab-temps" data-rich-tip="${escapeHtml(`${tabTitle} · Температура|Вдень до ${maxSign}${maxT}°C\nВночі до ${minSign}${minT}°C`)}">
           <span class="pulse-w2-tab-temp-max ${maxClass}">${maxSign}${maxT}°</span>
           <span class="pulse-w2-tab-range-sep" aria-hidden="true"></span>
           <span class="pulse-w2-tab-temp-min ${minClass}">${minSign}${minT}°</span>
@@ -18976,10 +18554,12 @@ function renderPulseWeatherUI(data, city, updatedTime = '') {
     // Пориви вітру (поперемінний показ кожні 5 сек, якщо порив суттєвий: gust >= 8.5 та на 2+ м/с більше за середню швидкість)
     const hasGusts = (windGust >= 8.5 && (windGust - windSpeed >= 2.0));
     const gustStorm = windGust >= 17;
+    const windCalmHint = windArrowClass === 'wind-still' ? ' · штиль / майже відсутній' : '';
+    const windCellRichTip = `${hStr}-${h + 3}:00 · Вітер|Напрям: ${windInfo.dirName} (${windInfo.code}, ${windInfo.deg}°)\nСередня швидкість: ${windSpeed.toFixed(1)} м/с${hasGusts ? `\nПориви: до ${windGust.toFixed(1)} м/с` : ''}${windCalmHint}`;
     let windValHtml = '';
     if (hasGusts) {
       windValHtml = `
-        <div class="pulse-wind-val-box" title="Середня швидкість: ${windSpeed.toFixed(1)} м/с • пориви: ${windGust.toFixed(1)} м/с (поперемінно кожні 3 сек)">
+        <div class="pulse-wind-val-box" data-rich-tip="${escapeHtml(windCellRichTip)}">
           <div class="pulse-wind-cycler">
             <div class="pulse-wind-line">
               <span class="pulse-w2-wind-num ${windSpeed >= 8 ? 'high' : ''}">${formatWindValHtml(windSpeed)}</span>
@@ -18993,8 +18573,7 @@ function renderPulseWeatherUI(data, city, updatedTime = '') {
     } else {
       windValHtml = `<span class="pulse-w2-wind-num ${windSpeed >= 8 ? 'high' : ''}">${formatWindValHtml(windSpeed)}</span>`;
     }
-    const windCalmHint = windArrowClass === 'wind-still' ? ' · штиль / майже відсутній' : '';
-    const windCellTooltip = `Вітер: ${windInfo.dirName} (${windInfo.code}, ${windInfo.deg}°), середня швидкість ${windSpeed.toFixed(1)} м/с${hasGusts ? ` • пориви до ${windGust.toFixed(1)} м/с` : ''}${windCalmHint}`;
+    const windCellTooltip = windCellRichTip;
 
     // Тиск: кольорове підсвічування норми чи відхилення (звичайний нежирний шрифт)
     const prevPressVal = k > 0 ? dayPressures[k - 1] : null;
@@ -19147,28 +18726,28 @@ function renderPulseWeatherUI(data, city, updatedTime = '') {
               ${rowIndicatorHtml}
               <div class="pulse-w2-flask-popover">${rowPopoverBody}</div>
             </div>
-            <span class="pulse-w2-cell-icon" title="${s.cond.label} (${s.hourPrecipTooltip})">${s.cond.icon}</span>
-            <span class="pulse-w2-cell-precip ${s.precipVal >= 50 ? 'high' : (s.precipVal <= 0 ? 'is-zero' : '')}" title="${s.hourPrecipTooltip}">
+            <span class="pulse-w2-cell-icon" data-rich-tip="${escapeHtml(`${slotPeriodLabel} · ${s.cond.label}|Макс. ймовірність опадів: ${s.precipVal}%${s.precipProbEstimated ? ' (оцінка за опадами)' : ''}${s.slotPrecipMm > 0 ? `\nОпади за 3 год: ${s.slotPrecipMm} мм` : '\nБез істотних опадів'}`)}">${s.cond.icon}</span>
+            <span class="pulse-w2-cell-precip ${s.precipVal >= 50 ? 'high' : (s.precipVal <= 0 ? 'is-zero' : '')}" data-rich-tip="${escapeHtml(`${slotPeriodLabel} · Опади|Ймовірність: ${s.precipVal}%${s.precipProbEstimated ? ' (оцінка)' : ''}${s.slotPrecipMm > 0 ? `\nОчікується: ${s.slotPrecipMm} мм` : '\nОпадів не очікується'}`)}">
               <span class="pulse-w2-cell-precip-val">${s.precipVal}</span><span class="pulse-w2-precip-pct">%</span>
             </span>
           </div>
         </td>
-        <td class="pulse-w2-col-temp" title="Температура: ${s.tSign}${s.tVal}°, відчувається: ${s.feelsSign}${s.feelsVal}°">
+        <td class="pulse-w2-col-temp" data-rich-tip="${escapeHtml(`${slotPeriodLabel} · Температура|Фактично: ${s.tSign}${s.tVal}°C\nВідчувається: ${s.feelsSign}${s.feelsVal}°C`)}">
           <div class="pulse-w2-temp-grid"><span class="pulse-w2-temp-actual ${s.tClass}">${s.tSign}${s.tVal}°</span><span class="pulse-w2-temp-feels is-feels-inline-breath">${s.feelsSign}${s.feelsVal}°</span></div>
         </td>
-        <td class="pulse-w2-col-wind ${s.hasGusts ? 'has-gusts' : ''} ${s.gustStorm ? 'storm' : ''}" title="${s.windCellTooltip}">
+        <td class="pulse-w2-col-wind ${s.hasGusts ? 'has-gusts' : ''} ${s.gustStorm ? 'storm' : ''}" data-rich-tip="${escapeHtml(s.windCellTooltip)}">
           <div class="pulse-w2-wind-cell">
             ${buildPulseWindArrowSvgHtml(s.windSpeed, s.windGust, s.windInfo.arrowDeg, s.windArrowClass, 19)}
             ${s.windValHtml}
           </div>
         </td>
-        <td class="pulse-w2-col-hum" title="Вологість повітря: ${s.humVal}%">
+        <td class="pulse-w2-col-hum" data-rich-tip="${escapeHtml(`${slotPeriodLabel} · Вологість|Відносна вологість: ${s.humVal}%`)}">
           <span class="pulse-w2-hum-num">${s.humVal}</span>
         </td>
-        <td class="pulse-w2-col-press" title="Атмосферний тиск: ${s.pressVal} мм рт. ст. (${s.pressInfo.note})">
+        <td class="pulse-w2-col-press" data-rich-tip="${escapeHtml(`${slotPeriodLabel} · Тиск|${s.pressVal} мм рт. ст.\n${s.pressInfo.note}`)}">
           <span class="pulse-w2-press-badge ${s.pressInfo.colorClass}">${s.pressVal}</span>
         </td>
-        <td class="pulse-w2-col-geomag" title="${s.kpTitle}">
+        <td class="pulse-w2-col-geomag" data-rich-tip="${escapeHtml(`${slotPeriodLabel} · Магнітний фон|${s.kpTitle}`)}">
           <span class="pulse-w2-kp-badge ${s.kpColor}">${s.kpHtml}</span>
         </td>
       </tr>
@@ -19347,22 +18926,22 @@ function renderPulseWeatherUI(data, city, updatedTime = '') {
               </span>
             </div>
             <!-- Слайд 2: Підсумок доби (небо, опади, пориви вітру) -->
-            <div class="pulse-w2-rot-slide pulse-w2-rot-cond" title="${slide2Tooltip}">
+            <div class="pulse-w2-rot-slide pulse-w2-rot-cond" data-rich-tip="${escapeHtml(`Підсумок доби|Стан: ${slide2SkyText}\nОпади за добу: ${dailyPrecipSum.toFixed(1)} мм\nВітер: ${domWindInfo.dirName}, пориви до ${dailyGustMax.toFixed(1)} м/с`)}">
               <i class="fas ${skyIconClass} ${skyIconColorClass} pulse-w2-rot-icon"></i>
               <span class="pulse-w2-rot-text">${slide2SummaryText}</span>
             </div>
             <!-- Слайд 3: Порада на день (дорога, приморозок та одяг) -->
-            <div class="pulse-w2-rot-slide pulse-w2-rot-advice" title="Порада водіям та пішоходам на основі прогнозу">
+            <div class="pulse-w2-rot-slide pulse-w2-rot-advice" data-rich-tip="Порада на день|Рекомендація водіям та пішоходам на основі поточного прогнозу.">
               <i class="fas ${weatherAdvice.icon} text-primary pulse-w2-rot-icon"></i>
               <span class="pulse-w2-rot-text">${weatherAdvice.text}</span>
             </div>
             <!-- Слайд 4: УФ-індекс та Фаза Місяця -->
-            <div class="pulse-w2-rot-slide pulse-w2-rot-astro" title="${slide4Tooltip}">
+            <div class="pulse-w2-rot-slide pulse-w2-rot-astro" data-rich-tip="${escapeHtml(`УФ-індекс та Місяць|${slide4Tooltip}`)}">
               <i class="fas fa-sun ${uvBadgeClass} pulse-w2-rot-icon"></i>
               <span class="pulse-w2-rot-text">УФ: <strong>${uvValRaw.toFixed(1)}</strong> (${uvLevelText}) · <span class="pulse-w2-rot-inline-moon">${moonSvgCompact}</span> ${moonShortLabel} (${moonPhase.illumPercent}%)</span>
             </div>
             <!-- Слайд 5: Тиск та магнітний фон -->
-            <div class="pulse-w2-rot-slide pulse-w2-rot-biomet" title="${slide5Tooltip}">
+            <div class="pulse-w2-rot-slide pulse-w2-rot-biomet" data-rich-tip="${escapeHtml(`Біометеопрогноз|${slide5Tooltip}`)}">
               <i class="fas fa-tachometer-alt text-info pulse-w2-rot-icon"></i>
               <span class="pulse-w2-rot-text">${pressSummaryText} · <i class="fas fa-magnet ${kpIconClass}" style="font-size:0.68rem;"></i> ${kpSummaryText}</span>
             </div>
@@ -24182,8 +23761,7 @@ const DB_OP_ACCENT_META = {
   btnLevelsMainUpgrade: { reads: '', writes: '1', cooldown: '', note: 'Активує наступний статус користувача (1 дія з 100).' },
   btnDashRefreshReferrals: { reads: '1-5', writes: '', cooldown: '5 хв.', note: 'Перевіряє активність запрошених друзів (1 дія з 100).' },
   btnLbRefresh: { reads: '1', writes: '', cooldown: '5 хв.', note: 'Перечитує єдиний збережений зріз рейтингу (1 дія з 100).' },
-  btnAdminQuickSnapshotLb: { reads: 'до ~201', writes: '1', cooldown: '60 сек.', note: 'Оновлює верхівку лідерів за рік і за весь час.' },
-  btnAdminBuildQuickSnap: { reads: 'до ~201', writes: '1', cooldown: '60 сек.', note: 'Оновлює верхівку лідерів за рік і за весь час.' },
+  btnAdminUpdateLeaderboardLb: { reads: '1 на учасника (від 50 куб.)', writes: '1', cooldown: '5 хв.', note: 'Оновлює таблицю лідерів і 4 показники статистики.' },
   btnSaveUserSettings: { reads: '', writes: '1', cooldown: '', note: 'Зберігає налаштування профілю в хмару.' },
   universalConfirmOkBtn: { reads: '', writes: '1 (запис / видалення)', cooldown: '', note: 'Підтверджує та записує дію в базу.' },
   confirmQuickAddCardBtn: { reads: '', writes: '1', cooldown: '', note: 'Зберігає картку закладок у хмару.' },
@@ -24195,11 +23773,8 @@ const DB_OP_ACCENT_META = {
   adminRefreshBtn: { reads: 'до ~25', writes: '', cooldown: '30 сек.', note: 'Оновлює список замовлень реклами.' },
   btnAdminLoadMoreOrders: { reads: 'до ~25', writes: '', cooldown: '', note: 'Довантажує старіші замовлення реклами.' },
   btnAdminRefreshStatsCard: { reads: '1', writes: '', cooldown: '30 сек.', note: 'Перевіряє актуальний документ зрізу в базі.' },
-  btnAdminBuildFullSnap: { reads: '1 на учасника (від 50 куб.)', writes: '1', cooldown: '5 хв.', note: 'Повний перерахунок статистики й торішніх лідерів.' },
-  btnAdminConfirmFullSnap: { reads: '1 на учасника (від 50 куб.)', writes: '1', cooldown: '5 хв.', note: 'Запускає повний перерахунок у базі.' },
-  btnAdminPublishYearArchive: { reads: '1 на учасника (від 50 куб.)', writes: '2', cooldown: '5 хв.', note: 'Формує та публікує підсумковий архів року на сайті.' },
-  btnAdminConfirmArchive: { reads: '1 на учасника (від 50 куб.)', writes: '2', cooldown: '5 хв.', note: 'Публікує незмінний річний архів у базу.' },
-  btnAdminRefreshTreasury: { reads: 'до ~101', writes: '', cooldown: '30 сек.', note: 'Оновлює скарбницю, промокоди, нагороди та 50 профілів.' },
+  btnAdminUpdateLeaderboard: { reads: '1 на учасника (від 50 куб.)', writes: '1', cooldown: '5 хв.', note: 'Оновлює таблицю лідерів і 4 показники статистики.' },
+  btnAdminRefreshTreasury: { reads: 'до ~61', writes: '', cooldown: '30 сек.', note: 'Оновлює скарбницю, промокоди, нагороди та 10 профілів.' },
   btnAdminLookupUserEmail: { reads: '1-3', writes: '', cooldown: '', note: 'Шукає користувача за Email у базі.' },
   btnAdminIssueGrant: { reads: '2-3', writes: '3', cooldown: '', note: 'Нараховує персональну нагороду транзакцією.' },
   btnAdminCreatePromo: { reads: '2', writes: '2', cooldown: '', note: 'Створює промокод та резервує куби зі скарбниці.' },
@@ -24311,13 +23886,14 @@ function initDbOpCornerTooltip() {
       if (activeBtn) activeBtn.classList.remove('is-corner-hovered');
       activeBtn = btn;
       activeMode = 'rich';
-      const parts = rawRich.split('|');
-      const head = (parts[0] || '').trim();
-      const body = (parts[1] || '').trim();
+      const sepIdx = rawRich.indexOf('|');
+      const head = (sepIdx >= 0 ? rawRich.slice(0, sepIdx) : '').trim();
+      const body = (sepIdx >= 0 ? rawRich.slice(sepIdx + 1) : rawRich).trim();
+      const bodyHtml = escapeHtml(body).replace(/\\n|\n/g, '<br>');
       tipEl.classList.add('is-rich-mode');
       tipEl.innerHTML = `
         ${head ? `<div class="db-rich-tip-head">${escapeHtml(head)}</div>` : ''}
-        <div class="db-rich-tip-body">${escapeHtml(body)}</div>
+        <div class="db-rich-tip-body">${bodyHtml}</div>
       `;
     }
     tipEl.classList.add('is-visible');

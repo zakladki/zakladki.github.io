@@ -7525,8 +7525,14 @@ body.dark-mode .cabinet-section-selector-bar {
   border-color: rgba(255, 255, 255, 0.08);
 }
 
-.cabinet-bar-back-dash {
+.cabinet-bar-right-actions {
   margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+.cabinet-bar-back-dash {
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -7563,6 +7569,9 @@ body.dark-mode .cabinet-bar-back-dash:hover {
   }
   .cabinet-bar-back-dash {
     padding: 5px 8px;
+  }
+  .cabinet-bar-admin-btn.admin-ctrl-accent {
+    padding: 5px 8px 5px 13px !important;
   }
 }
 
@@ -9851,6 +9860,15 @@ body.dark-mode .bm-card-add-link-btn:hover {
 .custom-toast-complete i {
   color: #fbbf24;
   flex-shrink: 0;
+}
+.custom-toast-meta-line {
+  margin-top: 5px;
+  padding-top: 4px;
+  border-top: 1px solid rgba(255, 255, 255, 0.14);
+  font-size: 0.79rem;
+  font-weight: 600;
+  color: #fde68a;
+  line-height: 1.3;
 }
 .custom-toast-close-btn {
   position: absolute;
@@ -20844,6 +20862,11 @@ body.dark-mode .cabinet-treasury-open-btn:hover {
   max-height: 78vh;
   overflow-y: auto;
 }
+.cabinet-treasury-tab-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
 .treasury-promo-box {
   padding: 12px 14px;
   border-radius: 10px;
@@ -21461,9 +21484,11 @@ body.dark-mode .admin-promo-code {
 .admin-promo-type-pill.is-tg { background: rgba(14, 165, 233, 0.14); color: #0369a1; }
 .admin-promo-status-pill.is-active,
 .admin-grant-status.is-claimed { background: rgba(16, 185, 129, 0.14); color: #047857; }
+.admin-promo-status-pill.is-expired { background: rgba(245, 158, 11, 0.16); color: #b45309; }
 .admin-promo-status-pill.is-closed { background: rgba(100, 116, 139, 0.16); color: #475569; }
 .admin-grant-status.is-pending { background: rgba(245, 158, 11, 0.14); color: #b45309; }
 body.dark-mode .admin-promo-type-pill.is-drop,
+body.dark-mode .admin-promo-status-pill.is-expired,
 body.dark-mode .admin-grant-status.is-pending { color: #fde68a; }
 body.dark-mode .admin-promo-type-pill.is-tg { color: #7dd3fc; }
 body.dark-mode .admin-promo-status-pill.is-active,
@@ -21480,6 +21505,8 @@ body.dark-mode .admin-promo-meta {
   display: flex;
   align-items: center;
   gap: 5px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
   flex-shrink: 0;
 }
 .admin-grant-amount {
@@ -23476,9 +23503,9 @@ body.dark-mode .db-op-accent.is-corner-hovered:not(:disabled)::after {
 }
 
 .db-corner-tooltip.is-rich-mode {
-  width: 280px;
+  width: 268px;
   max-width: calc(100vw - 20px);
-  padding: 10px 12px;
+  padding: 9px 12px;
   border-radius: 10px;
   border-color: rgba(59, 130, 246, 0.45);
   background: #1e293b;
