@@ -20679,14 +20679,6 @@ function renderPulseDrawerLayout(container, options = {}) {
           <div class="pulse-holidays-container" id="pulseHolidaysContainer">
             <!-- Заповнюється динамічно функцією renderPulseHolidaysUI -->
           </div>
-
-          <div class="pulse-holiday-footer">
-            <span class="pulse-holiday-footer-note" title="Державні, церковні, професійні та міжнародні пам'ятні дати">
-              <i class="fas fa-calendar-check text-info"></i>
-              <span>Календар подій України та світу</span>
-            </span>
-            <span class="pulse-holiday-footer-year">${new Date().getFullYear()} р.</span>
-          </div>
         </div>
       </div>
 
