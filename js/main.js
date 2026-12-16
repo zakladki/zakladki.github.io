@@ -5862,6 +5862,7 @@ const ADMIN_ORDERS_FETCH_LIMIT = 25;
 const USER_ORDERS_CACHE_TTL_MS = 5 * 60 * 1000;
 const USER_ORDERS_REFRESH_COOLDOWN_MS = 60 * 1000;
 let cabinetDropdownDocClickHandler = null;
+let isLevelsLadderExpanded = false;
 let currentLeaderboardMode = 'year';
 let treasuryModalFeedState = {
   expanded: false,
@@ -9518,13 +9519,20 @@ function renderLevelsAndStatusesTab() {
   const currentYearKey = getCurrentCubesYearKey();
   const yearEarned = getUserCubesYearEarned();
 
+  const currentCfgIdx = Math.max(0, USER_LEVELS_CONFIG.findIndex(c => c.level === statusLevel));
+  const compactCount = Math.min(4, USER_LEVELS_CONFIG.length);
+  const compactStartIdx = Math.max(0, Math.min(currentCfgIdx, USER_LEVELS_CONFIG.length - compactCount));
+  const compactEndIdx = compactStartIdx + compactCount;
+  const hiddenStatusesCount = Math.max(0, USER_LEVELS_CONFIG.length - compactCount);
+
   let runningCostSum = 0;
-  const ladderHtml = USER_LEVELS_CONFIG.map(cfg => {
+  const ladderHtml = USER_LEVELS_CONFIG.map((cfg, idx) => {
     runningCostSum += cfg.upgradeCost;
     const isActivated = statusLevel >= cfg.level;
     const isCurrentStatus = statusLevel === cfg.level;
     const isNextStep = nextStatus && nextStatus.level === cfg.level;
     const expReached = expInfo.totalEarned >= cfg.minTotalEarned;
+    const isExtraInCompact = idx < compactStartIdx || idx >= compactEndIdx;
 
     let actionCellHtml = '';
     if (isCurrentStatus) {
@@ -9549,7 +9557,7 @@ function renderLevelsAndStatusesTab() {
     }
 
     return `
-      <div class="cabinet-level-row ${isActivated ? 'is-activated' : ''} ${isCurrentStatus ? 'is-current' : ''} ${isNextStep ? 'is-next-step' : ''}">
+      <div class="cabinet-level-row ${isActivated ? 'is-activated' : ''} ${isCurrentStatus ? 'is-current' : ''} ${isNextStep ? 'is-next-step' : ''} ${isExtraInCompact ? 'is-ladder-extra' : ''}">
         <div class="level-row-main">
           <div class="level-row-icon tier-${cfg.tier}">
             <i class="fas ${cfg.icon}"></i>
@@ -9596,7 +9604,7 @@ function renderLevelsAndStatusesTab() {
 
   container.innerHTML = `
     <div class="cabinet-levels-wrap">
-      <p class="cabinet-section-lead">У системі є всі рівні по порядку (1 -> 2 -> 3 ... -> ${MAX_USER_EXPERIENCE_LEVEL}), а престижні статуси відкриваються на 18 віхах послідовно (витрати до ~29% від досвіду).</p>
+      <p class="cabinet-section-lead">Шкала досвіду від 1 до ${MAX_USER_EXPERIENCE_LEVEL}-го рівня з ${USER_LEVELS_CONFIG.length} престижними статусами, які відкриваються послідовно.</p>
 
       <div class="cabinet-levels-hero-grid">
         <!-- Поточний профіль прогресу -->
@@ -9655,7 +9663,7 @@ function renderLevelsAndStatusesTab() {
             <div class="level-next-reqs">
               <div class="level-req-item ${state.hasRequiredExp ? 'is-met' : ''}">
                 <i class="fas ${state.hasRequiredExp ? 'fa-check-circle' : 'fa-hourglass-half'}"></i>
-                <span>Потрібен Рівень ${nextStatus.minLevel}: <strong>${expInfo.totalEarned.toLocaleString('uk-UA')} / ${nextStatus.minTotalEarned.toLocaleString('uk-UA')}</strong> досвіду</span>
+                <span>Поріг Рівня ${nextStatus.minLevel}: <strong>${expInfo.totalEarned.toLocaleString('uk-UA')} / ${nextStatus.minTotalEarned.toLocaleString('uk-UA')}</strong> куб. досвіду</span>
               </div>
               <div class="level-req-item ${state.hasEnoughCubes ? 'is-met' : ''}">
                 <i class="fas ${state.hasEnoughCubes ? 'fa-check-circle' : 'fa-coins'}"></i>
@@ -9685,11 +9693,34 @@ function renderLevelsAndStatusesTab() {
         <span><strong>Економна система (до ~29% кубів):</strong> витрата на статуси ніколи не перевищує третину накопиченого, тож <strong>понад 70% кубів</strong> залишається в гаманці на майбутні фішки (розширення папок, сайтів, оформлення). Досвід за весь час при покупках не зменшується.</span>
       </div>
 
-      <div class="cabinet-levels-ladder">
-        <div class="cabinet-levels-ladder-title">18 віхових статусів на шкалі 1-${MAX_USER_EXPERIENCE_LEVEL}</div>
+      <div class="cabinet-levels-ladder ${isLevelsLadderExpanded ? 'is-expanded' : ''}" id="cabinetLevelsLadder">
+        <div class="cabinet-levels-ladder-head">
+          <div class="cabinet-levels-ladder-title" id="levelsLadderTitle">
+            ${hiddenStatusesCount > 0 && !isLevelsLadderExpanded
+              ? `Актуальні віхові статуси (${compactCount} із ${USER_LEVELS_CONFIG.length})`
+              : `Усі ${USER_LEVELS_CONFIG.length} віхових статусів на шкалі 1-${MAX_USER_EXPERIENCE_LEVEL}`}
+          </div>
+          ${hiddenStatusesCount > 0 ? `
+            <button type="button" class="cabinet-levels-toggle-pill" id="btnLevelsToggleTop" aria-expanded="${isLevelsLadderExpanded ? 'true' : 'false'}">
+              <span class="levels-toggle-text">${isLevelsLadderExpanded ? 'Лише актуальні' : `Усі ${USER_LEVELS_CONFIG.length}`}</span>
+              <i class="fas fa-chevron-down"></i>
+            </button>
+          ` : ''}
+        </div>
         <div class="cabinet-levels-list">
           ${ladderHtml}
         </div>
+        ${hiddenStatusesCount > 0 ? `
+          <button type="button" class="cabinet-levels-expand-btn" id="btnLevelsToggleBottom" aria-expanded="${isLevelsLadderExpanded ? 'true' : 'false'}">
+            <span class="levels-toggle-text">
+              <i class="fas fa-layer-group me-1"></i>
+              ${isLevelsLadderExpanded
+                ? `Згорнути до ${compactCount} актуальних статусів`
+                : `Показати всі ${USER_LEVELS_CONFIG.length} віхових статусів (приховано ${hiddenStatusesCount})`}
+            </span>
+            <i class="fas fa-chevron-down"></i>
+          </button>
+        ` : ''}
       </div>
 
       <details class="cabinet-levels-all100-details">
@@ -9703,6 +9734,40 @@ function renderLevelsAndStatusesTab() {
       </details>
     </div>
   `;
+
+  const ladderEl = container.querySelector('#cabinetLevelsLadder');
+  const toggleLadderExpanded = () => {
+    isLevelsLadderExpanded = !isLevelsLadderExpanded;
+    if (!ladderEl) return;
+    ladderEl.classList.toggle('is-expanded', isLevelsLadderExpanded);
+    const titleEl = ladderEl.querySelector('#levelsLadderTitle');
+    if (titleEl) {
+      titleEl.textContent = hiddenStatusesCount > 0 && !isLevelsLadderExpanded
+        ? `Актуальні віхові статуси (${compactCount} із ${USER_LEVELS_CONFIG.length})`
+        : `Усі ${USER_LEVELS_CONFIG.length} віхових статусів на шкалі 1-${MAX_USER_EXPERIENCE_LEVEL}`;
+    }
+    const topBtn = ladderEl.querySelector('#btnLevelsToggleTop');
+    if (topBtn) {
+      topBtn.setAttribute('aria-expanded', isLevelsLadderExpanded ? 'true' : 'false');
+      const txt = topBtn.querySelector('.levels-toggle-text');
+      if (txt) txt.textContent = isLevelsLadderExpanded ? 'Лише актуальні' : `Усі ${USER_LEVELS_CONFIG.length}`;
+    }
+    const botBtn = ladderEl.querySelector('#btnLevelsToggleBottom');
+    if (botBtn) {
+      botBtn.setAttribute('aria-expanded', isLevelsLadderExpanded ? 'true' : 'false');
+      const txt = botBtn.querySelector('.levels-toggle-text');
+      if (txt) {
+        txt.innerHTML = `<i class="fas fa-layer-group me-1"></i> ${isLevelsLadderExpanded
+          ? `Згорнути до ${compactCount} актуальних статусів`
+          : `Показати всі ${USER_LEVELS_CONFIG.length} віхових статусів (приховано ${hiddenStatusesCount})`}`;
+      }
+    }
+  };
+
+  const toggleTopBtn = container.querySelector('#btnLevelsToggleTop');
+  if (toggleTopBtn) toggleTopBtn.onclick = toggleLadderExpanded;
+  const toggleBottomBtn = container.querySelector('#btnLevelsToggleBottom');
+  if (toggleBottomBtn) toggleBottomBtn.onclick = toggleLadderExpanded;
 
   const handleUpgradeClick = async (btnEl) => {
     if (!btnEl) return;

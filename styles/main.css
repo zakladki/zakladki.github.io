@@ -22285,19 +22285,96 @@ body.dark-mode .cabinet-levels-note {
   color: #bfdbfe;
 }
 
+.cabinet-levels-ladder-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+  flex-wrap: wrap;
+}
 .cabinet-levels-ladder-title {
   font-size: 0.85rem;
   font-weight: 800;
-  margin-bottom: 8px;
+  margin-bottom: 0;
   color: var(--text-main, #0f172a);
 }
 body.dark-mode .cabinet-levels-ladder-title {
   color: #f1f5f9;
 }
+.cabinet-levels-toggle-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  padding: 3px 9px;
+  border-radius: 6px;
+  border: 1px solid var(--border-color, #cbd5e1);
+  background: var(--card-bg, #ffffff);
+  color: #2563eb;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+.cabinet-levels-toggle-pill:hover {
+  border-color: rgba(37, 99, 235, 0.5);
+  background: rgba(37, 99, 235, 0.06);
+}
+.cabinet-levels-toggle-pill .fa-chevron-down,
+.cabinet-levels-expand-btn .fa-chevron-down {
+  font-size: 0.68rem;
+  transition: transform 0.18s ease;
+}
+.cabinet-levels-ladder.is-expanded .cabinet-levels-toggle-pill .fa-chevron-down,
+.cabinet-levels-ladder.is-expanded .cabinet-levels-expand-btn .fa-chevron-down {
+  transform: rotate(180deg);
+}
+body.dark-mode .cabinet-levels-toggle-pill {
+  background: rgba(255, 255, 255, 0.04);
+  border-color: rgba(255, 255, 255, 0.14);
+  color: #60a5fa;
+}
+body.dark-mode .cabinet-levels-toggle-pill:hover {
+  background: rgba(59, 130, 246, 0.14);
+}
 .cabinet-levels-list {
   display: flex;
   flex-direction: column;
   gap: 7px;
+}
+.cabinet-levels-ladder:not(.is-expanded) .cabinet-level-row.is-ladder-extra {
+  display: none;
+}
+.cabinet-levels-expand-btn {
+  margin-top: 8px;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 9px 14px;
+  border-radius: 9px;
+  border: 1px dashed rgba(37, 99, 235, 0.35);
+  background: rgba(37, 99, 235, 0.04);
+  color: #1d4ed8;
+  font-size: 0.78rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+.cabinet-levels-expand-btn:hover {
+  border-style: solid;
+  border-color: rgba(37, 99, 235, 0.55);
+  background: rgba(37, 99, 235, 0.09);
+}
+body.dark-mode .cabinet-levels-expand-btn {
+  background: rgba(59, 130, 246, 0.08);
+  border-color: rgba(96, 165, 250, 0.32);
+  color: #93c5fd;
+}
+body.dark-mode .cabinet-levels-expand-btn:hover {
+  background: rgba(59, 130, 246, 0.16);
+  border-color: rgba(96, 165, 250, 0.55);
 }
 .cabinet-level-row {
   display: flex;
