@@ -5066,26 +5066,37 @@ function syncDailyActionsFromRemote(remoteDailyActions) {
 function updateDailyActionsCounters() {
   const count = getDailyActionsCount();
   const isExceeded = (count >= DAILY_ACTION_LIMIT);
+  const isCritical = (count >= Math.max(1, DAILY_ACTION_LIMIT - 10));
+  const remaining = Math.max(0, DAILY_ACTION_LIMIT - count);
+  const statusTooltip = isExceeded
+    ? `Денний ліміт дій вичерпано (${DAILY_ACTION_LIMIT}/${DAILY_ACTION_LIMIT}). Відпочиньте до завтра!`
+    : (isCritical
+      ? `Дії закінчуються! Залишилось ${remaining} із ${DAILY_ACTION_LIMIT} дій на добу`
+      : `Дії активні: доступно ${remaining} із ${DAILY_ACTION_LIMIT} дій на добу`);
 
   // Лічильник у верхній картці користувача на сторінці закладок
-  document.querySelectorAll('.bm-daily-actions-counter .bm-actions-counter-val').forEach(el => {
-    el.textContent = `${count}/${DAILY_ACTION_LIMIT}`;
+  document.querySelectorAll('.bm-daily-actions-counter').forEach(badge => {
+    badge.classList.toggle('is-actions-critical', isCritical);
+    badge.setAttribute('title', statusTooltip);
+    const valEl = badge.querySelector('.bm-actions-counter-val');
+    if (valEl) valEl.textContent = `${count}/${DAILY_ACTION_LIMIT}`;
   });
   // Бейджик у шапці Особистого кабінету
-  document.querySelectorAll('.cabinet-actions-badge .cabinet-actions-counter-val').forEach(el => {
-    el.textContent = `${count}/${DAILY_ACTION_LIMIT}`;
+  document.querySelectorAll('.cabinet-actions-badge').forEach(badge => {
+    badge.classList.toggle('is-actions-critical', isCritical);
+    badge.setAttribute('title', statusTooltip);
+    const valEl = badge.querySelector('.cabinet-actions-counter-val');
+    if (valEl) valEl.textContent = `${count}/${DAILY_ACTION_LIMIT}`;
   });
   // Картка метрики у Дашборді
   document.querySelectorAll('.metric-daily-actions .dash-metric-value').forEach(el => {
     el.innerHTML = `${count} <span class="dash-metric-unit" style="font-size: 0.8rem; font-weight: normal; color: var(--text-muted, #64748b);">/ ${DAILY_ACTION_LIMIT}</span>`;
   });
-  // Пульсуючі точки статусу дій на аватарках
+  // Попереджувальні червоні точки на бейджах Дій (показуються лише коли дії закінчуються)
   document.querySelectorAll('.user-action-status-dot').forEach(el => {
-    el.classList.toggle('dot-limit-active', !isExceeded);
-    el.classList.toggle('dot-limit-exceeded', isExceeded);
-    el.setAttribute('title', isExceeded 
-      ? 'Денний ліміт дій вичерпано (100/100). Відпочиньте до завтра!' 
-      : `Дії активні: доступно ${DAILY_ACTION_LIMIT - count} із ${DAILY_ACTION_LIMIT} дій`);
+    el.classList.toggle('dot-limit-active', !isCritical);
+    el.classList.toggle('dot-limit-exceeded', isCritical);
+    el.setAttribute('title', statusTooltip);
   });
   // Статус картки хмарної синхронізації у Дашборді
   document.querySelectorAll('.metric-cloud').forEach(card => {
@@ -5554,7 +5565,11 @@ function openUserCabinetModal(tab) {
       <div class="user-cabinet-modal" role="dialog" aria-modal="true">
         <div class="cabinet-header">
           <h5 class="cabinet-header-title">
-            <i class="fas fa-user-circle text-primary"></i> Особистий кабінет
+            <i class="fas fa-user-circle text-primary"></i>
+            <span>Особистий кабінет</span>
+            <span id="cabinetHeaderAdminBadge" class="cabinet-role-badge cabinet-role-admin cabinet-header-admin-badge" style="display: none;">
+              <i class="fas fa-crown"></i> Адміністратор
+            </span>
           </h5>
           <button type="button" class="cabinet-close-btn" id="cabinetCloseBtn" aria-label="Закрити">&times;</button>
         </div>
@@ -8686,26 +8701,38 @@ function renderUserCabinetContent() {
 
   const currentTabObj = cabinetTabsList.find(t => t.id === currentCabinetTab) || cabinetTabsList[0];
 
+  const cabHeaderAdminBadge = document.getElementById('cabinetHeaderAdminBadge');
+  if (cabHeaderAdminBadge) {
+    cabHeaderAdminBadge.style.display = isAdmin ? 'inline-flex' : 'none';
+  }
+
+  const isActionsCritical = dailyActionsCount >= Math.max(1, DAILY_ACTION_LIMIT - 10);
+  const actionsRemain = Math.max(0, DAILY_ACTION_LIMIT - dailyActionsCount);
+  const actionsStatusTitle = dailyActionsCount >= DAILY_ACTION_LIMIT
+    ? `Денний ліміт дій вичерпано (${DAILY_ACTION_LIMIT}/${DAILY_ACTION_LIMIT}). Відпочиньте до завтра!`
+    : (isActionsCritical
+      ? `Дії закінчуються! Залишилось ${actionsRemain} із ${DAILY_ACTION_LIMIT} дій на добу`
+      : `Дії активні: доступно ${actionsRemain} із ${DAILY_ACTION_LIMIT} дій на добу`);
+
   body.innerHTML = `
     <!-- Профіль користувача вгорі -->
     <div class="cabinet-user-bar">
       <div class="cabinet-user-info">
         ${currentUser ? `
-          <div class="cabinet-avatar-lg-wrap">
-            <img src="${avatarSrc}" class="cabinet-avatar-lg" alt="Аватарка" referrerpolicy="no-referrer">
-            <span class="user-action-status-dot ${dailyActionsCount >= DAILY_ACTION_LIMIT ? 'dot-limit-exceeded' : 'dot-limit-active'}" title="${dailyActionsCount >= DAILY_ACTION_LIMIT ? 'Денний ліміт дій вичерпано (100/100). Відпочиньте до завтра!' : `Дії активні: доступно ${DAILY_ACTION_LIMIT - dailyActionsCount} із ${DAILY_ACTION_LIMIT} дій`}"></span>
+          <div class="cabinet-avatar-col">
+            <div class="cabinet-avatar-lg-wrap">
+              <img src="${avatarSrc}" class="cabinet-avatar-lg" alt="Аватарка" referrerpolicy="no-referrer">
+            </div>
+            <button type="button" class="cabinet-logout-compact-btn" id="btnCabinetLogout" title="Вийти з акаунта Google">
+              <i class="fas fa-sign-out-alt"></i> Вийти
+            </button>
           </div>
           <div class="cabinet-user-names">
             <div class="cabinet-user-name-row">
               <span class="cabinet-user-name">${escapeHtml(userDisplayName)}</span>
-              <button type="button" class="cabinet-logout-compact-btn" id="btnCabinetLogout" title="Вийти з акаунта Google">
-                <i class="fas fa-sign-out-alt me-1"></i> Вийти
-              </button>
+              ${currentUser.email ? `<span class="cabinet-user-sep" aria-hidden="true">·</span><span class="cabinet-user-email">${escapeHtml(currentUser.email)}</span>` : ''}
             </div>
             <div class="cabinet-user-badges">
-              <span class="cabinet-role-badge ${isAdmin ? 'cabinet-role-admin' : 'cabinet-role-user'}">
-                ${isAdmin ? '<i class="fas fa-crown"></i> Адміністратор' : '<i class="fas fa-user-check"></i> Клієнт'}
-              </span>
               <button type="button" class="cabinet-status-badge tier-${statusState.currentStatus.tier} ${statusState.canUpgradeNow ? 'is-upgrade-ready' : ''}" id="btnCabinetStatusBadge" title="${statusState.canUpgradeNow ? `Доступний новий статус «${statusState.nextStatus.name}» (-${statusState.nextStatus.upgradeCost} куб.)!` : `Поточний статус: ${statusState.currentStatus.name}. Натисніть, щоб відкрити статуси`}">
                 <i class="fas ${statusState.currentStatus.icon}"></i>
                 <span>${statusState.currentStatus.name}</span>
@@ -8714,34 +8741,43 @@ function renderUserCabinetContent() {
                 <i class="fas fa-layer-group"></i>
                 <span>Lv.${statusState.expInfo.expLevel}/${MAX_USER_EXPERIENCE_LEVEL}</span>
               </button>
-              <button type="button" class="cabinet-points-badge ${canRollCubesToday() ? 'is-roll-ready' : ''}" id="btnCabinetPointsBadge" title="${canRollCubesToday() ? 'Доступний щоденний кидок кубика! Натисніть' : 'Ваші куби активності. Натисніть для кидка та перегляду циклу'}">
-                <i class="fas fa-cubes text-warning"></i> <span class="cabinet-points-val">${userCubes}</span> кубів
+            </div>
+            <div class="cabinet-user-meta-row">
+              <button type="button" class="cabinet-points-badge ${canRollCubesToday() ? 'is-roll-ready' : ''}" id="btnCabinetPointsBadge" title="${canRollCubesToday() ? 'Доступний щоденний кидок кубика! Натисніть' : 'Доступний баланс кубів для витрат. Натисніть для кидка та перегляду циклу'}">
+                <i class="fas fa-cubes text-warning"></i> Баланс: <span class="cabinet-points-val">${userCubes}</span> кубів
               </button>
-              <span class="cabinet-actions-badge" title="Денний захисний ліміт дій: використано ${dailyActionsCount} із ${DAILY_ACTION_LIMIT} дій на добу">
-                <i class="fas fa-bolt text-warning"></i> Дій: <span class="cabinet-actions-counter-val">${dailyActionsCount}/${DAILY_ACTION_LIMIT}</span>
+              <span class="cabinet-actions-badge ${isActionsCritical ? 'is-actions-critical' : ''}" title="${escapeHtml(actionsStatusTitle)}">
+                <span class="user-action-status-dot ${isActionsCritical ? 'dot-limit-exceeded' : 'dot-limit-active'}" aria-hidden="true"></span>
+                <i class="fas fa-bolt ${isActionsCritical ? 'text-danger' : 'text-warning'}"></i> Дій: <span class="cabinet-actions-counter-val">${dailyActionsCount}/${DAILY_ACTION_LIMIT}</span>
               </span>
             </div>
-            <div class="cabinet-user-email">${escapeHtml(currentUser.email || '')}</div>
           </div>
         ` : `
-          <div class="cabinet-avatar-lg-wrap">
-            <div class="cabinet-avatar-lg cabinet-avatar-guest"><i class="fas fa-user-circle"></i></div>
-            <span class="user-action-status-dot ${dailyActionsCount >= DAILY_ACTION_LIMIT ? 'dot-limit-exceeded' : 'dot-limit-active'}" title="${dailyActionsCount >= DAILY_ACTION_LIMIT ? 'Денний ліміт дій вичерпано (100/100). Відпочиньте до завтра!' : `Дії активні: доступно ${DAILY_ACTION_LIMIT - dailyActionsCount} із ${DAILY_ACTION_LIMIT} дій`}"></span>
+          <div class="cabinet-avatar-col">
+            <div class="cabinet-avatar-lg-wrap">
+              <div class="cabinet-avatar-lg cabinet-avatar-guest"><i class="fas fa-user-circle"></i></div>
+            </div>
           </div>
           <div class="cabinet-user-names">
-            <div class="cabinet-user-name">Гість</div>
+            <div class="cabinet-user-name-row">
+              <span class="cabinet-user-name">Гість</span>
+              <span class="cabinet-user-sep" aria-hidden="true">·</span>
+              <span class="cabinet-user-email">Увійдіть через Google для синхронізації</span>
+            </div>
             <div class="cabinet-user-badges">
               <span class="cabinet-role-badge cabinet-role-user">
                 <i class="fas fa-user-clock"></i> Локальний профіль
               </span>
+            </div>
+            <div class="cabinet-user-meta-row">
               <button type="button" class="cabinet-points-badge" id="btnCabinetPointsBadge" title="Увійдіть через Google, щоб отримати +10 стартових кубів і кидати кубик щодня">
-                <i class="fas fa-cubes text-warning"></i> <span class="cabinet-points-val">${userCubes}</span> кубів
+                <i class="fas fa-cubes text-warning"></i> Баланс: <span class="cabinet-points-val">${userCubes}</span> кубів
               </button>
-              <span class="cabinet-actions-badge" title="Денний захисний ліміт дій: використано ${dailyActionsCount} із ${DAILY_ACTION_LIMIT} дій на добу">
-                <i class="fas fa-bolt text-warning"></i> Дій: <span class="cabinet-actions-counter-val">${dailyActionsCount}/${DAILY_ACTION_LIMIT}</span>
+              <span class="cabinet-actions-badge ${isActionsCritical ? 'is-actions-critical' : ''}" title="${escapeHtml(actionsStatusTitle)}">
+                <span class="user-action-status-dot ${isActionsCritical ? 'dot-limit-exceeded' : 'dot-limit-active'}" aria-hidden="true"></span>
+                <i class="fas fa-bolt ${isActionsCritical ? 'text-danger' : 'text-warning'}"></i> Дій: <span class="cabinet-actions-counter-val">${dailyActionsCount}/${DAILY_ACTION_LIMIT}</span>
               </span>
             </div>
-            <div class="cabinet-user-email">Увійдіть через Google для збереження даних у хмарі</div>
           </div>
         `}
       </div>
@@ -9051,20 +9087,6 @@ function renderDashboardTab() {
           <span class="cabinet-daily-plan-pill"><i class="fas fa-check-circle" aria-hidden="true"></i> До 00:00</span>
         </div>
       ` : '')}
-
-      ${currentUser && statusState.canUpgradeNow ? `
-        <div class="cabinet-status-ready-alert" id="btnDashBannerOpenLevels" role="button" tabindex="0">
-          <div class="cabinet-daily-roll-alert-left">
-            <span class="cabinet-daily-roll-pulse" aria-hidden="true"></span>
-            <i class="fas ${statusState.nextStatus.icon} cabinet-status-ready-icon" aria-hidden="true"></i>
-            <div class="cabinet-daily-roll-text">
-              <span class="cabinet-daily-roll-title">Доступний новий статус: «${statusState.nextStatus.name}» (Рівень ${statusState.nextStatus.minLevel})!</span>
-              <span class="cabinet-daily-roll-sub">Ваш досвід відкрив наступне звання · Активація за ${statusState.nextStatus.upgradeCost} кубів (досвід не зменшується)</span>
-            </div>
-          </div>
-          <span class="cabinet-status-ready-cta">Переглянути</span>
-        </div>
-      ` : ''}
 
       <!-- Сітка карток показників (Метрики) -->
       <div class="cabinet-dash-metrics-grid">
@@ -9447,21 +9469,6 @@ function renderDashboardTab() {
     openLevelsBtn.onclick = () => {
       currentCabinetTab = 'levels';
       renderUserCabinetContent();
-    };
-  }
-
-  const dashBannerOpenLevels = container.querySelector('#btnDashBannerOpenLevels');
-  if (dashBannerOpenLevels) {
-    dashBannerOpenLevels.onclick = () => {
-      currentCabinetTab = 'levels';
-      renderUserCabinetContent();
-    };
-    dashBannerOpenLevels.onkeydown = (e) => {
-      if (e.key === 'Enter' || e.key === ' ') {
-        e.preventDefault();
-        currentCabinetTab = 'levels';
-        renderUserCabinetContent();
-      }
     };
   }
 
@@ -13083,6 +13090,14 @@ async function renderBookmarksPage() {
         : `Баланс: ${userCubes} кубів. Натисніть для перегляду графіка кидків`)
       : 'Увійдіть через Google, щоб отримати +10 кубів і кидати кубик щодня';
 
+    const bmIsActionsCritical = dailyCount >= Math.max(1, DAILY_ACTION_LIMIT - 10);
+    const bmActionsRemain = Math.max(0, DAILY_ACTION_LIMIT - dailyCount);
+    const bmActionsTitle = dailyCount >= DAILY_ACTION_LIMIT
+      ? `Денний ліміт дій вичерпано (${DAILY_ACTION_LIMIT}/${DAILY_ACTION_LIMIT}). Відпочиньте до завтра!`
+      : (bmIsActionsCritical
+        ? `Дії закінчуються! Залишилось ${bmActionsRemain} із ${DAILY_ACTION_LIMIT} дій на добу`
+        : `Дії активні: доступно ${bmActionsRemain} із ${DAILY_ACTION_LIMIT} дій на добу`);
+
     pageContainer.innerHTML = `
       <!-- 4 Стовпчика карток (автоматичний розподіл як у каталозі сайту) -->
       <div class="bm-3columns-grid bm-4columns-grid">
@@ -13093,17 +13108,17 @@ async function renderBookmarksPage() {
               <div class="bm-user-strip-left">
                 <div class="bm-avatar-with-status">
                   ${avatarHtml}
-                  <span class="user-action-status-dot ${dailyCount >= DAILY_ACTION_LIMIT ? 'dot-limit-exceeded' : 'dot-limit-active'}" title="${dailyCount >= DAILY_ACTION_LIMIT ? 'Денний ліміт дій вичерпано (100/100). Відпочиньте до завтра!' : `Дії активні: доступно ${DAILY_ACTION_LIMIT - dailyCount} із ${DAILY_ACTION_LIMIT} дій`}"></span>
+                  ${bmStatusState && bmStatusState.canUpgradeNow ? `<span class="bm-avatar-upgrade-badge" title="Доступний новий статус «${bmStatusState.nextStatus.name}» (-${bmStatusState.nextStatus.upgradeCost} куб.)! Натисніть для активації"><i class="fas fa-arrow-up"></i></span>` : ''}
                 </div>
                 <span class="bm-user-strip-name">${escapeHtml(userName)}</span>
-                ${bmStatusState && bmStatusState.canUpgradeNow ? `<span class="bm-status-ready-chip" title="Можна активувати статус «${bmStatusState.nextStatus.name}»"><i class="fas fa-arrow-up"></i> Статус!</span>` : ''}
               </div>
               <div class="bm-user-strip-right">
                 <div class="bm-cubes-counter ${cubesRollReady ? 'is-roll-ready' : ''}" role="button" tabindex="0" onclick="event.stopPropagation(); openCubesRollModal();" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();event.stopPropagation();openCubesRollModal();}" title="${escapeHtml(cubesTitle)}">
                   <span class="bm-cubes-counter-label">КУБІВ</span>
                   <span class="bm-cubes-counter-val">${userCubes}</span>
                 </div>
-                <div class="bm-daily-actions-counter" title="Денний захисний ліміт операцій: використано ${dailyCount} із ${DAILY_ACTION_LIMIT} дій на добу">
+                <div class="bm-daily-actions-counter ${bmIsActionsCritical ? 'is-actions-critical' : ''}" title="${escapeHtml(bmActionsTitle)}">
+                  <span class="user-action-status-dot ${bmIsActionsCritical ? 'dot-limit-exceeded' : 'dot-limit-active'}" aria-hidden="true"></span>
                   <span class="bm-actions-counter-label">ДІЙ</span>
                   <span class="bm-actions-counter-val">${dailyCount}/${DAILY_ACTION_LIMIT}</span>
                 </div>

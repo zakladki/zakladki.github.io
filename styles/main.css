@@ -6863,8 +6863,8 @@ body.dark-mode .user-cabinet-modal {
     border-radius: 8px;
   }
   .cabinet-avatar-lg {
-    width: 36px;
-    height: 36px;
+    width: 42px;
+    height: 42px;
   }
   .cabinet-user-name {
     font-size: 0.88rem;
@@ -6877,8 +6877,8 @@ body.dark-mode .user-cabinet-modal {
     font-size: 0.73rem;
   }
   #btnCabinetLogout {
-    padding: 3px 8px;
-    font-size: 0.75rem;
+    padding: 0 6px;
+    font-size: 0.67rem;
   }
   .cabinet-section-selector-bar {
     padding: 4px 6px;
@@ -7111,8 +7111,14 @@ body.dark-mode .cabinet-header {
   font-weight: 800;
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 8px;
   margin: 0;
+}
+.cabinet-header-admin-badge {
+  font-size: 0.7rem;
+  padding: 2px 8px;
+  margin-left: 2px;
 }
 .cabinet-close-btn {
   background: transparent;
@@ -7256,11 +7262,11 @@ body.dark-mode .google-auth-btn:hover {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 8px 12px;
+  padding: 9px 12px;
   background: rgba(0, 0, 0, 0.03);
   border-radius: 10px;
   margin-bottom: 10px;
-  gap: 12px;
+  gap: 14px;
   flex-wrap: wrap;
 }
 body.dark-mode .cabinet-user-bar {
@@ -7269,7 +7275,7 @@ body.dark-mode .cabinet-user-bar {
 .cabinet-user-info {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 12px;
   flex: 1 1 0;
   min-width: 0;
 }
@@ -7277,39 +7283,113 @@ body.dark-mode .cabinet-user-bar {
   .cabinet-user-bar {
     flex-wrap: nowrap;
   }
+  .cabinet-user-right-stats {
+    position: relative;
+    padding-left: 14px;
+  }
+  .cabinet-user-right-stats::before {
+    content: '';
+    position: absolute;
+    left: 0;
+    top: 2px;
+    bottom: 2px;
+    width: 1.5px;
+    border-radius: 2px;
+    background: linear-gradient(
+      180deg,
+      rgba(59, 130, 246, 0) 0%,
+      rgba(59, 130, 246, 0.34) 28%,
+      rgba(148, 163, 184, 0.45) 50%,
+      rgba(245, 158, 11, 0.42) 74%,
+      rgba(245, 158, 11, 0) 100%
+    );
+  }
+  body.dark-mode .cabinet-user-right-stats::before {
+    background: linear-gradient(
+      180deg,
+      rgba(96, 165, 250, 0) 0%,
+      rgba(96, 165, 250, 0.38) 28%,
+      rgba(148, 163, 184, 0.34) 50%,
+      rgba(251, 191, 36, 0.42) 74%,
+      rgba(251, 191, 36, 0) 100%
+    );
+  }
+}
+.cabinet-avatar-col {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
 }
 .cabinet-avatar-lg {
-  width: 42px;
-  height: 42px;
+  width: 46px;
+  height: 46px;
   border-radius: 50%;
   object-fit: cover;
   border: 2px solid #3b82f6;
   flex-shrink: 0;
 }
 .cabinet-user-names {
+  position: relative;
+  padding-left: 14px;
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 4px;
   line-height: 1.25;
+  min-width: 0;
+}
+.cabinet-user-names::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 2px;
+  bottom: 2px;
+  width: 1.5px;
+  border-radius: 2px;
+  background: linear-gradient(
+    180deg,
+    rgba(59, 130, 246, 0) 0%,
+    rgba(59, 130, 246, 0.38) 28%,
+    rgba(148, 163, 184, 0.45) 50%,
+    rgba(59, 130, 246, 0.34) 74%,
+    rgba(59, 130, 246, 0) 100%
+  );
+}
+body.dark-mode .cabinet-user-names::before {
+  background: linear-gradient(
+    180deg,
+    rgba(96, 165, 250, 0) 0%,
+    rgba(96, 165, 250, 0.4) 28%,
+    rgba(148, 163, 184, 0.34) 50%,
+    rgba(96, 165, 250, 0.34) 74%,
+    rgba(96, 165, 250, 0) 100%
+  );
 }
 .cabinet-user-name-row {
   display: flex;
-  align-items: center;
-  gap: 8px;
+  align-items: baseline;
+  gap: 6px;
   flex-wrap: wrap;
 }
 .cabinet-user-name {
   font-weight: 800;
-  font-size: 0.95rem;
+  font-size: 0.96rem;
   color: var(--text-main, #0f172a);
 }
 body.dark-mode .cabinet-user-name {
   color: #f8fafc;
 }
+.cabinet-user-sep {
+  color: var(--text-muted, #94a3b8);
+  font-weight: 700;
+  font-size: 0.8rem;
+  user-select: none;
+}
 .cabinet-logout-compact-btn {
-  padding: 1px 7px;
-  font-size: 0.72rem;
-  line-height: 1.35;
+  padding: 0 7px;
+  font-size: 0.68rem;
+  line-height: 1.4;
   font-weight: 600;
   border-radius: 5px;
   border: 1px solid rgba(225, 29, 72, 0.45);
@@ -7317,6 +7397,7 @@ body.dark-mode .cabinet-user-name {
   background: rgba(225, 29, 72, 0.05);
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 4px;
   transition: all 0.15s ease;
   white-space: nowrap;
@@ -7338,12 +7419,12 @@ body.dark-mode .cabinet-logout-compact-btn:hover {
   color: #ffffff;
   border-color: #e11d48;
 }
-.cabinet-user-badges {
+.cabinet-user-badges,
+.cabinet-user-meta-row {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
   gap: 6px;
-  margin: 1px 0;
 }
 .cabinet-role-badge {
   font-size: 0.71rem;
@@ -7369,7 +7450,7 @@ body.dark-mode .cabinet-role-user {
   color: #e2e8f0;
 }
 .cabinet-user-email {
-  font-size: 0.78rem;
+  font-size: 0.79rem;
   color: var(--text-muted, #64748b);
   word-break: break-all;
 }
@@ -9054,6 +9135,7 @@ body.dark-mode .bm-cubes-counter-val {
   color: #f1f5f9;
 }
 .bm-daily-actions-counter {
+  position: relative;
   display: inline-flex;
   flex-direction: column;
   align-items: center;
@@ -9077,6 +9159,24 @@ body.dark-mode .bm-daily-actions-counter {
 body.dark-mode .bm-top-user-row:hover .bm-daily-actions-counter {
   background: rgba(59, 130, 246, 0.16);
   border-color: rgba(96, 165, 250, 0.4);
+}
+.bm-daily-actions-counter.is-actions-critical,
+.bm-top-user-row:hover .bm-daily-actions-counter.is-actions-critical {
+  background: rgba(239, 68, 68, 0.12);
+  border-color: rgba(239, 68, 68, 0.42);
+}
+.bm-daily-actions-counter.is-actions-critical .bm-actions-counter-label,
+.bm-daily-actions-counter.is-actions-critical .bm-actions-counter-val {
+  color: #dc2626;
+}
+body.dark-mode .bm-daily-actions-counter.is-actions-critical,
+body.dark-mode .bm-top-user-row:hover .bm-daily-actions-counter.is-actions-critical {
+  background: rgba(239, 68, 68, 0.22);
+  border-color: rgba(248, 113, 113, 0.5);
+}
+body.dark-mode .bm-daily-actions-counter.is-actions-critical .bm-actions-counter-label,
+body.dark-mode .bm-daily-actions-counter.is-actions-critical .bm-actions-counter-val {
+  color: #fca5a5;
 }
 .bm-actions-counter-label {
   font-size: 0.56rem;
@@ -10078,22 +10178,22 @@ body.dark-mode .bm-user-strip:hover {
   flex: 1;
 }
 .bm-user-strip-avatar {
-  width: 22px;
-  height: 22px;
+  width: 28px;
+  height: 28px;
   border-radius: 50%;
   object-fit: cover;
   flex-shrink: 0;
-  border: 1px solid rgba(0, 0, 0, 0.12);
+  border: 1.5px solid rgba(59, 130, 246, 0.4);
 }
 .bm-user-strip-guest,
 .bm-user-strip-placeholder {
-  width: 22px;
-  height: 22px;
+  width: 28px;
+  height: 28px;
   border-radius: 50%;
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 1.1rem;
+  font-size: 1.35rem;
   color: #64748b;
   flex-shrink: 0;
 }
@@ -10171,7 +10271,7 @@ body.dark-mode .bm-user-points-badge {
   content: '';
   position: absolute;
   top: -3px;
-  right: -3px;
+  left: -3px;
   width: 7px;
   height: 7px;
   border-radius: 50%;
@@ -10193,6 +10293,7 @@ body.dark-mode .cabinet-points-badge.is-roll-ready::after {
 }
 
 .cabinet-actions-badge {
+  position: relative;
   font-size: 0.71rem;
   font-weight: 700;
   background: rgba(147, 51, 234, 0.1);
@@ -10204,11 +10305,22 @@ body.dark-mode .cabinet-points-badge.is-roll-ready::after {
   display: inline-flex;
   align-items: center;
   gap: 4px;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
 }
 body.dark-mode .cabinet-actions-badge {
   background: rgba(168, 85, 247, 0.16);
   color: #c084fc;
   border-color: rgba(192, 132, 252, 0.35);
+}
+.cabinet-actions-badge.is-actions-critical {
+  background: rgba(239, 68, 68, 0.12);
+  color: #dc2626;
+  border-color: rgba(239, 68, 68, 0.42);
+}
+body.dark-mode .cabinet-actions-badge.is-actions-critical {
+  background: rgba(239, 68, 68, 0.22);
+  color: #fca5a5;
+  border-color: rgba(248, 113, 113, 0.5);
 }
 
 .cabinet-avatar-guest {
@@ -10220,7 +10332,7 @@ body.dark-mode .cabinet-actions-badge {
   color: #64748b;
 }
 
-/* Обгортки аватарок з індикатором статусу дій (вгорі ліворуч) */
+/* Обгортки аватарок та індикатор статусу дій на бейджах (вгорі ліворуч) */
 .cabinet-avatar-lg-wrap,
 .bm-avatar-with-status {
   position: relative;
@@ -10230,25 +10342,22 @@ body.dark-mode .cabinet-actions-badge {
 
 .user-action-status-dot {
   position: absolute;
-  top: -1px;
-  left: -1px;
-  width: 9px;
-  height: 9px;
+  top: -3px;
+  left: -3px;
+  width: 7px;
+  height: 7px;
   border-radius: 50%;
   border: 1.5px solid #ffffff;
   z-index: 4;
-  cursor: help;
-  pointer-events: auto;
+  pointer-events: none;
 }
 body.dark-mode .user-action-status-dot {
   border-color: #0f172a;
 }
 
-/* Зелена пульсуюча точка (дії є в наявності) */
+/* Зелена крапка прихована в штатному режимі; показується лише червоне попередження при вичерпанні ліміту */
 .user-action-status-dot.dot-limit-active {
-  background-color: #10b981;
-  box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.7);
-  animation: userDotPulseGreen 2s infinite cubic-bezier(0.4, 0, 0.6, 1);
+  display: none;
 }
 
 @keyframes userDotPulseGreen {
@@ -21585,7 +21694,7 @@ body.dark-mode .admin-grant-amount {
   content: '';
   position: absolute;
   top: -3px;
-  right: -3px;
+  left: -3px;
   width: 7px;
   height: 7px;
   border-radius: 50%;
@@ -22425,23 +22534,36 @@ body.dark-mode .level-row-state.is-locked {
   animation: userDotPulseGreen 2s infinite cubic-bezier(0.4, 0, 0.6, 1);
   pointer-events: none;
 }
-.bm-status-ready-chip {
-  font-size: 0.66rem;
-  font-weight: 800;
-  padding: 1px 6px;
-  border-radius: 9999px;
-  background: rgba(16, 185, 129, 0.14);
-  color: #047857;
-  border: 1px solid rgba(16, 185, 129, 0.35);
+.bm-avatar-upgrade-badge {
+  position: absolute;
+  bottom: -2px;
+  right: -4px;
+  background: transparent;
+  border: none;
+  color: #10b981;
   display: inline-flex;
   align-items: center;
-  gap: 3px;
-  white-space: nowrap;
+  justify-content: center;
+  font-size: 0.72rem;
+  line-height: 1;
+  z-index: 5;
+  pointer-events: none;
+  filter: drop-shadow(0 0 2px rgba(255, 255, 255, 0.95));
+  animation: bmArrowPulseGreen 1.7s infinite ease-in-out;
 }
-body.dark-mode .bm-status-ready-chip {
-  background: rgba(16, 185, 129, 0.22);
-  color: #6ee7b7;
-  border-color: rgba(52, 211, 153, 0.42);
+body.dark-mode .bm-avatar-upgrade-badge {
+  color: #34d399;
+  filter: drop-shadow(0 0 2px rgba(15, 23, 42, 0.95));
+}
+@keyframes bmArrowPulseGreen {
+  0%, 100% {
+    transform: translateY(0) scale(1);
+    opacity: 0.85;
+  }
+  50% {
+    transform: translateY(-2px) scale(1.22);
+    opacity: 1;
+  }
 }
 
 /* Банер готовності нового статусу на Дашборді */
