@@ -5469,6 +5469,7 @@ async function saveOrderToFirestore(orderData) {
     }
     await firebaseDb.collection('orders').doc(cleanId).set(docPayload, { merge: true });
     if (typeof invalidateAdminOrdersCache === 'function') invalidateAdminOrdersCache();
+    if (typeof invalidateUserOrdersCache === 'function') invalidateUserOrdersCache();
     console.log("Замовлення збережено у Firestore:", cleanId);
   } catch (err) {
     console.warn("Не вдалося записати замовлення в Firestore:", err);
@@ -5568,6 +5569,17 @@ function openUserCabinetModal(tab) {
       if (e.target === backdrop) closeUserCabinetModal();
     });
     backdrop.querySelector('#cabinetCloseBtn').addEventListener('click', closeUserCabinetModal);
+    if (!window._cabinetEscListenerBound) {
+      window._cabinetEscListenerBound = true;
+      document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape') {
+          const cabBackdrop = document.getElementById('userCabinetBackdrop');
+          if (cabBackdrop && cabBackdrop.classList.contains('show')) {
+            closeUserCabinetModal();
+          }
+        }
+      });
+    }
   }
 
   if (tab) {
@@ -5587,6 +5599,10 @@ function openUserCabinetModal(tab) {
 }
 
 function closeUserCabinetModal() {
+  if (cabinetDropdownDocClickHandler) {
+    document.removeEventListener('click', cabinetDropdownDocClickHandler);
+    cabinetDropdownDocClickHandler = null;
+  }
   const backdrop = document.getElementById('userCabinetBackdrop');
   if (backdrop) {
     backdrop.style.display = 'none';
@@ -5820,7 +5836,7 @@ const adminEmailLookupCache = new Map();
 const USER_DOC_SYNC_AT_PREFIX = 'topz_user_doc_sync_at_';
 const USER_DOC_SYNC_TTL_MS = 15 * 60 * 1000;
 const GRANTS_CHECK_AT_PREFIX = 'topz_grants_check_at_';
-const GRANTS_CHECK_TTL_MS = 30 * 60 * 1000;
+const GRANTS_CHECK_TTL_MS = 6 * 60 * 60 * 1000;
 const TREASURY_PUBLIC_CACHE_KEY = 'topz_treasury_public_cache_v1';
 const TREASURY_PUBLIC_CACHE_TTL_MS = 5 * 60 * 1000;
 const TREASURY_FEED_INITIAL_LIMIT = 5;
@@ -5828,6 +5844,9 @@ const TREASURY_FEED_EXPANDED_LIMIT = 15;
 const ADMIN_TREASURY_CACHE_TTL_MS = 3 * 60 * 1000;
 const ADMIN_ORDERS_CACHE_TTL_MS = 3 * 60 * 1000;
 const ADMIN_ORDERS_FETCH_LIMIT = 25;
+const USER_ORDERS_CACHE_TTL_MS = 5 * 60 * 1000;
+const USER_ORDERS_REFRESH_COOLDOWN_MS = 60 * 1000;
+let cabinetDropdownDocClickHandler = null;
 let currentLeaderboardMode = 'year';
 let treasuryModalFeedState = {
   expanded: false,
@@ -5851,6 +5870,11 @@ let adminOrdersCache = {
   orders: [],
   lastDoc: null,
   hasMore: false
+};
+let userOrdersCache = {
+  fetchedAt: 0,
+  uid: '',
+  orders: []
 };
 let leaderboardCache = {
   snapshot: null,
@@ -5943,6 +5967,12 @@ function invalidateAdminOrdersCache() {
   adminOrdersCache.orders = [];
   adminOrdersCache.lastDoc = null;
   adminOrdersCache.hasMore = false;
+}
+
+function invalidateUserOrdersCache() {
+  userOrdersCache.fetchedAt = 0;
+  userOrdersCache.uid = '';
+  userOrdersCache.orders = [];
 }
 
 function markUserDocSyncedNow(uid) {
@@ -8578,58 +8608,76 @@ function renderUserCabinetContent() {
     : 'year';
   const rankInfo = computeUserLeaderboardHeaderRank(activeLbSort);
 
-  // Перелік розділів кабінету: Дашборд завжди перший та активний за замовчуванням
+  // Перелік розділів кабінету (згрупований за змістом у 2 колонки): Дашборд завжди перший
   const cabinetTabsList = [
     {
       id: 'dashboard',
+      col: 1,
+      group: 'Головне',
       name: 'Дашборд',
       icon: '<i class="fas fa-tachometer-alt text-primary"></i>',
       desc: 'Загальний огляд, куби, статистика та швидкі дії'
     },
     {
+      id: 'bookmarks',
+      col: 1,
+      group: 'Головне',
+      name: 'Мої закладки',
+      icon: '<i class="fas fa-star text-warning"></i>',
+      desc: 'Хмарні персональні сайти та швидкі посилання'
+    },
+    {
       id: 'levels',
+      col: 1,
+      group: 'Прогрес і спільнота',
       name: `Рівні (1-${MAX_USER_EXPERIENCE_LEVEL}) та статуси`,
       icon: '<i class="fas fa-medal text-warning"></i>',
       desc: `Шкала досвіду (1-${MAX_USER_EXPERIENCE_LEVEL}) і ${USER_LEVELS_CONFIG.length} віхових статусів`
     },
     {
       id: 'leaderboard',
+      col: 1,
+      group: 'Прогрес і спільнота',
       name: 'Рейтинг активності',
       icon: '<i class="fas fa-trophy text-warning"></i>',
       desc: 'ТОП за поточний рік та за весь час'
     },
     {
       id: 'treasury',
+      col: 1,
+      group: 'Прогрес і спільнота',
       name: 'Скарбниця і промокоди',
       icon: '<i class="fas fa-landmark text-warning"></i>',
       desc: `Активація промокодів, фонд ${TREASURY_ANNUAL_LIMIT.toLocaleString('uk-UA')} кубів/рік та реєстр`
     },
     {
-      id: 'hints',
-      name: 'Корисні підказки та інструкції',
-      icon: '<i class="fas fa-lightbulb text-warning"></i>',
-      desc: 'Корисні поради, сортування та інструкції щодо закладок'
-    },
-    {
-      id: 'settings',
-      name: 'Налаштування',
-      icon: '<i class="fas fa-cog text-secondary"></i>',
-      desc: 'Персональні дані, контакти та налаштування акаунта'
-    },
-    {
       id: 'orders',
+      col: 2,
+      group: 'Сервіс і довідка',
       name: 'Мої замовлення реклами',
       icon: '<i class="fas fa-bullhorn text-success"></i>',
       desc: 'Контроль статусів, терміни розміщення та управління'
     },
     {
-      id: 'bookmarks',
-      name: 'Мої закладки',
-      icon: '<i class="fas fa-star text-warning"></i>',
-      desc: 'Хмарні персональні сайти та швидкі посилання'
+      id: 'settings',
+      col: 2,
+      group: 'Сервіс і довідка',
+      name: 'Налаштування',
+      icon: '<i class="fas fa-cog text-secondary"></i>',
+      desc: 'Персональні дані, контакти та налаштування акаунта'
+    },
+    {
+      id: 'hints',
+      col: 2,
+      group: 'Сервіс і довідка',
+      name: 'Корисні підказки та інструкції',
+      icon: '<i class="fas fa-lightbulb text-warning"></i>',
+      desc: 'Корисні поради, сортування та інструкції щодо закладок'
     },
     ...(isAdmin ? [{
       id: 'admin',
+      col: 2,
+      group: 'Адміністрування',
       name: 'Адмін-панель',
       icon: '<i class="fas fa-crown text-warning"></i>',
       desc: 'Замовлення реклами, скарбниця 10 000 кубів та промокоди'
@@ -8755,16 +8803,33 @@ function renderUserCabinetContent() {
           <button type="button" class="cabinet-menu-dropdown-close" id="btnCabinetCloseDropdown" aria-label="Закрити меню">&times;</button>
         </div>
         <div class="cabinet-menu-dropdown-items">
-          ${cabinetTabsList.map(tab => `
-            <button type="button" class="cabinet-menu-dropdown-item ${currentCabinetTab === tab.id ? 'active' : ''} ${tab.id === 'admin' ? 'admin-ctrl-accent' : ''}" data-tab="${tab.id}">
-              <div class="cabinet-dropdown-item-header">
-                <span class="cabinet-dropdown-item-icon">${tab.icon}</span>
-                <span class="cabinet-dropdown-item-title">${tab.name}</span>
-                ${currentCabinetTab === tab.id ? '<span class="cabinet-dropdown-item-check"><i class="fas fa-check"></i></span>' : ''}
-              </div>
-              <div class="cabinet-dropdown-item-desc">${tab.desc}</div>
-            </button>
-          `).join('')}
+          ${(() => {
+            const renderColumn = (colNum) => {
+              const items = cabinetTabsList.filter(t => t.col === colNum);
+              let lastGroup = '';
+              return items.map((tab, idx) => {
+                const groupHeader = tab.group && tab.group !== lastGroup
+                  ? `<div class="cabinet-menu-group-label ${idx > 0 ? 'has-sep' : ''}">${tab.group}</div>`
+                  : '';
+                lastGroup = tab.group || lastGroup;
+                return `
+                  ${groupHeader}
+                  <button type="button" class="cabinet-menu-dropdown-item ${currentCabinetTab === tab.id ? 'active' : ''} ${tab.id === 'admin' ? 'admin-ctrl-accent' : ''}" data-tab="${tab.id}">
+                    <div class="cabinet-dropdown-item-header">
+                      <span class="cabinet-dropdown-item-icon">${tab.icon}</span>
+                      <span class="cabinet-dropdown-item-title">${tab.name}</span>
+                      ${currentCabinetTab === tab.id ? '<span class="cabinet-dropdown-item-check"><i class="fas fa-check"></i></span>' : ''}
+                    </div>
+                    <div class="cabinet-dropdown-item-desc">${tab.desc}</div>
+                  </button>
+                `;
+              }).join('');
+            };
+            return `
+              <div class="cabinet-menu-col cabinet-menu-col-primary">${renderColumn(1)}</div>
+              <div class="cabinet-menu-col cabinet-menu-col-secondary">${renderColumn(2)}</div>
+            `;
+          })()}
         </div>
       </div>
     </div>
@@ -8896,15 +8961,23 @@ function renderUserCabinetContent() {
     };
   });
 
-  const onBodyClick = (e) => {
-    if (dropdown && dropdown.style.display === 'block' && !dropdown.contains(e.target) && !pickerBtn.contains(e.target) && !tabIndicator.contains(e.target)) {
+  if (cabinetDropdownDocClickHandler) {
+    document.removeEventListener('click', cabinetDropdownDocClickHandler);
+    cabinetDropdownDocClickHandler = null;
+  }
+  cabinetDropdownDocClickHandler = (e) => {
+    if (!dropdown || !document.body.contains(dropdown)) {
+      if (cabinetDropdownDocClickHandler) {
+        document.removeEventListener('click', cabinetDropdownDocClickHandler);
+        cabinetDropdownDocClickHandler = null;
+      }
+      return;
+    }
+    if (dropdown.style.display === 'block' && !dropdown.contains(e.target) && (!pickerBtn || !pickerBtn.contains(e.target)) && (!tabIndicator || !tabIndicator.contains(e.target))) {
       toggleDropdown(false);
-      document.removeEventListener('click', onBodyClick);
     }
   };
-  setTimeout(() => {
-    document.addEventListener('click', onBodyClick);
-  }, 10);
+  document.addEventListener('click', cabinetDropdownDocClickHandler);
 
   // Завантаження вмісту обраної вкладки
   if (currentCabinetTab === 'dashboard') {
@@ -9153,7 +9226,7 @@ function renderDashboardTab() {
           </button>
 
           ${currentUser ? '' : `
-            <button type="button" class="cabinet-dash-action-btn action-cubes is-roll-ready" id="btnDashLoginCubes">
+            <button type="button" class="cabinet-dash-action-btn action-cubes is-roll-ready is-guest-span" id="btnDashLoginCubes">
               <div class="action-btn-icon"><i class="fas fa-cubes"></i></div>
               <div class="action-btn-text">
                 <span class="action-btn-title">Отримати +10 кубів</span>
@@ -9161,30 +9234,6 @@ function renderDashboardTab() {
               </div>
             </button>
           `}
-
-          <button type="button" class="cabinet-dash-action-btn action-leaderboard" id="btnDashOpenLeaderboard">
-            <div class="action-btn-icon"><i class="fas fa-trophy"></i></div>
-            <div class="action-btn-text">
-              <span class="action-btn-title">Рейтинг активності</span>
-              <span class="action-btn-sub">ТОП за рік та за весь час</span>
-            </div>
-          </button>
-
-          <button type="button" class="cabinet-dash-action-btn action-settings" id="btnDashOpenSettings">
-            <div class="action-btn-icon" style="background: rgba(100, 116, 139, 0.12); color: #475569;"><i class="fas fa-cog"></i></div>
-            <div class="action-btn-text">
-              <span class="action-btn-title">Налаштування</span>
-              <span class="action-btn-sub">Контакти, Telegram та дані</span>
-            </div>
-          </button>
-
-          <button type="button" class="cabinet-dash-action-btn action-hints" id="btnDashOpenHints">
-            <div class="action-btn-icon"><i class="fas fa-lightbulb"></i></div>
-            <div class="action-btn-text">
-              <span class="action-btn-title">Підказки</span>
-              <span class="action-btn-sub">Куби, свята та сортування</span>
-            </div>
-          </button>
 
           <button type="button" class="cabinet-dash-action-btn action-ad" id="btnDashOrderAd">
             <div class="action-btn-icon"><i class="fas fa-bullhorn"></i></div>
@@ -9381,30 +9430,6 @@ function renderDashboardTab() {
   if (dashTreasuryBtn) {
     dashTreasuryBtn.onclick = () => {
       currentCabinetTab = 'treasury';
-      renderUserCabinetContent();
-    };
-  }
-
-  const dashLeaderboardBtn = container.querySelector('#btnDashOpenLeaderboard');
-  if (dashLeaderboardBtn) {
-    dashLeaderboardBtn.onclick = () => {
-      currentCabinetTab = 'leaderboard';
-      renderUserCabinetContent();
-    };
-  }
-
-  const settingsBtn = container.querySelector('#btnDashOpenSettings');
-  if (settingsBtn) {
-    settingsBtn.onclick = () => {
-      currentCabinetTab = 'settings';
-      renderUserCabinetContent();
-    };
-  }
-
-  const hintsBtn = container.querySelector('#btnDashOpenHints');
-  if (hintsBtn) {
-    hintsBtn.onclick = () => {
-      currentCabinetTab = 'hints';
       renderUserCabinetContent();
     };
   }
@@ -10554,8 +10579,8 @@ function renderHintsTab() {
   }
 }
 
-// 1. Вкладка: Мої замовлення
-async function renderUserOrdersTab() {
+// 1. Вкладка: Мої замовлення (із сесійним кешем і кнопкою оновлення)
+async function renderUserOrdersTab(forceRefresh = false) {
   const container = document.getElementById('cabinetTabContent');
   if (!container) return;
 
@@ -10584,18 +10609,44 @@ async function renderUserOrdersTab() {
   }
 
   try {
-    // Запит замовлень за email
-    const snap = await firebaseDb.collection('orders')
-      .where('userEmail', '==', currentUser.email)
-      .get();
+    const now = Date.now();
+    const hasWarmUserOrdersCache = !forceRefresh
+      && userOrdersCache.uid === currentUser.uid
+      && userOrdersCache.fetchedAt > 0
+      && (now - userOrdersCache.fetchedAt < USER_ORDERS_CACHE_TTL_MS);
 
     let orders = [];
-    snap.forEach(doc => {
-      orders.push(doc.data());
-    });
+    if (hasWarmUserOrdersCache) {
+      orders = [...userOrdersCache.orders];
+    } else {
+      const snap = await firebaseDb.collection('orders')
+        .where('userEmail', '==', currentUser.email)
+        .get();
+      if (!document.body.contains(container) || currentCabinetTab !== 'orders') return;
 
-    // Сортування за датою (нові зверху)
-    orders.sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0));
+      snap.forEach(doc => {
+        orders.push(doc.data());
+      });
+      orders.sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0));
+      userOrdersCache = {
+        fetchedAt: Date.now(),
+        uid: currentUser.uid,
+        orders: [...orders]
+      };
+    }
+
+    const bindUserOrdersRefresh = () => {
+      const refBtn = container.querySelector('#btnUserOrdersRefresh');
+      if (!refBtn) return;
+      refBtn.onclick = () => {
+        const elapsedMs = Date.now() - (Number(userOrdersCache.fetchedAt) || 0);
+        if (userOrdersCache.fetchedAt > 0 && elapsedMs >= 0 && elapsedMs < USER_ORDERS_REFRESH_COOLDOWN_MS) {
+          showQuickToast(`Замовлення щойно оновлювалися. Повторити можна за ${formatCooldownRemaining(USER_ORDERS_REFRESH_COOLDOWN_MS - elapsedMs)}`, 'info');
+          return;
+        }
+        renderUserOrdersTab(true);
+      };
+    };
 
     if (orders.length === 0) {
       container.innerHTML = `
@@ -10605,9 +10656,14 @@ async function renderUserOrdersTab() {
           <p class="cabinet-empty-desc text-muted">
             Ви можете оформити розміщення свого сайту у тематичних картках або партнерських блоках каталогу.
           </p>
-          <button type="button" class="btn btn-primary font-weight-bold cabinet-empty-btn" id="btnCabinetNewAd">
-            <i class="fas fa-plus-circle me-1"></i> Оформити розміщення
-          </button>
+          <div class="d-flex justify-content-center align-items-center gap-2 flex-wrap">
+            <button type="button" class="btn btn-primary font-weight-bold cabinet-empty-btn" id="btnCabinetNewAd">
+              <i class="fas fa-plus-circle me-1"></i> Оформити розміщення
+            </button>
+            <button type="button" class="btn btn-sm btn-outline-secondary db-op-accent" id="btnUserOrdersRefresh" title="Оновити список із бази" data-db-ops="1-10||1 хв.|Перечитує ваші замовлення реклами з бази даних.">
+              <i class="fas fa-sync-alt"></i> Оновити
+            </button>
+          </div>
         </div>
       `;
       const newAdBtn = document.getElementById('btnCabinetNewAd');
@@ -10617,15 +10673,21 @@ async function renderUserOrdersTab() {
           openAdOrderModal();
         };
       }
+      bindUserOrdersRefresh();
       return;
     }
 
     let html = `
-      <div class="d-flex align-items-center justify-content-between mb-3">
+      <div class="d-flex align-items-center justify-content-between mb-3 gap-2 flex-wrap">
         <h6 class="font-weight-bold mb-0">Ваші замовлення (${orders.length}):</h6>
-        <button type="button" class="btn btn-sm btn-outline-primary" id="btnCabinetNewAdTop">
-          <i class="fas fa-plus"></i> Нове замовлення
-        </button>
+        <div class="d-flex align-items-center gap-2">
+          <button type="button" class="btn btn-sm btn-outline-secondary db-op-accent" id="btnUserOrdersRefresh" title="Оновити список із бази" data-db-ops="1-10||1 хв.|Перечитує ваші замовлення реклами з бази даних.">
+            <i class="fas fa-sync-alt"></i> Оновити
+          </button>
+          <button type="button" class="btn btn-sm btn-outline-primary" id="btnCabinetNewAdTop">
+            <i class="fas fa-plus"></i> Нове замовлення
+          </button>
+        </div>
       </div>
       <div class="cabinet-orders-list">
     `;
@@ -10656,7 +10718,7 @@ async function renderUserOrdersTab() {
             ${statusPill}
           </div>
           <div class="cabinet-order-details">
-            <div class="cabinet-order-row"><strong>Ресурс:</strong> ${safeSiteName} — <a href="${escapeHtml(safeSiteUrl)}" target="_blank" rel="noopener noreferrer" class="text-primary font-weight-bold">${safeSiteUrlText} <i class="fas fa-external-link-alt" style="font-size:0.7rem;"></i></a></div>
+            <div class="cabinet-order-row"><strong>Ресурс:</strong> ${safeSiteName} - <a href="${escapeHtml(safeSiteUrl)}" target="_blank" rel="noopener noreferrer" class="text-primary font-weight-bold">${safeSiteUrlText} <i class="fas fa-external-link-alt" style="font-size:0.7rem;"></i></a></div>
             ${placementsListHtml ? `<div class="cabinet-order-row"><strong>Локації:</strong><br><span class="text-muted small">${placementsListHtml}</span></div>` : ''}
             <div class="cabinet-order-row mt-1">
               <strong>Сума:</strong> <span class="text-primary font-weight-bold">${safeUah} грн</span> (~ $${safeUsdt} USDT)
@@ -10682,6 +10744,8 @@ async function renderUserOrdersTab() {
       copyBtn.onclick = () => copyOrderDetails(copyBtn.getAttribute('data-copy-order-id') || '', copyBtn);
     });
 
+    bindUserOrdersRefresh();
+
     const newAdTopBtn = document.getElementById('btnCabinetNewAdTop');
     if (newAdTopBtn) {
       newAdTopBtn.onclick = () => {
@@ -10694,10 +10758,10 @@ async function renderUserOrdersTab() {
   }
 }
 
-// 2. Вкладка: Мої закладки (Хмарна синхронізація)
+// 2. Вкладка: Мої закладки (Хмарна та локальна синхронізація)
 async function renderUserBookmarksTab() {
   const container = document.getElementById('cabinetTabContent');
-  if (!container || !currentUser) return;
+  if (!container) return;
 
   const cardsCount = (userBookmarkCards && userBookmarkCards.length) ? userBookmarkCards.length : 1;
   const bookmarksCount = (userBookmarksList && userBookmarksList.length) ? userBookmarksList.length : 0;
@@ -10731,13 +10795,25 @@ async function renderUserBookmarksTab() {
       <div style="font-size: 1.9rem; margin-bottom: 6px;">❤️</div>
       <h6 class="font-weight-bold text-danger mb-1" style="font-size: 0.98rem;">Окремий розділ «Мої Закладки»</h6>
       <p class="text-muted small mb-2" style="max-width: 420px; margin-left: auto; margin-right: auto; line-height: 1.35; font-size: 0.78rem;">
-        Зручно додавайте улюблені сайти, здійснюйте швидкий пошук та керуйте персональними посиланнями на окремій повноформатній сторінці.
+        ${currentUser
+          ? 'Зручно додавайте улюблені сайти, здійснюйте швидкий пошук та керуйте персональними посиланнями на окремій повноформатній сторінці.'
+          : 'Зараз ваші папки й сайти зберігаються локально в цьому браузері. Відкрийте сторінку закладок або увійдіть через Google для хмарної синхронізації на всіх пристроях.'}
       </p>
-      <a href="./bookmarks.html" class="btn btn-danger font-weight-bold px-3 py-1 text-decoration-none" style="border-radius: 8px; font-size: 0.84rem; display: inline-block;" onclick="closeUserCabinetModal()">
-        Відкрити «❤️ Закладки» ↗
-      </a>
+      <div class="d-flex justify-content-center align-items-center gap-2 flex-wrap">
+        <a href="./bookmarks.html" class="btn btn-danger font-weight-bold px-3 py-1 text-decoration-none" style="border-radius: 8px; font-size: 0.84rem; display: inline-block;" onclick="closeUserCabinetModal()">
+          Відкрити «❤️ Закладки» ↗
+        </a>
+        ${currentUser ? '' : `
+          <button type="button" class="btn btn-sm btn-outline-primary font-weight-bold" id="btnTabBookmarksLogin" style="border-radius: 8px;">
+            <i class="fab fa-google me-1"></i> Увійти для синхронізації
+          </button>
+        `}
+      </div>
     </div>
   `;
+
+  const loginBtn = container.querySelector('#btnTabBookmarksLogin');
+  if (loginBtn) loginBtn.onclick = loginWithGoogle;
 }
 
 async function addUserBookmark() {
@@ -14666,6 +14742,7 @@ window.changeOrderStatus = async function(orderId, newStatus) {
     };
     patchItem(adminOrdersList);
     patchItem(adminOrdersCache.orders);
+    if (typeof invalidateUserOrdersCache === 'function') invalidateUserOrdersCache();
     renderAdminOrdersTab(false);
   } catch (err) {
     showQuickToast("Помилка оновлення статусу: " + err.message, "error");
@@ -14826,6 +14903,7 @@ function renderAdOrderClaimWrap(orderId) {
               userName: currentUser.displayName || '',
               userPhoto: currentUser.photoURL || null
             });
+            if (typeof invalidateUserOrdersCache === 'function') invalidateUserOrdersCache();
             renderAdOrderClaimWrap(orderId);
           } catch (e) {
             console.warn("Помилка прив'язки замовлення:", e);
