@@ -20166,7 +20166,7 @@ body.dark-mode .pulse-w2-temp-actual {
   font-size: 0.64rem;
   font-weight: 400;
   opacity: var(--pulse-feels-opacity);
-  animation: pulseFeelsBreath 6.5s ease-in-out infinite;
+  animation: pulseFeelsBreath 5.2s ease-in-out infinite;
   will-change: opacity;
 }
 body.dark-mode .pulse-w2-temp-feels {
@@ -20177,10 +20177,10 @@ body.dark-mode .pulse-w2-temp-feels.is-feels-inline-breath {
   color: #94a3b8;
 }
 @keyframes pulseFeelsBreath {
-  0%, 62%, 95%, 100% {
+  0%, 54%, 96%, 100% {
     opacity: var(--pulse-feels-opacity, 0.66);
   }
-  76%, 82% {
+  72%, 79% {
     opacity: 0.06;
   }
 }
