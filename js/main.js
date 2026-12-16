@@ -8065,7 +8065,7 @@ async function performSectionCubeRoll(pageKey, cardEl) {
       : `<div class="custom-toast-title">${pageKey === 'index' ? 'Куб дня на Головній!' : 'Бонусний куб!'}</div><div class="custom-toast-sub">Додано +1 куб до вашого балансу!</div>${completeLineHtml}`;
 
     showQuickToast(toastMsgHtml, 'success', {
-      duration: 30000,
+      duration: 10000,
       closeable: true,
       showProgress: true,
       leftSubText: `(${foundCount}/${totalDailySpots})`
