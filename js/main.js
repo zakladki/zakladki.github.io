@@ -1460,6 +1460,24 @@ function initSeoSpoilerAutoScroll() {
 // ==========================================================================
 const SITE_ANNOUNCEMENTS = [
   {
+    id: "notice_leaderboard_threshold_100_2028",
+    type: "user", // "user" (синій) або "tech" (бурштиновий)
+    title: "💡 Підвищення порогу рейтингу до 100 кубів із 2028 року",
+    text: `З <strong>1 січня 2028 року</strong> мінімальний поріг для потрапляння в статистику та публічну таблицю <strong>«Рейтингу активності»</strong> зросте з <strong>50</strong> до <strong>100 кубів</strong> (орієнтовна норма одного місяця активності на сайті).
+<br><br>
+<ul style="margin: 4px 0 10px 18px; padding: 0; line-height: 1.55;">
+  <li><strong>Усі ваші накопичення збережуться:</strong> баланс кубів, рівень досвіду та відкриті статуси не змінюються - оновлюється лише мінімальна планка входу в рейтинг.</li>
+  <li><strong>Як устигнути до переходу:</strong> заходьте на сайт раз на кілька днів, кидайте щоденний кубик та збирайте знахідки між картками каталогу.</li>
+</ul>
+<div style="margin-top: 8px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center;">
+  <button type="button" class="btn btn-outline-primary btn-sm font-weight-bold" onclick="closeAnnouncementsModal(); openUserCabinetModal('leaderboard');" style="border-radius: 8px; display: inline-flex; align-items: center; gap: 6px; padding: 5px 12px;">
+    <i class="fas fa-trophy text-warning"></i> Відкрити «Рейтинг активності»
+  </button>
+</div>`,
+    startDate: "2027-09-01",
+    endDate: "2028-01-01" // До 2028-01-01 включно
+  },
+  {
     id: "notice_user_cabinet_bookmarks_2026",
     type: "user", // "user" (синій) або "tech" (бурштиновий)
     title: "⭐ Особистий Кабінет та Персональні Закладки",
@@ -1504,11 +1522,12 @@ const SITE_ANNOUNCEMENTS = [
 // Допоміжна функція: розрахунок та перевірка актуальності оголошення
 function getAnnouncementExpiryInfo(announcement) {
   const now = new Date();
-  const start = new Date(announcement.startDate + "T00:00:00");
-  
+  const start = announcement && announcement.startDate ? new Date(announcement.startDate + "T00:00:00") : null;
+  const hasStarted = !start || Number.isNaN(start.getTime()) ? true : now >= start;
+
   if (announcement.endDate === "unlimited" || !announcement.endDate) {
     return {
-      isActive: true,
+      isActive: hasStarted,
       expiryLabel: "Термін дії: необмежений",
       isUnlimited: true,
       endDateObj: new Date("2099-12-31T23:59:59")
@@ -1517,13 +1536,14 @@ function getAnnouncementExpiryInfo(announcement) {
 
   let end;
   if (announcement.endDate === "default" || announcement.endDate === "10days") {
-    end = new Date(start.getTime() + (10 * 24 * 60 * 60 * 1000));
+    const baseStart = start && !Number.isNaN(start.getTime()) ? start : now;
+    end = new Date(baseStart.getTime() + (10 * 24 * 60 * 60 * 1000));
     end.setHours(23, 59, 59, 999);
   } else {
     end = new Date(announcement.endDate + "T23:59:59");
   }
 
-  const isActive = now <= end;
+  const isActive = hasStarted && now <= end;
   const formattedEndDate = end.toISOString().split("T")[0];
 
   return {
