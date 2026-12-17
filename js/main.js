@@ -6293,7 +6293,7 @@ function checkAndNotifyLevelStatusProgress() {
       const prevExp = Number(prevExpRaw) || 1;
       if (state.expInfo.expLevel > prevExp) {
         localStorage.setItem(seenExpKey, String(state.expInfo.expLevel));
-        levelUpMsg = `Новий рівень досвіду: Рівень ${state.expInfo.expLevel}/${MAX_USER_EXPERIENCE_LEVEL}!`;
+        levelUpMsg = `<div class="custom-toast-title">Новий рівень досвіду: Рівень ${state.expInfo.expLevel}/${MAX_USER_EXPERIENCE_LEVEL}!</div>`;
       }
     }
 
@@ -6302,7 +6302,10 @@ function checkAndNotifyLevelStatusProgress() {
       const nextIdStr = String(state.nextStatus.level);
       if (prevReadyRaw !== nextIdStr) {
         localStorage.setItem(readyStatusKey, nextIdStr);
-        statusReadyMsg = `Доступний новий статус «${state.nextStatus.name}» (Рівень ${state.nextStatus.minLevel})! Відкрийте «Особистий кабінет -> Рівні та статуси» (-${state.nextStatus.upgradeCost} куб.).`;
+        statusReadyMsg = `
+          <div class="custom-toast-title">Доступний новий статус «${escapeHtml(state.nextStatus.name)}» (Рівень ${state.nextStatus.minLevel})!</div>
+          <div class="custom-toast-sub">Відкрийте «<button type="button" class="custom-toast-inline-link" id="toastOpenLevelsBtn">Особистий кабінет -> Рівні та статуси</button>» (-${state.nextStatus.upgradeCost} куб.).</div>
+        `;
       }
     }
 
@@ -6311,7 +6314,24 @@ function checkAndNotifyLevelStatusProgress() {
       if (statusProgressNotifyTimer) clearTimeout(statusProgressNotifyTimer);
       statusProgressNotifyTimer = setTimeout(() => {
         if (currentUser && typeof showQuickToast === 'function') {
-          showQuickToast(finalMsg, 'success');
+          showQuickToast(finalMsg, 'success', {
+            duration: statusReadyMsg ? 12000 : 8000,
+            closeable: true,
+            showProgress: true
+          });
+          const openBtn = document.getElementById('toastOpenLevelsBtn');
+          if (openBtn) {
+            openBtn.onclick = () => {
+              const toast = document.getElementById('customQuickToast');
+              if (toast) {
+                clearTimeout(toast._timer);
+                toast.classList.remove('show');
+              }
+              if (typeof openUserCabinetModal === 'function') {
+                openUserCabinetModal('levels');
+              }
+            };
+          }
         }
       }, 950);
     }
