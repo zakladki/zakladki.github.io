@@ -21906,13 +21906,13 @@ const PULSE_RADIO_STATIONS = [
 
 const PULSE_YT_PLAYLISTS = [
   { id: 'websis_uabest', name: 'WebSIS · UA-Best', channelName: 'WebSIS', playlistId: 'PLkF1vM_kexQCgisbwlVnGa4zdE4gtMNxD', url: 'https://www.youtube.com/@WebSIS_music' },
-  { id: 'hitok_pop', name: 'HitOK-UA · Популярна', channelName: 'HitOK-UA', playlistId: 'PLCbt8rNMaiwHl9brI0ggRrnvir9q8kSmA', url: 'https://www.youtube.com/@music-hitok-ua' },
-  { id: 'hitok_patriot', name: 'HitOK-UA · Патріотична', channelName: 'HitOK-UA', playlistId: 'PLCbt8rNMaiwH0crotsDppzWMkODGmAl2n', url: 'https://www.youtube.com/@music-hitok-ua' },
+  { id: 'hitok_pop', name: 'HitOK.UA · Популярна', channelName: 'HitOK.UA', playlistId: 'PLCbt8rNMaiwHl9brI0ggRrnvir9q8kSmA', url: 'https://www.youtube.com/@music-hitok-ua' },
+  { id: 'hitok_patriot', name: 'HitOK.UA · Патріотична', channelName: 'HitOK.UA', playlistId: 'PLCbt8rNMaiwH0crotsDppzWMkODGmAl2n', url: 'https://www.youtube.com/@music-hitok-ua' },
   { id: 'yt_top100_ua', name: 'MG Charts · Топ-100-Україна', channelName: 'MG Charts', playlistId: 'PL4fGSI1pDJn7524WZdmWAIRc6cQ3vUzZK', url: 'https://www.youtube.com/playlist?list=PL4fGSI1pDJn7524WZdmWAIRc6cQ3vUzZK' },
-  { id: 'hitbit_electronic', name: 'Music Hit-Bit · Electronic', channelName: 'Music Hit-Bit', playlistId: 'PLGvygULOUCOq8sy0fiTYEa5BI2MZjysex', url: 'https://www.youtube.com/@music-hit-bit' },
+  { id: 'hitbit_electronic', name: 'Music Hit-Bit · BigBeat & DnB', channelName: 'Music Hit-Bit', playlistId: 'PLGvygULOUCOq8sy0fiTYEa5BI2MZjysex', url: 'https://www.youtube.com/@music-hit-bit' },
   { id: 'hitbit_dance', name: 'Music Hit-Bit · Dance', channelName: 'Music Hit-Bit', playlistId: 'PLGvygULOUCOqVKqeeTU_MTmT6O9ux4yXS', url: 'https://www.youtube.com/@music-hit-bit' },
-  { id: 'hitbit_light', name: 'Music Hit-Bit · Light', channelName: 'Music Hit-Bit', playlistId: 'PLGvygULOUCOr15k8v7CRnR6xJYK7af250', url: 'https://www.youtube.com/@music-hit-bit' },
-  { id: 'hitbit_retro', name: 'Music Hit-Bit · Retro', channelName: 'Music Hit-Bit', playlistId: 'PLGvygULOUCOoqlRNDEFH0u6nfGLYZLLWt', url: 'https://www.youtube.com/@music-hit-bit' }
+  { id: 'hitbit_light', name: 'Music Hit-Bit · Chill & Ambient', channelName: 'Music Hit-Bit', playlistId: 'PLGvygULOUCOr15k8v7CRnR6xJYK7af250', url: 'https://www.youtube.com/@music-hit-bit' },
+  { id: 'hitbit_retro', name: 'Music Hit-Bit · Oldschool', channelName: 'Music Hit-Bit', playlistId: 'PLGvygULOUCOoqlRNDEFH0u6nfGLYZLLWt', url: 'https://www.youtube.com/@music-hit-bit' }
 ];
 
 let pulseRadioAudioEl = null;
