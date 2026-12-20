@@ -5358,15 +5358,18 @@ function updateUserNavButton() {
     if (currentUser) {
       btn.classList.add('logged-in');
       const isAdmin = isAdminUser();
+      const activeFrameId = getUserActiveAvatarFrame(userProfileSettings);
+      const frameClass = getAvatarFrameClasses(activeFrameId);
       let avatarHtml = '';
       if (currentUser.photoURL) {
-        avatarHtml = `<img src="${currentUser.photoURL}" class="user-auth-avatar" alt="Avatar" referrerpolicy="no-referrer">`;
+        avatarHtml = `<img src="${currentUser.photoURL}" class="user-auth-avatar ${frameClass}" alt="Avatar" referrerpolicy="no-referrer">`;
       } else {
         avatarHtml = `<i class="fas fa-user-check text-success"></i>`;
       }
       const statusState = typeof getStatusUpgradeState === 'function' ? getStatusUpgradeState() : null;
       const upgradeReady = Boolean(statusState && statusState.canUpgradeNow);
       btn.classList.toggle('has-status-upgrade', upgradeReady);
+      btn.classList.toggle('has-avatar-frame-active', Boolean(activeFrameId));
       btn.innerHTML = `${avatarHtml}${upgradeReady ? '<span class="user-nav-upgrade-dot" aria-hidden="true"></span>' : ''}`;
       btn.setAttribute(
         'title',
@@ -5762,8 +5765,64 @@ const DEFAULT_USER_PROFILE_SETTINGS = {
   referralClaimSynced: false,
   referralStats: null,
   userStatusLevel: 1,
-  userStatusPurchasedAt: ''
+  userStatusPurchasedAt: '',
+  extraCardsCount: 0,
+  extraBookmarksCount: 0,
+  ownedAvatarFrames: [],
+  activeAvatarFrame: ''
 };
+
+const CUBE_SHOP_FOLDER_STEP = 1;
+const CUBE_SHOP_FOLDER_COST = 25;
+const CUBE_SHOP_MAX_EXTRA_FOLDERS = 10; // до 20 папок сумарно (10 базових + 10)
+
+const CUBE_SHOP_BOOKMARK_STEP = 25;
+const CUBE_SHOP_BOOKMARK_COST = 50;
+const CUBE_SHOP_MAX_EXTRA_BOOKMARK_PACKS = 6; // +150 сайтів -> до 250 сайтів сумарно
+
+// 5 розкішних рамок аватарки (престижні витрати, без згорання)
+const AVATAR_FRAMES_CONFIG = [
+  {
+    id: 'emerald',
+    name: 'Смарагд',
+    tierLabel: 'Коштовна',
+    cost: 300,
+    icon: 'fa-gem',
+    desc: 'Смарагдово-бірюзове сяйво'
+  },
+  {
+    id: 'sapphire',
+    name: 'Сапфір',
+    tierLabel: 'Рідкісна',
+    cost: 600,
+    icon: 'fa-snowflake',
+    desc: 'Крижаний синій відблиск'
+  },
+  {
+    id: 'amethyst',
+    name: 'Аметист',
+    tierLabel: 'Елітна',
+    cost: 1200,
+    icon: 'fa-magic',
+    desc: 'Фіолетово-пурпуровий перелив'
+  },
+  {
+    id: 'gold',
+    name: 'Золото',
+    tierLabel: 'Розкішна',
+    cost: 2500,
+    icon: 'fa-crown',
+    desc: 'Благородний золотий блиск'
+  },
+  {
+    id: 'royal',
+    name: 'Королівське сяйво',
+    tierLabel: 'Легендарна',
+    cost: 5000,
+    icon: 'fa-sun',
+    desc: 'Анімована золотаво-райдужна аура'
+  }
+];
 
 const MAX_USER_EXPERIENCE_LEVEL = 100;
 
@@ -6411,6 +6470,246 @@ async function upgradeUserStatusLevel() {
     return false;
   } finally {
     isUpgradingUserStatus = false;
+  }
+}
+
+let isCubeShopActionBusy = false;
+
+function getValidAvatarFrameIds() {
+  return AVATAR_FRAMES_CONFIG.map(f => f.id);
+}
+
+function getAvatarFrameConfig(frameId) {
+  const cleanId = String(frameId || '').trim();
+  if (!cleanId) return null;
+  return AVATAR_FRAMES_CONFIG.find(f => f.id === cleanId) || null;
+}
+
+function getUserExtraCardsCount(profileObj) {
+  const prof = profileObj && typeof profileObj === 'object' ? profileObj : userProfileSettings;
+  const raw = Math.floor(Number(prof && prof.extraCardsCount) || 0);
+  return Math.max(0, Math.min(CUBE_SHOP_MAX_EXTRA_FOLDERS, raw));
+}
+
+function getUserExtraBookmarkPacksCount(profileObj) {
+  const prof = profileObj && typeof profileObj === 'object' ? profileObj : userProfileSettings;
+  const raw = Math.floor(Number(prof && prof.extraBookmarksCount) || 0);
+  return Math.max(0, Math.min(CUBE_SHOP_MAX_EXTRA_BOOKMARK_PACKS, raw));
+}
+
+function getUserMaxCards(profileObj) {
+  return MAX_USER_CARDS + getUserExtraCardsCount(profileObj) * CUBE_SHOP_FOLDER_STEP;
+}
+
+function getUserMaxBookmarks(profileObj) {
+  return MAX_USER_BOOKMARKS + getUserExtraBookmarkPacksCount(profileObj) * CUBE_SHOP_BOOKMARK_STEP;
+}
+
+function getUserOwnedAvatarFrames(profileObj) {
+  const prof = profileObj && typeof profileObj === 'object' ? profileObj : userProfileSettings;
+  const validSet = new Set(getValidAvatarFrameIds());
+  const rawList = Array.isArray(prof && prof.ownedAvatarFrames) ? prof.ownedAvatarFrames : [];
+  const unique = [];
+  rawList.forEach(id => {
+    const clean = String(id || '').trim();
+    if (validSet.has(clean) && !unique.includes(clean)) unique.push(clean);
+  });
+  return unique;
+}
+
+function getUserActiveAvatarFrame(profileObj) {
+  const prof = profileObj && typeof profileObj === 'object' ? profileObj : userProfileSettings;
+  const owned = getUserOwnedAvatarFrames(prof);
+  const active = String((prof && prof.activeAvatarFrame) || '').trim();
+  return active && owned.includes(active) ? active : '';
+}
+
+function getAvatarFrameClasses(frameId) {
+  const cfg = getAvatarFrameConfig(frameId);
+  return cfg ? `has-avatar-frame avatar-frame-${cfg.id}` : '';
+}
+
+function renderShopLimitRedirectLink(labelText) {
+  return ` <button type="button" class="bm-inline-shop-link" onclick="closeCustomModal(); openUserCabinetModal('shop');"><i class="fas fa-store"></i> ${escapeHtml(labelText || 'Розширити в Крамниці кубів')}</button>`;
+}
+
+async function persistCubeShopProfileChanges(nextProfile, successMessage) {
+  const nowIso = new Date().toISOString();
+  userProfileSettings = {
+    ...userProfileSettings,
+    ...nextProfile,
+    updatedAt: nowIso
+  };
+  saveLocalUserProfile();
+
+  await ensureFirebaseLoaded();
+  if (firebaseDb && currentUser) {
+    await firebaseDb.collection('users').doc(currentUser.uid).set({
+      profile: userProfileSettings,
+      dailyActions: {
+        date: new Date().toISOString().slice(0, 10),
+        count: getDailyActionsCount()
+      },
+      updatedAt: nowIso
+    }, { merge: true });
+    markUserDocSyncedNow(currentUser.uid);
+  }
+
+  syncAllCubesUI();
+  updateUserNavButton();
+  syncUserLeaderboardEntry(true).catch(() => {});
+  renderBookmarksPage();
+  const cabinetBackdrop = document.getElementById('userCabinetBackdrop');
+  if (cabinetBackdrop && cabinetBackdrop.classList.contains('show')) {
+    renderUserCabinetContent();
+  }
+  if (successMessage) {
+    showQuickToast(successMessage, 'success');
+  }
+  return true;
+}
+
+async function purchaseExtraFolderSlot() {
+  if (!currentUser) {
+    showQuickToast('Увійдіть через Google, щоб купувати розширення в Крамниці кубів!', 'info');
+    loginWithGoogle();
+    return false;
+  }
+  if (isCubeShopActionBusy) return false;
+  loadCachedUserProfile();
+  const currentExtra = getUserExtraCardsCount();
+  if (currentExtra >= CUBE_SHOP_MAX_EXTRA_FOLDERS) {
+    showQuickToast(`Досягнуто максимум: ${getUserMaxCards()} папок!`, 'info');
+    return false;
+  }
+  const balance = getUserCubesBalance();
+  if (balance < CUBE_SHOP_FOLDER_COST) {
+    showQuickToast(`Недостатньо кубів: потрібно ${CUBE_SHOP_FOLDER_COST}, не вистачає ${CUBE_SHOP_FOLDER_COST - balance}.`, 'warning');
+    return false;
+  }
+  if (!checkAndIncrementDailyActionLimit()) return false;
+
+  isCubeShopActionBusy = true;
+  try {
+    const nextExtra = currentExtra + 1;
+    const nextMax = MAX_USER_CARDS + nextExtra * CUBE_SHOP_FOLDER_STEP;
+    await persistCubeShopProfileChanges({
+      cubesBalance: Math.max(0, balance - CUBE_SHOP_FOLDER_COST),
+      extraCardsCount: nextExtra
+    }, `Готово! Ліміт папок збільшено до ${nextMax} (+${CUBE_SHOP_FOLDER_STEP} папка)!`);
+    return true;
+  } catch (err) {
+    console.warn('Помилка покупки папки:', err);
+    showQuickToast('Не вдалося синхронізувати покупку з хмарою.', 'warning');
+    return false;
+  } finally {
+    isCubeShopActionBusy = false;
+  }
+}
+
+async function purchaseExtraBookmarksPack() {
+  if (!currentUser) {
+    showQuickToast('Увійдіть через Google, щоб купувати розширення в Крамниці кубів!', 'info');
+    loginWithGoogle();
+    return false;
+  }
+  if (isCubeShopActionBusy) return false;
+  loadCachedUserProfile();
+  const currentPacks = getUserExtraBookmarkPacksCount();
+  if (currentPacks >= CUBE_SHOP_MAX_EXTRA_BOOKMARK_PACKS) {
+    showQuickToast(`Досягнуто максимум: ${getUserMaxBookmarks()} сайтів!`, 'info');
+    return false;
+  }
+  const balance = getUserCubesBalance();
+  if (balance < CUBE_SHOP_BOOKMARK_COST) {
+    showQuickToast(`Недостатньо кубів: потрібно ${CUBE_SHOP_BOOKMARK_COST}, не вистачає ${CUBE_SHOP_BOOKMARK_COST - balance}.`, 'warning');
+    return false;
+  }
+  if (!checkAndIncrementDailyActionLimit()) return false;
+
+  isCubeShopActionBusy = true;
+  try {
+    const nextPacks = currentPacks + 1;
+    const nextMax = MAX_USER_BOOKMARKS + nextPacks * CUBE_SHOP_BOOKMARK_STEP;
+    await persistCubeShopProfileChanges({
+      cubesBalance: Math.max(0, balance - CUBE_SHOP_BOOKMARK_COST),
+      extraBookmarksCount: nextPacks
+    }, `Готово! Ліміт сайтів збільшено до ${nextMax} (+${CUBE_SHOP_BOOKMARK_STEP} сайтів)!`);
+    return true;
+  } catch (err) {
+    console.warn('Помилка покупки пакету сайтів:', err);
+    showQuickToast('Не вдалося синхронізувати покупку з хмарою.', 'warning');
+    return false;
+  } finally {
+    isCubeShopActionBusy = false;
+  }
+}
+
+async function purchaseAvatarFrame(frameId) {
+  if (!currentUser) {
+    showQuickToast('Увійдіть через Google, щоб придбати рамку для аватарки!', 'info');
+    loginWithGoogle();
+    return false;
+  }
+  const cfg = getAvatarFrameConfig(frameId);
+  if (!cfg) return false;
+  if (isCubeShopActionBusy) return false;
+  loadCachedUserProfile();
+  const owned = getUserOwnedAvatarFrames();
+  if (owned.includes(cfg.id)) {
+    return equipAvatarFrame(cfg.id);
+  }
+  const balance = getUserCubesBalance();
+  if (balance < cfg.cost) {
+    showQuickToast(`Недостатньо кубів для рамки «${cfg.name}»: потрібно ${cfg.cost.toLocaleString('uk-UA')}, не вистачає ${(cfg.cost - balance).toLocaleString('uk-UA')}.`, 'warning');
+    return false;
+  }
+  if (!checkAndIncrementDailyActionLimit()) return false;
+
+  isCubeShopActionBusy = true;
+  try {
+    const nextOwned = [...owned, cfg.id];
+    await persistCubeShopProfileChanges({
+      cubesBalance: Math.max(0, balance - cfg.cost),
+      ownedAvatarFrames: nextOwned,
+      activeAvatarFrame: cfg.id
+    }, `Вітаємо! Ви придбали та одягнули рамку «${cfg.name}»!`);
+    return true;
+  } catch (err) {
+    console.warn('Помилка покупки рамки:', err);
+    showQuickToast('Не вдалося синхронізувати покупку рамки з хмарою.', 'warning');
+    return false;
+  } finally {
+    isCubeShopActionBusy = false;
+  }
+}
+
+async function equipAvatarFrame(frameId) {
+  if (!currentUser) return false;
+  if (isCubeShopActionBusy) return false;
+  loadCachedUserProfile();
+  const cleanId = String(frameId || '').trim();
+  const owned = getUserOwnedAvatarFrames();
+  if (cleanId && !owned.includes(cleanId)) {
+    showQuickToast('Ця рамка ще не придбана.', 'warning');
+    return false;
+  }
+  if (getUserActiveAvatarFrame() === cleanId) return true;
+  if (!checkAndIncrementDailyActionLimit()) return false;
+
+  isCubeShopActionBusy = true;
+  try {
+    const cfg = getAvatarFrameConfig(cleanId);
+    await persistCubeShopProfileChanges({
+      activeAvatarFrame: cleanId
+    }, cfg ? `Активовано рамку «${cfg.name}»!` : 'Рамку аватарки знято.');
+    return true;
+  } catch (err) {
+    console.warn('Помилка зміни рамки:', err);
+    showQuickToast('Не вдалося зберегти обрану рамку.', 'warning');
+    return false;
+  } finally {
+    isCubeShopActionBusy = false;
   }
 }
 
@@ -7464,6 +7763,8 @@ function buildLeaderboardPayload(uid, profileObj, displayNameOverride, targetYea
   const statusIcon = /^fa-[a-z0-9-]+$/.test(statusCfg.icon || '') ? statusCfg.icon : 'fa-user';
   const statusTier = /^[a-z0-9-]+$/.test(statusCfg.tier || '') ? statusCfg.tier : 'base';
 
+  const activeFrame = getUserActiveAvatarFrame(prof);
+
   return {
     uid: safeUid,
     displayLabel,
@@ -7476,12 +7777,14 @@ function buildLeaderboardPayload(uid, profileObj, displayNameOverride, targetYea
     statusName: String(statusCfg.name || 'Учасник').slice(0, 40),
     statusIcon,
     statusTier,
+    avatarFrame: activeFrame,
     updatedAt: new Date().toISOString()
   };
 }
 
 
 function toCompactSnapshotRow(payload) {
+  const safeFrame = getAvatarFrameConfig(payload.avatarFrame) ? String(payload.avatarFrame) : '';
   return {
     uid: String(payload.uid || ''),
     displayLabel: String(payload.displayLabel || 'Користувач').slice(0, 80),
@@ -7492,7 +7795,8 @@ function toCompactSnapshotRow(payload) {
     statusLevel: Math.max(1, Math.floor(Number(payload.statusLevel) || 1)),
     statusName: String(payload.statusName || 'Учасник').slice(0, 40),
     statusIcon: /^fa-[a-z0-9-]+$/.test(payload.statusIcon || '') ? payload.statusIcon : 'fa-user',
-    statusTier: /^[a-z0-9-]+$/.test(payload.statusTier || '') ? payload.statusTier : 'base'
+    statusTier: /^[a-z0-9-]+$/.test(payload.statusTier || '') ? payload.statusTier : 'base',
+    avatarFrame: safeFrame
   };
 }
 
@@ -8687,6 +8991,14 @@ function renderUserCabinetContent() {
       desc: `Активація промокодів, фонд ${TREASURY_ANNUAL_LIMIT.toLocaleString('uk-UA')} кубів/рік та реєстр`
     },
     {
+      id: 'shop',
+      col: 2,
+      group: 'Куби та бонуси',
+      name: 'Крамниця кубів',
+      icon: '<i class="fas fa-store text-primary"></i>',
+      desc: 'Додаткові папки, сайти та 5 розкішних рамок аватарки'
+    },
+    {
       id: 'orders',
       col: 2,
       group: 'Сервіс і довідка',
@@ -8741,7 +9053,7 @@ function renderUserCabinetContent() {
       <div class="cabinet-user-info">
         ${currentUser ? `
           <div class="cabinet-avatar-col">
-            <div class="cabinet-avatar-lg-wrap">
+            <div class="cabinet-avatar-lg-wrap ${getAvatarFrameClasses(getUserActiveAvatarFrame(userProfileSettings))}">
               <img src="${avatarSrc}" class="cabinet-avatar-lg" alt="Аватарка" referrerpolicy="no-referrer">
             </div>
             <button type="button" class="cabinet-logout-compact-btn" id="btnCabinetLogout" title="Вийти з акаунта Google">
@@ -8764,13 +9076,13 @@ function renderUserCabinetContent() {
               </button>
             </div>
             <div class="cabinet-user-meta-row">
-              <button type="button" class="cabinet-points-badge ${canRollCubesToday() ? 'is-roll-ready' : ''}" id="btnCabinetPointsBadge" title="${canRollCubesToday() ? 'Доступний щоденний кидок кубика! Натисніть' : 'Доступний баланс кубів для витрат. Натисніть для кидка та перегляду циклу'}">
-                <i class="fas fa-cubes text-warning"></i> Баланс: <span class="cabinet-points-val">${userCubes}</span> кубів
-              </button>
               <span class="cabinet-actions-badge ${isActionsCritical ? 'is-actions-critical' : ''}" title="${escapeHtml(actionsStatusTitle)}">
                 <span class="user-action-status-dot ${isActionsCritical ? 'dot-limit-exceeded' : 'dot-limit-active'}" aria-hidden="true"></span>
                 <i class="fas fa-bolt ${isActionsCritical ? 'text-danger' : 'text-warning'}"></i> Дій: <span class="cabinet-actions-counter-val">${dailyActionsCount}/${DAILY_ACTION_LIMIT}</span>
               </span>
+              <button type="button" class="cabinet-points-badge ${canRollCubesToday() ? 'is-roll-ready' : ''}" id="btnCabinetPointsBadge" title="${canRollCubesToday() ? 'Доступний щоденний кидок кубика! Натисніть' : 'Доступний баланс кубів для витрат. Натисніть для кидка та перегляду циклу'}">
+                <i class="fas fa-cubes text-warning"></i> Баланс: <span class="cabinet-points-val">${userCubes}</span> кубів
+              </button>
             </div>
           </div>
         ` : `
@@ -8791,24 +9103,25 @@ function renderUserCabinetContent() {
               </span>
             </div>
             <div class="cabinet-user-meta-row">
-              <button type="button" class="cabinet-points-badge" id="btnCabinetPointsBadge" title="Увійдіть через Google, щоб отримати +10 стартових кубів і кидати кубик щодня">
-                <i class="fas fa-cubes text-warning"></i> Баланс: <span class="cabinet-points-val">${userCubes}</span> кубів
-              </button>
               <span class="cabinet-actions-badge ${isActionsCritical ? 'is-actions-critical' : ''}" title="${escapeHtml(actionsStatusTitle)}">
                 <span class="user-action-status-dot ${isActionsCritical ? 'dot-limit-exceeded' : 'dot-limit-active'}" aria-hidden="true"></span>
                 <i class="fas fa-bolt ${isActionsCritical ? 'text-danger' : 'text-warning'}"></i> Дій: <span class="cabinet-actions-counter-val">${dailyActionsCount}/${DAILY_ACTION_LIMIT}</span>
               </span>
+              <button type="button" class="cabinet-points-badge" id="btnCabinetPointsBadge" title="Увійдіть через Google, щоб отримати +10 стартових кубів і кидати кубик щодня">
+                <i class="fas fa-cubes text-warning"></i> Баланс: <span class="cabinet-points-val">${userCubes}</span> кубів
+              </button>
             </div>
           </div>
         `}
       </div>
       <div class="cabinet-user-right-stats ${currentUser ? '' : 'is-guest'}">
         ${currentUser ? `
-          <button type="button" class="cabinet-header-stat-box ${currentCabinetTab === 'leaderboard' && activeLbSort === 'year' ? 'is-primary' : ''}" id="cabinetHeaderYearBox" title="Зібрано кубів за ${curYear} рік. Натисніть, щоб відкрити рейтинг за рік">
+          <div class="cabinet-stats-kicker">Статистика досвіду</div>
+          <button type="button" class="cabinet-header-stat-box ${currentCabinetTab === 'leaderboard' && activeLbSort === 'year' ? 'is-primary' : ''}" id="cabinetHeaderYearBox" title="Статистика: усього зароблено за ${curYear} рік (не поточний баланс). Натисніть, щоб відкрити рейтинг">
             <span class="cabinet-stat-box-lbl">За ${curYear} рік</span>
             <strong class="cabinet-stat-box-val">${headerYearEarned.toLocaleString('uk-UA')} куб.</strong>
           </button>
-          <button type="button" class="cabinet-header-stat-box ${currentCabinetTab === 'leaderboard' && activeLbSort === 'all' ? 'is-primary' : ''}" id="cabinetHeaderAllBox" title="Зібрано кубів за весь час. Натисніть, щоб відкрити загальний рейтинг">
+          <button type="button" class="cabinet-header-stat-box ${currentCabinetTab === 'leaderboard' && activeLbSort === 'all' ? 'is-primary' : ''}" id="cabinetHeaderAllBox" title="Статистика: усього зароблено за весь час (не поточний баланс). Натисніть, щоб відкрити загальний рейтинг">
             <span class="cabinet-stat-box-lbl">За весь час</span>
             <strong class="cabinet-stat-box-val">${headerTotalEarned.toLocaleString('uk-UA')} куб.</strong>
           </button>
@@ -9045,6 +9358,8 @@ function renderUserCabinetContent() {
     renderLeaderboardTab();
   } else if (currentCabinetTab === 'treasury') {
     renderTreasuryTab();
+  } else if (currentCabinetTab === 'shop') {
+    renderCubeShopTab();
   } else if (currentCabinetTab === 'hints') {
     renderHintsTab();
   } else if (currentCabinetTab === 'settings') {
@@ -9157,25 +9472,25 @@ function renderDashboardTab() {
           </div>
         </div>
 
-        <div class="cabinet-dash-metric-card metric-folders">
+        <div class="cabinet-dash-metric-card metric-folders is-clickable" id="btnDashFoldersMetric" role="button" tabindex="0" title="Натисніть, щоб розширити ліміт папок у Крамниці кубів">
           <div class="dash-metric-top">
             <div class="dash-metric-icon"><i class="fas fa-folder-open"></i></div>
-            <div class="dash-metric-value">${cardsCount} <span class="dash-metric-unit">/ ${MAX_USER_CARDS}</span></div>
+            <div class="dash-metric-value">${cardsCount} <span class="dash-metric-unit">/ ${getUserMaxCards()}</span></div>
           </div>
           <div class="dash-metric-data">
             <div class="dash-metric-label">Тематичні папки</div>
-            <div class="dash-metric-hint text-muted">Ліміт: до ${MAX_USER_CARDS} карток</div>
+            <div class="dash-metric-hint text-muted">Ліміт: до ${getUserMaxCards()} карток${getUserExtraCardsCount() > 0 ? ` (+${getUserExtraCardsCount()} куплено)` : ''}</div>
           </div>
         </div>
 
-        <div class="cabinet-dash-metric-card metric-bookmarks">
+        <div class="cabinet-dash-metric-card metric-bookmarks is-clickable" id="btnDashBookmarksMetric" role="button" tabindex="0" title="Натисніть, щоб розширити ліміт сайтів у Крамниці кубів">
           <div class="dash-metric-top">
             <div class="dash-metric-icon"><i class="fas fa-globe"></i></div>
-            <div class="dash-metric-value">${bookmarksCount} <span class="dash-metric-unit">/ ${MAX_USER_BOOKMARKS}</span></div>
+            <div class="dash-metric-value">${bookmarksCount} <span class="dash-metric-unit">/ ${getUserMaxBookmarks()}</span></div>
           </div>
           <div class="dash-metric-data">
             <div class="dash-metric-label">Збережені сайти</div>
-            <div class="dash-metric-hint text-muted">Ліміт: до ${MAX_USER_BOOKMARKS} сайтів</div>
+            <div class="dash-metric-hint text-muted">Ліміт: до ${getUserMaxBookmarks()} сайтів${getUserExtraBookmarkPacksCount() > 0 ? ` (+${getUserExtraBookmarkPacksCount() * CUBE_SHOP_BOOKMARK_STEP} куплено)` : ''}</div>
           </div>
         </div>
 
@@ -9277,6 +9592,22 @@ function renderDashboardTab() {
               </div>
             </button>
           `}
+
+          <button type="button" class="cabinet-dash-action-btn action-shop" id="btnDashOpenShop">
+            <div class="action-btn-icon"><i class="fas fa-store"></i></div>
+            <div class="action-btn-text">
+              <span class="action-btn-title">Крамниця кубів</span>
+              <span class="action-btn-sub">Папки, сайти та рамки</span>
+            </div>
+          </button>
+
+          <button type="button" class="cabinet-dash-action-btn action-levels" id="btnDashOpenLevelsAction">
+            <div class="action-btn-icon"><i class="fas fa-medal"></i></div>
+            <div class="action-btn-text">
+              <span class="action-btn-title">Рівні та статуси</span>
+              <span class="action-btn-sub">Прогрес 1-${MAX_USER_EXPERIENCE_LEVEL} та ранги</span>
+            </div>
+          </button>
 
           <button type="button" class="cabinet-dash-action-btn action-ad" id="btnDashOrderAd">
             <div class="action-btn-icon"><i class="fas fa-bullhorn"></i></div>
@@ -9477,6 +9808,38 @@ function renderDashboardTab() {
     };
   }
 
+  const dashShopBtn = container.querySelector('#btnDashOpenShop');
+  if (dashShopBtn) {
+    dashShopBtn.onclick = () => {
+      currentCabinetTab = 'shop';
+      renderUserCabinetContent();
+    };
+  }
+
+  const dashFoldersMetric = container.querySelector('#btnDashFoldersMetric');
+  if (dashFoldersMetric) {
+    dashFoldersMetric.onclick = () => { currentCabinetTab = 'shop'; renderUserCabinetContent(); };
+    dashFoldersMetric.onkeydown = (e) => {
+      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); currentCabinetTab = 'shop'; renderUserCabinetContent(); }
+    };
+  }
+
+  const dashBookmarksMetric = container.querySelector('#btnDashBookmarksMetric');
+  if (dashBookmarksMetric) {
+    dashBookmarksMetric.onclick = () => { currentCabinetTab = 'shop'; renderUserCabinetContent(); };
+    dashBookmarksMetric.onkeydown = (e) => {
+      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); currentCabinetTab = 'shop'; renderUserCabinetContent(); }
+    };
+  }
+
+  const dashLevelsActionBtn = container.querySelector('#btnDashOpenLevelsAction');
+  if (dashLevelsActionBtn) {
+    dashLevelsActionBtn.onclick = () => {
+      currentCabinetTab = 'levels';
+      renderUserCabinetContent();
+    };
+  }
+
   const adBtn = container.querySelector('#btnDashOrderAd');
   if (adBtn) {
     adBtn.onclick = () => {
@@ -9503,6 +9866,250 @@ function renderDashboardTab() {
       }
     };
   }
+}
+
+// 0.03 Вкладка: Крамниця кубів (постійні покупки та 5 розкішних рамок аватарки)
+function renderCubeShopTab() {
+  const container = document.getElementById('cabinetTabContent');
+  if (!container) return;
+
+  if (!currentUser) {
+    container.innerHTML = `
+      <div class="cabinet-shop-wrap">
+        <div class="cabinet-levels-guest-card">
+          <div class="cabinet-levels-guest-icon"><i class="fas fa-store"></i></div>
+          <h6>Крамниця кубів</h6>
+          <p class="mb-3">
+            Увійдіть через Google, щоб витрачати накопичені куби на додаткові папки, сайти та одну з 5 розкішних рамок для аватарки. Усі покупки назавжди залишаються на вашому акаунті та не зменшують рівень досвіду.
+          </p>
+          <button type="button" class="btn btn-primary btn-sm font-weight-bold px-3" id="btnShopGuestLogin">
+            <i class="fab fa-google me-1"></i> Увійти через Google
+          </button>
+        </div>
+      </div>
+    `;
+    const loginBtn = container.querySelector('#btnShopGuestLogin');
+    if (loginBtn) loginBtn.onclick = loginWithGoogle;
+    return;
+  }
+
+  const balance = getUserCubesBalance();
+  const extraFolders = getUserExtraCardsCount();
+  const maxFoldersNow = getUserMaxCards();
+  const maxFoldersExtraCap = CUBE_SHOP_MAX_EXTRA_FOLDERS * CUBE_SHOP_FOLDER_STEP;
+  const maxFoldersCap = MAX_USER_CARDS + maxFoldersExtraCap;
+  const foldersMaxed = extraFolders >= CUBE_SHOP_MAX_EXTRA_FOLDERS;
+  const foldersExtraPct = maxFoldersExtraCap > 0 ? Math.min(100, Math.round(((extraFolders * CUBE_SHOP_FOLDER_STEP) / maxFoldersExtraCap) * 100)) : 0;
+  const canBuyFolder = !foldersMaxed && balance >= CUBE_SHOP_FOLDER_COST;
+
+  const extraPacks = getUserExtraBookmarkPacksCount();
+  const extraSitesAdded = extraPacks * CUBE_SHOP_BOOKMARK_STEP;
+  const maxBookmarksNow = getUserMaxBookmarks();
+  const maxBookmarksExtraCap = CUBE_SHOP_MAX_EXTRA_BOOKMARK_PACKS * CUBE_SHOP_BOOKMARK_STEP;
+  const maxBookmarksCap = MAX_USER_BOOKMARKS + maxBookmarksExtraCap;
+  const bookmarksMaxed = extraPacks >= CUBE_SHOP_MAX_EXTRA_BOOKMARK_PACKS;
+  const bookmarksExtraPct = maxBookmarksExtraCap > 0 ? Math.min(100, Math.round((extraSitesAdded / maxBookmarksExtraCap) * 100)) : 0;
+  const canBuyBookmarks = !bookmarksMaxed && balance >= CUBE_SHOP_BOOKMARK_COST;
+
+  const ownedFrames = getUserOwnedAvatarFrames();
+  const activeFrameId = getUserActiveAvatarFrame();
+  const activeFrameCfg = getAvatarFrameConfig(activeFrameId);
+  const avatarSrc = currentUser.photoURL || 'favicon.ico';
+
+  const framesHtml = AVATAR_FRAMES_CONFIG.map(frame => {
+    const isOwned = ownedFrames.includes(frame.id);
+    const isActive = activeFrameId === frame.id;
+    const canAfford = balance >= frame.cost;
+    const missing = Math.max(0, frame.cost - balance);
+    const progressPct = isOwned ? 100 : Math.min(100, Math.round((balance / frame.cost) * 100));
+
+    let btnHtml = '';
+    if (isActive) {
+      btnHtml = `<button type="button" class="shop-action-btn is-active-frame" disabled><i class="fas fa-check-circle"></i> Активна</button>`;
+    } else if (isOwned) {
+      btnHtml = `<button type="button" class="shop-action-btn is-equip-ready db-op-accent" data-shop-equip="${frame.id}"><i class="fas fa-star"></i> Одягнути</button>`;
+    } else if (canAfford) {
+      btnHtml = `<button type="button" class="shop-action-btn is-buy-ready db-op-accent" data-shop-buy-frame="${frame.id}"><i class="fas fa-gem"></i> -${frame.cost.toLocaleString('uk-UA')} куб.</button>`;
+    } else {
+      btnHtml = `<button type="button" class="shop-action-btn is-disabled" disabled>Ще ${missing.toLocaleString('uk-UA')} куб.</button>`;
+    }
+
+    return `
+      <div class="shop-frame-card tier-${frame.id} ${isActive ? 'is-equipped' : (isOwned ? 'is-owned' : '')}" title="${escapeHtml(frame.name)} - ${escapeHtml(frame.desc)}">
+        <span class="shop-frame-tier-pill tier-${frame.id}"><i class="fas ${frame.icon}"></i> ${escapeHtml(frame.tierLabel)}</span>
+        <div class="shop-frame-preview-wrap has-avatar-frame avatar-frame-${frame.id}">
+          <img src="${escapeHtml(avatarSrc)}" class="shop-frame-preview-img" alt="Перегляд рамки ${escapeHtml(frame.name)}" referrerpolicy="no-referrer">
+          ${isActive ? '<span class="shop-frame-corner-check" title="Активна"><i class="fas fa-check"></i></span>' : ''}
+        </div>
+        <div class="shop-frame-name">${escapeHtml(frame.name)}</div>
+        <div class="shop-frame-price">
+          ${isOwned ? '<span class="text-success font-weight-bold">У колекції</span>' : `<i class="fas fa-cubes text-warning"></i> <strong>${frame.cost.toLocaleString('uk-UA')}</strong> куб.`}
+        </div>
+        ${!isOwned ? `
+          <div class="shop-mini-progress shop-frame-progress" title="Прогрес накопичення: ${progressPct}%">
+            <div class="shop-mini-progress-fill tier-${frame.id}" style="width: ${progressPct}%;"></div>
+          </div>
+        ` : '<div class="shop-frame-progress-spacer" aria-hidden="true"></div>'}
+        <div class="shop-card-footer">
+          ${btnHtml}
+        </div>
+      </div>
+    `;
+  }).join('');
+
+  container.innerHTML = `
+    <div class="cabinet-shop-wrap">
+      <div class="cabinet-dash-section">
+        <div class="cabinet-dash-section-title">
+          <i class="fas fa-layer-group text-primary"></i>
+          <span>Розширення «Моїх Закладок»</span>
+        </div>
+        <div class="shop-upgrades-grid">
+          <div class="shop-upgrade-card ${foldersMaxed ? 'is-maxed' : ''}">
+            <div class="shop-upgrade-head is-compact">
+              <div class="shop-upgrade-icon is-folder"><i class="fas fa-folder-plus"></i></div>
+              <div class="shop-upgrade-hero-title">
+                <span class="shop-upgrade-big-num is-folder">+${CUBE_SHOP_FOLDER_STEP}</span>
+                <span class="shop-upgrade-two-line">додаткова<br>папка</span>
+              </div>
+              <button type="button" class="shop-action-btn shop-inline-buy-btn ${foldersMaxed ? 'is-active-frame' : (canBuyFolder ? 'is-buy-ready db-op-accent' : 'is-disabled')}" id="btnShopBuyFolder" ${canBuyFolder ? '' : 'disabled'} title="${foldersMaxed ? 'Досягнуто максимум додаткових папок' : `Купити +${CUBE_SHOP_FOLDER_STEP} папку за ${CUBE_SHOP_FOLDER_COST} куб.`}">
+                ${foldersMaxed
+                  ? '<i class="fas fa-check-circle"></i><span>Максимум</span>'
+                  : `<span class="shop-inline-buy-label">${canBuyFolder ? `Купити +${CUBE_SHOP_FOLDER_STEP} папку` : `Бракує ${(CUBE_SHOP_FOLDER_COST - balance).toLocaleString('uk-UA')}`}</span>
+                     <span class="shop-inline-cost-pill"><i class="fas fa-cubes"></i> ${CUBE_SHOP_FOLDER_COST}</span>`}
+              </button>
+            </div>
+            <p class="shop-upgrade-desc">Дозволяє створювати більше тематичних карток у «Моїх Закладках» для зручної організації сайтів.</p>
+            <div class="shop-segmented-wrap">
+              <div class="shop-upgrade-sub is-folder is-centered">Зараз доступно: <strong>${maxFoldersNow}</strong></div>
+              <div class="shop-progress-row">
+                <span class="shop-progress-end-val is-start">${MAX_USER_CARDS}</span>
+                <div class="shop-mini-progress is-segmented" title="Базово: ${MAX_USER_CARDS} // Докуплено: +${extraFolders * CUBE_SHOP_FOLDER_STEP} із +${maxFoldersExtraCap} (разом ${maxFoldersNow} із ${maxFoldersCap})">
+                  <div class="shop-seg-break" title="Розрив шкали: відлік починається з базового ліміту" aria-hidden="true"></div>
+                  <div class="shop-seg-extra-track">
+                    <div class="shop-seg-extra is-folder" style="width: ${foldersExtraPct}%;"></div>
+                  </div>
+                </div>
+                <span class="shop-progress-end-val is-max">${maxFoldersCap}</span>
+              </div>
+              <div class="shop-progress-legend is-three-col">
+                <span class="shop-legend-base">Базово</span>
+                <span class="shop-legend-extra is-folder">Докуплено: <strong>+${extraFolders * CUBE_SHOP_FOLDER_STEP}</strong> з +${maxFoldersExtraCap}</span>
+                <span class="shop-legend-max">Максимум</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="shop-upgrade-card ${bookmarksMaxed ? 'is-maxed' : ''}">
+            <div class="shop-upgrade-head is-compact">
+              <div class="shop-upgrade-icon is-sites"><i class="fas fa-globe"></i></div>
+              <div class="shop-upgrade-hero-title">
+                <span class="shop-upgrade-big-num is-sites">+${CUBE_SHOP_BOOKMARK_STEP}</span>
+                <span class="shop-upgrade-two-line">додаткових<br>сайтів</span>
+              </div>
+              <button type="button" class="shop-action-btn shop-inline-buy-btn ${bookmarksMaxed ? 'is-active-frame' : (canBuyBookmarks ? 'is-buy-ready db-op-accent' : 'is-disabled')}" id="btnShopBuyBookmarks" ${canBuyBookmarks ? '' : 'disabled'} title="${bookmarksMaxed ? 'Досягнуто максимум додаткових сайтів' : `Купити +${CUBE_SHOP_BOOKMARK_STEP} сайтів за ${CUBE_SHOP_BOOKMARK_COST} куб.`}">
+                ${bookmarksMaxed
+                  ? '<i class="fas fa-check-circle"></i><span>Максимум</span>'
+                  : `<span class="shop-inline-buy-label">${canBuyBookmarks ? `Купити +${CUBE_SHOP_BOOKMARK_STEP} сайтів` : `Бракує ${(CUBE_SHOP_BOOKMARK_COST - balance).toLocaleString('uk-UA')}`}</span>
+                     <span class="shop-inline-cost-pill"><i class="fas fa-cubes"></i> ${CUBE_SHOP_BOOKMARK_COST}</span>`}
+              </button>
+            </div>
+            <p class="shop-upgrade-desc">Розширює хмарне сховище закладок пакетними слотами по +${CUBE_SHOP_BOOKMARK_STEP} посилань на кожну покупку.</p>
+            <div class="shop-segmented-wrap">
+              <div class="shop-upgrade-sub is-sites is-centered">Зараз доступно: <strong>${maxBookmarksNow}</strong></div>
+              <div class="shop-progress-row">
+                <span class="shop-progress-end-val is-start">${MAX_USER_BOOKMARKS}</span>
+                <div class="shop-mini-progress is-segmented" title="Базово: ${MAX_USER_BOOKMARKS} // Докуплено: +${extraSitesAdded} із +${maxBookmarksExtraCap} (разом ${maxBookmarksNow} із ${maxBookmarksCap})">
+                  <div class="shop-seg-break" title="Розрив шкали: відлік починається з базового ліміту" aria-hidden="true"></div>
+                  <div class="shop-seg-extra-track">
+                    <div class="shop-seg-extra is-sites" style="width: ${bookmarksExtraPct}%;"></div>
+                  </div>
+                </div>
+                <span class="shop-progress-end-val is-max">${maxBookmarksCap}</span>
+              </div>
+              <div class="shop-progress-legend is-three-col">
+                <span class="shop-legend-base">Базово</span>
+                <span class="shop-legend-extra is-sites">Докуплено: <strong>+${extraSitesAdded}</strong> з +${maxBookmarksExtraCap}</span>
+                <span class="shop-legend-max">Максимум</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="cabinet-dash-section">
+        <div class="shop-section-head-row">
+          <div class="cabinet-dash-section-title mb-0">
+            <i class="fas fa-gem text-warning"></i>
+            <span>Розкішні рамки аватарки (${ownedFrames.length}/${AVATAR_FRAMES_CONFIG.length})</span>
+          </div>
+          ${activeFrameCfg ? `
+            <button type="button" class="shop-reset-frame-btn" id="btnShopRemoveFrame" title="Тимчасово зняти активну рамку (вона залишиться у вашій колекції)">
+              <i class="fas fa-times"></i> Зняти «${escapeHtml(activeFrameCfg.name)}»
+            </button>
+          ` : ''}
+        </div>
+        <p class="shop-section-sub">
+          Ексклюзивні оправи для справжніх поціновувачів. Обрана рамка відображається у верхній панелі сайту, в Особистому кабінеті, у «Моїх Закладках» та відмічається коштовним значком у рейтингу.
+        </p>
+        <div class="shop-frames-grid">
+          ${framesHtml}
+        </div>
+      </div>
+
+      <div class="shop-info-strip">
+        <i class="fas fa-shield-alt"></i>
+        <span>Усі покупки - <strong>назавжди</strong>. Загальний досвід і рівень (1-${MAX_USER_EXPERIENCE_LEVEL}) не зменшуються.</span>
+      </div>
+    </div>
+  `;
+
+  const buyFolderBtn = container.querySelector('#btnShopBuyFolder');
+  if (buyFolderBtn) {
+    buyFolderBtn.onclick = async () => {
+      buyFolderBtn.disabled = true;
+      await purchaseExtraFolderSlot();
+      if (document.body.contains(buyFolderBtn)) buyFolderBtn.disabled = false;
+    };
+  }
+
+  const buyBmBtn = container.querySelector('#btnShopBuyBookmarks');
+  if (buyBmBtn) {
+    buyBmBtn.onclick = async () => {
+      buyBmBtn.disabled = true;
+      await purchaseExtraBookmarksPack();
+      if (document.body.contains(buyBmBtn)) buyBmBtn.disabled = false;
+    };
+  }
+
+  const removeFrameBtn = container.querySelector('#btnShopRemoveFrame');
+  if (removeFrameBtn) {
+    removeFrameBtn.onclick = async () => {
+      removeFrameBtn.disabled = true;
+      await equipAvatarFrame('');
+      if (document.body.contains(removeFrameBtn)) removeFrameBtn.disabled = false;
+    };
+  }
+
+  container.querySelectorAll('[data-shop-buy-frame]').forEach(btn => {
+    btn.onclick = async () => {
+      const fId = btn.getAttribute('data-shop-buy-frame');
+      if (!fId) return;
+      btn.disabled = true;
+      await purchaseAvatarFrame(fId);
+      if (document.body.contains(btn)) btn.disabled = false;
+    };
+  });
+
+  container.querySelectorAll('[data-shop-equip]').forEach(btn => {
+    btn.onclick = async () => {
+      const fId = btn.getAttribute('data-shop-equip');
+      if (!fId) return;
+      btn.disabled = true;
+      await equipAvatarFrame(fId);
+      if (document.body.contains(btn)) btn.disabled = false;
+    };
+  });
 }
 
 // 0.05 Вкладка: Рівні та статуси користувача
@@ -9710,7 +10317,7 @@ function renderLevelsAndStatusesTab() {
 
       <div class="cabinet-levels-note">
         <i class="fas fa-info-circle"></i>
-        <span><strong>Економна система (до ~29% кубів):</strong> витрата на статуси ніколи не перевищує третину накопиченого, тож <strong>понад 70% кубів</strong> залишається в гаманці на майбутні фішки (розширення папок, сайтів, оформлення). Досвід за весь час при покупках не зменшується.</span>
+        <span><strong>Економна система (до ~29% кубів):</strong> витрата на статуси ніколи не перевищує третину накопиченого, тож <strong>понад 70% кубів</strong> залишається в гаманці на <button type="button" class="cabinet-inline-link-btn" id="btnLevelsOpenShop">Крамницю кубів (папки, сайти, рамки)</button>. Досвід за весь час при покупках не зменшується.</span>
       </div>
 
       <div class="cabinet-levels-ladder ${isLevelsLadderExpanded ? 'is-expanded' : ''}" id="cabinetLevelsLadder">
@@ -9788,6 +10395,14 @@ function renderLevelsAndStatusesTab() {
   if (toggleTopBtn) toggleTopBtn.onclick = toggleLadderExpanded;
   const toggleBottomBtn = container.querySelector('#btnLevelsToggleBottom');
   if (toggleBottomBtn) toggleBottomBtn.onclick = toggleLadderExpanded;
+
+  const levelsOpenShopBtn = container.querySelector('#btnLevelsOpenShop');
+  if (levelsOpenShopBtn) {
+    levelsOpenShopBtn.onclick = () => {
+      currentCabinetTab = 'shop';
+      renderUserCabinetContent();
+    };
+  }
 
   const handleUpgradeClick = async (btnEl) => {
     if (!btnEl) return;
@@ -10084,6 +10699,13 @@ async function renderLeaderboardTab(forceRefresh = false) {
                   ${medalHtml}
                   <div class="lb-user-text">
                     <div class="lb-user-name-row">
+                      ${(() => {
+                        const rowFrameId = isSelf ? getUserActiveAvatarFrame(userProfileSettings) : (row.avatarFrame || '');
+                        const frameCfg = getAvatarFrameConfig(rowFrameId);
+                        return frameCfg
+                          ? `<span class="lb-frame-badge frame-${frameCfg.id}" title="Розкішна рамка аватарки: ${escapeHtml(frameCfg.name)}"><i class="fas ${frameCfg.icon}"></i></span>`
+                          : '';
+                      })()}
                       <span class="lb-user-name ${row.isAnonymous ? 'is-anon' : ''}">
                         ${row.isAnonymous ? '<i class="fas fa-user-secret me-1"></i>' : ''}${escapeHtml(row.displayLabel)}
                       </span>
@@ -10875,11 +11497,11 @@ async function renderUserBookmarksTab() {
         </div>
         <div class="cabinet-bm-unified-limits">
           <div class="cabinet-bm-limit-col">
-            <i class="fas fa-info-circle"></i> <span>Ліміт: до <strong>${MAX_USER_CARDS}</strong> карток</span>
+            <i class="fas fa-info-circle"></i> <span>Ліміт: до <strong>${getUserMaxCards()}</strong> карток</span>
           </div>
           <div class="cabinet-bm-limit-divider"></div>
           <div class="cabinet-bm-limit-col">
-            <i class="fas fa-info-circle"></i> <span>Ліміт: до <strong>${MAX_USER_BOOKMARKS}</strong> сайтів</span>
+            <i class="fas fa-info-circle"></i> <span>Ліміт: до <strong>${getUserMaxBookmarks()}</strong> сайтів</span>
           </div>
         </div>
       </div>
@@ -11301,7 +11923,7 @@ function buildDbActionToastHtml({ title, reads = 0, writes = 0, deletes = 0, act
 
 let _pendingConfirmResolver = null;
 
-function showCustomModal({ title, bodyHtml, footerHtml }) {
+function showCustomModal({ title, headerRightHtml = '', bodyHtml, footerHtml }) {
   if (_pendingConfirmResolver) {
     const prevResolve = _pendingConfirmResolver;
     _pendingConfirmResolver = null;
@@ -11318,8 +11940,11 @@ function showCustomModal({ title, bodyHtml, footerHtml }) {
   modalWrap.innerHTML = `
     <div class="universal-modal-card" role="dialog" aria-modal="true">
       <div class="universal-modal-header">
-        <h6 style="margin: 0; font-weight: 700; font-size: 0.95rem; color: #fff;">${title}</h6>
-        <button type="button" class="universal-modal-close-btn" style="background: transparent; border: none; color: #fff; font-size: 1.35rem; cursor: pointer; padding: 0 4px; line-height: 1;" aria-label="Закрити">&times;</button>
+        <h6 class="universal-modal-title">${title}</h6>
+        <div class="universal-modal-header-right">
+          ${headerRightHtml || ''}
+          <button type="button" class="universal-modal-close-btn" style="background: transparent; border: none; color: #fff; font-size: 1.35rem; cursor: pointer; padding: 0 4px; line-height: 1;" aria-label="Закрити">&times;</button>
+        </div>
       </div>
       <div class="universal-modal-body">
         ${bodyHtml}
@@ -11327,6 +11952,19 @@ function showCustomModal({ title, bodyHtml, footerHtml }) {
       ${footerHtml ? `<div class="universal-modal-footer">${footerHtml}</div>` : ''}
     </div>
   `;
+
+  // Обробник переходу в «Крамницю кубів» із бейджів у шапці модального вікна
+  const shopRedirectTriggers = modalWrap.querySelectorAll('[data-open-shop]');
+  shopRedirectTriggers.forEach(btn => {
+    btn.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      closeCustomModal();
+      if (typeof openUserCabinetModal === 'function') {
+        openUserCabinetModal('shop');
+      }
+    });
+  });
 
   // Автоматична підтримка клавіші Enter для текстових полів модального вікна
   const modalInputs = modalWrap.querySelectorAll('.universal-modal-body input:not([type="checkbox"]):not([type="radio"]):not([type="button"]):not([type="submit"])');
@@ -11798,6 +12436,41 @@ async function loadUserBookmarksData(forceRemote = false) {
         } else {
           mergedProfile.userStatusLevel = remoteStatusLvl;
         }
+
+        // Безпечне об'єднання покупок із Крамниці кубів (без втрати на різних пристроях)
+        const localExtraCards = getUserExtraCardsCount(localProfile);
+        const remoteExtraCards = getUserExtraCardsCount(remoteProfile);
+        if (localExtraCards > remoteExtraCards) {
+          mergedProfile.extraCardsCount = localExtraCards;
+          mergedProfile.cubesBalance = Math.min(Number(mergedProfile.cubesBalance) || 0, Number(localProfile.cubesBalance) || 0);
+          needsSyncBackToCloud = true;
+        } else {
+          mergedProfile.extraCardsCount = remoteExtraCards;
+        }
+
+        const localExtraBm = getUserExtraBookmarkPacksCount(localProfile);
+        const remoteExtraBm = getUserExtraBookmarkPacksCount(remoteProfile);
+        if (localExtraBm > remoteExtraBm) {
+          mergedProfile.extraBookmarksCount = localExtraBm;
+          mergedProfile.cubesBalance = Math.min(Number(mergedProfile.cubesBalance) || 0, Number(localProfile.cubesBalance) || 0);
+          needsSyncBackToCloud = true;
+        } else {
+          mergedProfile.extraBookmarksCount = remoteExtraBm;
+        }
+
+        const localFrames = getUserOwnedAvatarFrames(localProfile);
+        const remoteFrames = getUserOwnedAvatarFrames(remoteProfile);
+        const mergedFrames = Array.from(new Set([...remoteFrames, ...localFrames]));
+        if (mergedFrames.length > remoteFrames.length) {
+          mergedProfile.cubesBalance = Math.min(Number(mergedProfile.cubesBalance) || 0, Number(localProfile.cubesBalance) || 0);
+          needsSyncBackToCloud = true;
+        }
+        mergedProfile.ownedAvatarFrames = mergedFrames;
+        const localTime = Date.parse(localProfile.updatedAt || '') || 0;
+        const remoteTime = Date.parse(remoteProfile.updatedAt || '') || 0;
+        const preferredFrame = localTime >= remoteTime ? (localProfile.activeAvatarFrame || '') : (remoteProfile.activeAvatarFrame || '');
+        mergedProfile.activeAvatarFrame = preferredFrame && mergedFrames.includes(preferredFrame) ? preferredFrame : '';
+
         userProfileSettings = mergedProfile;
         saveLocalUserProfile();
       }
@@ -12000,8 +12673,9 @@ async function handleQuickBookmarkClick(link, description, heartBtn) {
       showQuickToast(`«${bm.name}» видалено з «❤️ Закладок»`, 'info');
     }
   } else {
-    if (userBookmarksList.length >= MAX_USER_BOOKMARKS) {
-      showQuickToast(`Ви досягли ліміту: максимум ${MAX_USER_BOOKMARKS} збережених сайтів на акаунт.`, 'warning');
+    const maxBmNow = getUserMaxBookmarks();
+    if (userBookmarksList.length >= maxBmNow) {
+      showQuickToast(`Ви досягли ліміту: максимум ${maxBmNow} збережених сайтів. Розширте ліміт у «Крамниці кубів»!`, 'warning');
       return;
     }
     if (!checkAndIncrementDailyActionLimit()) return;
@@ -12057,8 +12731,9 @@ function openChooseCardForBookmarkModal(linkName, cleanUrl, description) {
   if (confirmQuickBtn) {
     confirmQuickBtn.onclick = async () => {
       if (confirmQuickBtn.disabled) return;
-      if (userBookmarksList.length >= MAX_USER_BOOKMARKS) {
-        showQuickToast(`Ви досягли ліміту: максимум ${MAX_USER_BOOKMARKS} збережених сайтів на акаунт.`, 'warning');
+      const maxBmNow = getUserMaxBookmarks();
+      if (userBookmarksList.length >= maxBmNow) {
+        showQuickToast(`Ви досягли ліміту: максимум ${maxBmNow} збережених сайтів. Розширте ліміт у «Крамниці кубів»!`, 'warning');
         return;
       }
       if (!checkAndIncrementDailyActionLimit()) return;
@@ -12088,14 +12763,20 @@ function openChooseCardForBookmarkModal(linkName, cleanUrl, description) {
 
 function openCreateCardModal() {
   const cardsCountNow = (userBookmarkCards && userBookmarkCards.length) ? userBookmarkCards.length : 1;
+  const maxCardsLimit = getUserMaxCards();
   showCustomModal({
     title: '➕ Створити нову картку',
+    headerRightHtml: `
+      <button type="button" class="bm-modal-header-limit-btn ${cardsCountNow >= maxCardsLimit ? 'is-limit-full' : ''}" data-open-shop="1" title="Натисніть, щоб придбати додаткові папки у Крамниці кубів">
+        <i class="fas fa-folder"></i>
+        <span class="bm-header-limit-label">Папки:</span>
+        <strong>${cardsCountNow}/${maxCardsLimit}</strong>
+        <i class="fas fa-plus-circle bm-header-limit-plus" aria-hidden="true"></i>
+      </button>
+    `,
     bodyHtml: `
       <div class="bm-modal-limit-header">
         <span class="small text-muted">Введіть назву нової тематичної картки:</span>
-        <span class="bm-modal-limit-pill ${cardsCountNow >= MAX_USER_CARDS ? 'is-limit-full' : ''}">
-          Папки: <strong>${cardsCountNow}/${MAX_USER_CARDS}</strong>
-        </span>
       </div>
       <input type="text" id="newCardNameInput" class="form-control" placeholder="Наприклад: 💼 Робота, 🛒 Покупки, 🎵 Музика, 📰 Новини" autofocus>
       <div id="createCardModalAlert" style="display: none;" class="alert py-2 px-3 mt-2 mb-0 small font-weight-bold" role="alert"></div>
@@ -12137,13 +12818,14 @@ function openCreateCardModal() {
         if (input) input.focus();
         return;
       }
-      if (userBookmarkCards.length >= MAX_USER_CARDS) {
+      const maxCardsNow = getUserMaxCards();
+      if (userBookmarkCards.length >= maxCardsNow) {
         if (alertBox) {
-          alertBox.innerHTML = `<i class="fas fa-exclamation-triangle me-1"></i> Ви досягли ліміту: максимум ${MAX_USER_CARDS} папок/карток на акаунт.`;
+          alertBox.innerHTML = `<i class="fas fa-exclamation-triangle me-1"></i> Ви досягли ліміту: максимум ${maxCardsNow} папок/карток.${renderShopLimitRedirectLink('Розширити за куби')}`;
           alertBox.className = 'alert alert-danger py-2 px-3 mt-2 mb-0 small font-weight-bold';
           alertBox.style.display = 'block';
         }
-        showQuickToast(`Ви досягли ліміту: максимум ${MAX_USER_CARDS} папок/карток на акаунт.`, 'warning');
+        showQuickToast(`Ви досягли ліміту: максимум ${maxCardsNow} папок. Розширте у «Крамниці кубів»!`, 'warning');
         return;
       }
       if (userBookmarkCards.includes(val)) {
@@ -12208,13 +12890,18 @@ function openAddBookmarkModal(defaultCard = '') {
   `).join('');
 
   const bookmarksCountNow = (userBookmarksList && userBookmarksList.length) ? userBookmarksList.length : 0;
+  const maxBookmarksLimit = getUserMaxBookmarks();
   showCustomModal({
     title: '❤️ Додати сайт у закладки',
+    headerRightHtml: `
+      <button type="button" class="bm-modal-header-limit-btn ${bookmarksCountNow >= maxBookmarksLimit ? 'is-limit-full' : ''}" data-open-shop="1" title="Натисніть, щоб придбати додаткові місця для сайтів у Крамниці кубів">
+        <i class="fas fa-globe"></i>
+        <span class="bm-header-limit-label">Сайтів:</span>
+        <strong>${bookmarksCountNow}/${maxBookmarksLimit}</strong>
+        <i class="fas fa-plus-circle bm-header-limit-plus" aria-hidden="true"></i>
+      </button>
+    `,
     bodyHtml: `
-      <div class="bm-modal-limit-bar ${bookmarksCountNow >= MAX_USER_BOOKMARKS ? 'is-limit-full' : ''}">
-        <span><i class="fas fa-globe"></i> Ліміт збережених сайтів</span>
-        <span><strong>${bookmarksCountNow}/${MAX_USER_BOOKMARKS}</strong></span>
-      </div>
       <div id="addBmModalAlert" style="display: none;" class="alert py-2 px-3 mb-2 small font-weight-bold" role="alert"></div>
       <!-- Пропозиція 1 (вгорі): Додати сайт власноруч -->
       <div class="bm-add-choice-card" id="bmChoiceManualCard">
@@ -12450,14 +13137,15 @@ function openAddBookmarkModal(defaultCard = '') {
   if (confirmAddBtn) {
     confirmAddBtn.onclick = async () => {
       if (confirmAddBtn.disabled) return;
-      if (userBookmarksList.length >= MAX_USER_BOOKMARKS) {
+      const maxBmNow = getUserMaxBookmarks();
+      if (userBookmarksList.length >= maxBmNow) {
         const bmAlertBox = document.getElementById('addBmModalAlert');
         if (bmAlertBox) {
-          bmAlertBox.innerHTML = `<i class="fas fa-exclamation-triangle me-1"></i> Ви досягли ліміту: максимум ${MAX_USER_BOOKMARKS} збережених сайтів на акаунт.`;
+          bmAlertBox.innerHTML = `<i class="fas fa-exclamation-triangle me-1"></i> Ви досягли ліміту: максимум ${maxBmNow} збережених сайтів.${renderShopLimitRedirectLink('Розширити за куби')}`;
           bmAlertBox.className = 'alert alert-danger py-2 px-3 mb-2 small font-weight-bold';
           bmAlertBox.style.display = 'block';
         }
-        showQuickToast(`Ви досягли ліміту: максимум ${MAX_USER_BOOKMARKS} збережених сайтів на акаунт.`, 'warning');
+        showQuickToast(`Ви досягли ліміту: максимум ${maxBmNow} збережених сайтів. Розширте у «Крамниці кубів»!`, 'warning');
         return;
       }
 
@@ -13191,7 +13879,7 @@ async function renderBookmarksPage() {
           <div class="bm-top-panel" id="bmTopPanel">
             <div class="bm-top-user-row" onclick="openUserCabinetModal('${bmStatusState && bmStatusState.canUpgradeNow ? 'levels' : 'dashboard'}')" title="${bmStatusState && bmStatusState.canUpgradeNow ? `Доступний новий статус «${bmStatusState.nextStatus.name}»! Натисніть для активації` : 'Відкрити Особистий кабінет (Дашборд)'}">
               <div class="bm-user-strip-left">
-                <div class="bm-avatar-with-status">
+                <div class="bm-avatar-with-status ${getAvatarFrameClasses(currentUser ? getUserActiveAvatarFrame(userProfileSettings) : '')}">
                   ${avatarHtml}
                   ${bmStatusState && bmStatusState.canUpgradeNow ? `<span class="bm-avatar-upgrade-badge" title="Доступний новий статус «${bmStatusState.nextStatus.name}» (-${bmStatusState.nextStatus.upgradeCost} куб.)! Натисніть для активації"><i class="fas fa-arrow-up"></i></span>` : ''}
                 </div>
@@ -13224,12 +13912,12 @@ async function renderBookmarksPage() {
               </div>
             </div>
             <div class="bm-top-divider"></div>
-            <div class="bm-top-limits-row" onclick="openUserCabinetModal('dashboard')" title="Використання лімітів закладок. Натисніть, щоб відкрити Дашборд">
-              <span class="bm-limit-chip ${cardsCount >= MAX_USER_CARDS ? 'is-limit-full' : ''}">
-                <i class="fas fa-folder"></i> Папки: <strong>${cardsCount}/${MAX_USER_CARDS}</strong>
+            <div class="bm-top-limits-row" onclick="openUserCabinetModal('shop')" title="${cardsCount >= getUserMaxCards() || bookmarksCount >= getUserMaxBookmarks() ? 'Ліміт досягнуто! Натисніть, щоб розширити у Крамниці кубів' : 'Натисніть, щоб розширити ліміт папок і сайтів у Крамниці кубів'}">
+              <span class="bm-limit-chip ${cardsCount >= getUserMaxCards() ? 'is-limit-full' : ''}">
+                <i class="fas fa-folder"></i> Папки: <strong>${cardsCount}/${getUserMaxCards()}</strong>
               </span>
-              <span class="bm-limit-chip ${bookmarksCount >= MAX_USER_BOOKMARKS ? 'is-limit-full' : ''}">
-                <i class="fas fa-globe"></i> Сайти: <strong>${bookmarksCount}/${MAX_USER_BOOKMARKS}</strong>
+              <span class="bm-limit-chip ${bookmarksCount >= getUserMaxBookmarks() ? 'is-limit-full' : ''}">
+                <i class="fas fa-globe"></i> Сайти: <strong>${bookmarksCount}/${getUserMaxBookmarks()}</strong>
               </span>
             </div>
           </div>
