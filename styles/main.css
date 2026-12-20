@@ -3428,6 +3428,80 @@ body.dark-mode .item-actions-wrap.is-open .item-actions-toggle {
   transform: translateY(-1px);
   box-shadow: 0 2px 4px rgba(0, 0, 0, 0.06);
 }
+
+/* Мікро-кнопки для сервісів Google Labs у висувній панелі (.item-actions-slider) */
+.group li .labs-mini-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border-radius: 6px;
+  background-color: rgba(100, 116, 139, 0.08);
+  color: #64748b !important;
+  border: 1px solid rgba(100, 116, 139, 0.2);
+  text-decoration: none;
+  opacity: 0.6;
+  transition: all 0.18s ease;
+  flex-shrink: 0;
+}
+.group li:hover .labs-mini-link {
+  opacity: 0.9;
+}
+.group li .labs-mini-link::before {
+  content: '';
+  display: block;
+  width: 14px;
+  height: 14px;
+  background-color: currentColor;
+  transition: transform 0.15s ease;
+}
+.group li .labs-mini-link:hover {
+  opacity: 1;
+  transform: translateY(-1px);
+  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.08);
+  text-decoration: none;
+}
+.group li .labs-mini-link:hover::before {
+  transform: scale(1.1);
+}
+.group li .labs-mini-link.is-gemini::before {
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='currentColor'%3E%3Cpath d='M12 2C12.3 7.4 16.6 11.7 22 12c-5.4.3-9.7 4.6-10 10-.3-5.4-4.6-9.7-10-10 5.4-.3 9.7-4.6 10-10z'/%3E%3C/svg%3E") no-repeat center / contain;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='currentColor'%3E%3Cpath d='M12 2C12.3 7.4 16.6 11.7 22 12c-5.4.3-9.7 4.6-10 10-.3-5.4-4.6-9.7-10-10 5.4-.3 9.7-4.6 10-10z'/%3E%3C/svg%3E") no-repeat center / contain;
+}
+.group li .labs-mini-link.is-flow::before {
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='currentColor'%3E%3Cpath d='M21 19V5c0-1.1-.9-2-2-2H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2zM8.5 13.5l2.5 3.01L14.5 12l4.5 6H5l3.5-4.5z'/%3E%3C/svg%3E") no-repeat center / contain;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='currentColor'%3E%3Cpath d='M21 19V5c0-1.1-.9-2-2-2H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2zM8.5 13.5l2.5 3.01L14.5 12l4.5 6H5l3.5-4.5z'/%3E%3C/svg%3E") no-repeat center / contain;
+}
+.group li .labs-mini-link.is-notebook::before {
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='currentColor'%3E%3Cpath d='M18 2H6c-1.1 0-2 .9-2 2v16c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zM9 4h2v5l-1-.75L9 9V4zm9 16H6V4h1v9l3-2.25L13 13V4h5v16z'/%3E%3C/svg%3E") no-repeat center / contain;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='currentColor'%3E%3Cpath d='M18 2H6c-1.1 0-2 .9-2 2v16c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zM9 4h2v5l-1-.75L9 9V4zm9 16H6V4h1v9l3-2.25L13 13V4h5v16z'/%3E%3C/svg%3E") no-repeat center / contain;
+}
+.group li .labs-mini-link.is-music::before {
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='currentColor'%3E%3Cpath d='M12 3v10.55c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4V7h4V3h-6z'/%3E%3C/svg%3E") no-repeat center / contain;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='currentColor'%3E%3Cpath d='M12 3v10.55c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4V7h4V3h-6z'/%3E%3C/svg%3E") no-repeat center / contain;
+}
+.group li .labs-mini-link.is-aistudio::before {
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='currentColor'%3E%3Cpath d='M4 8h4V4H4v4zm6 12h4v-4h-4v4zm-6 0h4v-4H4v4zm0-6h4v-4H4v4zm6 0h4v-4h-4v4zm6-10v4h4V4h-4zm-6 4h4V4h-4v4zm6 6h4v-4h-4v4zm0 6h4v-4h-4v4z'/%3E%3C/svg%3E") no-repeat center / contain;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='currentColor'%3E%3Cpath d='M4 8h4V4H4v4zm6 12h4v-4h-4v4zm-6 0h4v-4H4v4zm0-6h4v-4H4v4zm6 0h4v-4h-4v4zm6-10v4h4V4h-4zm-6 4h4V4h-4v4zm6 6h4v-4h-4v4zm0 6h4v-4h-4v4z'/%3E%3C/svg%3E") no-repeat center / contain;
+}
+.group li .labs-mini-link.is-gemini:hover { background: rgba(79, 70, 229, 0.14); color: #4f46e5 !important; border-color: rgba(79, 70, 229, 0.36); }
+.group li .labs-mini-link.is-flow:hover { background: rgba(5, 150, 105, 0.14); color: #059669 !important; border-color: rgba(5, 150, 105, 0.36); }
+.group li .labs-mini-link.is-notebook:hover { background: rgba(217, 119, 6, 0.14); color: #d97706 !important; border-color: rgba(217, 119, 6, 0.36); }
+.group li .labs-mini-link.is-music:hover { background: rgba(219, 39, 119, 0.14); color: #db2777 !important; border-color: rgba(219, 39, 119, 0.36); }
+.group li .labs-mini-link.is-aistudio:hover { background: rgba(2, 132, 199, 0.14); color: #0284c7 !important; border-color: rgba(2, 132, 199, 0.36); }
+
+body.dark-mode .group li .labs-mini-link {
+  background-color: rgba(148, 163, 184, 0.1);
+  color: #94a3b8 !important;
+  border-color: rgba(148, 163, 184, 0.22);
+}
+body.dark-mode .group li .labs-mini-link.is-gemini:hover { background: rgba(129, 140, 248, 0.22); color: #a5b4fc !important; border-color: rgba(129, 140, 248, 0.45); }
+body.dark-mode .group li .labs-mini-link.is-flow:hover { background: rgba(52, 211, 153, 0.2); color: #6ee7b7 !important; border-color: rgba(52, 211, 153, 0.42); }
+body.dark-mode .group li .labs-mini-link.is-notebook:hover { background: rgba(251, 191, 36, 0.2); color: #fcd34d !important; border-color: rgba(251, 191, 36, 0.42); }
+body.dark-mode .group li .labs-mini-link.is-music:hover { background: rgba(244, 114, 182, 0.2); color: #f9a8d4 !important; border-color: rgba(244, 114, 182, 0.42); }
+body.dark-mode .group li .labs-mini-link.is-aistudio:hover { background: rgba(56, 189, 248, 0.2); color: #7dd3fc !important; border-color: rgba(56, 189, 248, 0.42); }
 .group li .auth-badge:hover::before, .auth-badge:hover::before,
 .group li .lock-badge:hover::before, .lock-badge:hover::before {
   transform: scale(1.1);
