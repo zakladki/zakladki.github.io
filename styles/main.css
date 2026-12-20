@@ -10814,10 +10814,19 @@ body.dark-mode .cabinet-dash-section-title {
   transition: all 0.2s ease;
   text-align: left;
 }
+.cabinet-dash-action-btn:hover,
+.cabinet-dash-action-btn:focus,
+.cabinet-dash-action-btn:active {
+  text-decoration: none;
+}
 .cabinet-dash-action-btn:hover {
   transform: translateY(-2px);
   border-color: #3b82f6;
   box-shadow: 0 4px 12px rgba(59, 130, 246, 0.12);
+}
+.cabinet-dash-action-btn:hover .action-btn-title,
+.cabinet-dash-action-btn:hover .action-btn-sub {
+  text-decoration: none;
 }
 body.dark-mode .cabinet-dash-action-btn {
   background: #1e293b;
@@ -10825,6 +10834,7 @@ body.dark-mode .cabinet-dash-action-btn {
 }
 body.dark-mode .cabinet-dash-action-btn:hover {
   border-color: #60a5fa;
+  text-decoration: none;
 }
 
 .action-btn-icon {
