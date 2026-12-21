@@ -5011,6 +5011,9 @@ let firebaseAuth = null;
 let firebaseDb = null;
 let currentUser = null;
 let currentCabinetTab = 'orders';
+let cabinetTabHistory = [];
+let lastRenderedCabinetTab = null;
+let isCabinetBackNavigation = false;
 let adminSearchQuery = '';
 let adminStatusFilter = 'all';
 
@@ -5557,6 +5560,118 @@ async function sendOrderNotifications(orderData) {
   }
 }
 
+function getCabinetTabShortName(tabId) {
+  const map = {
+    dashboard: 'Дашборд',
+    bookmarks: 'Мої закладки',
+    levels: 'Рівні та статуси',
+    leaderboard: 'Рейтинг',
+    treasury: 'Скарбниця',
+    shop: 'Крамниця кубів',
+    orders: 'Замовлення',
+    settings: 'Налаштування',
+    admin: 'Адмін-панель',
+    hints: 'Підказки'
+  };
+  return map[tabId] || 'Попередній розділ';
+}
+
+const CABINET_FLOAT_BACK_COLLAPSED_KEY = 'topz_cabinet_float_back_collapsed';
+
+function isCabinetFloatBackCollapsed() {
+  try {
+    return localStorage.getItem(CABINET_FLOAT_BACK_COLLAPSED_KEY) === '1';
+  } catch (e) {
+    return false;
+  }
+}
+
+function setCabinetFloatBackCollapsed(collapsed) {
+  try {
+    localStorage.setItem(CABINET_FLOAT_BACK_COLLAPSED_KEY, collapsed ? '1' : '0');
+  } catch (e) {}
+}
+
+function updateCabinetBackButtons() {
+  const headerBtn = document.getElementById('cabinetHeaderBackBtn');
+  const floatWrap = document.getElementById('cabinetFloatBackWrap');
+  const floatBtn = document.getElementById('cabinetFloatBackBtn');
+  const collapseBtn = document.getElementById('cabinetFloatBackCollapseBtn');
+  const body = document.getElementById('cabinetBody');
+  const hasHistory = Array.isArray(cabinetTabHistory) && cabinetTabHistory.length > 0;
+  const prevTab = hasHistory ? cabinetTabHistory[cabinetTabHistory.length - 1] : '';
+  const prevLabel = hasHistory ? getCabinetTabShortName(prevTab) : '';
+  const collapsed = isCabinetFloatBackCollapsed();
+
+  if (headerBtn) {
+    if (hasHistory) {
+      headerBtn.style.display = 'inline-flex';
+      headerBtn.title = `НАЗАД: ${prevLabel}`;
+      headerBtn.setAttribute('aria-label', `Повернутися назад до розділу ${prevLabel}`);
+    } else {
+      headerBtn.style.display = 'none';
+    }
+  }
+
+  if (floatWrap) {
+    if (hasHistory) {
+      floatWrap.classList.add('is-visible');
+      floatWrap.classList.toggle('is-scrolled', !!(body && body.scrollTop > 30));
+      floatWrap.classList.toggle('is-collapsed', collapsed);
+    } else {
+      floatWrap.classList.remove('is-visible', 'is-scrolled');
+    }
+  }
+
+  if (body) {
+    body.classList.toggle('has-float-back', hasHistory && !collapsed);
+    body.classList.toggle('has-float-back-collapsed', hasHistory && collapsed);
+  }
+
+  if (floatBtn) {
+    const subEl = floatBtn.querySelector('.cabinet-float-back-dest');
+    if (hasHistory) {
+      floatBtn.title = `НАЗАД: ${prevLabel}`;
+      floatBtn.setAttribute('aria-label', `Повернутися назад до розділу ${prevLabel}`);
+      if (subEl) subEl.textContent = prevLabel;
+    } else if (subEl) {
+      subEl.textContent = '';
+    }
+  }
+
+  if (collapseBtn) {
+    const svgPath = collapseBtn.querySelector('svg path');
+    if (collapsed) {
+      collapseBtn.title = hasHistory ? `Розгорнути «НАЗАД · ${prevLabel}»` : 'Розгорнути кнопку НАЗАД';
+      collapseBtn.setAttribute('aria-label', collapseBtn.title);
+      collapseBtn.setAttribute('aria-expanded', 'false');
+      if (svgPath) svgPath.setAttribute('d', 'M8.5 3.25 4.75 7l3.75 3.75');
+    } else {
+      collapseBtn.title = 'Згорнути кнопку НАЗАД';
+      collapseBtn.setAttribute('aria-label', 'Згорнути кнопку НАЗАД');
+      collapseBtn.setAttribute('aria-expanded', 'true');
+      if (svgPath) svgPath.setAttribute('d', 'M5.5 3.25 9.25 7 5.5 10.75');
+    }
+  }
+}
+
+function navigateCabinetBack() {
+  if (!cabinetTabHistory.length) {
+    updateCabinetBackButtons();
+    return;
+  }
+  const prevTab = cabinetTabHistory.pop();
+  if (!prevTab || prevTab === currentCabinetTab) {
+    updateCabinetBackButtons();
+    return;
+  }
+  isCabinetBackNavigation = true;
+  currentCabinetTab = prevTab;
+  renderUserCabinetContent();
+  const body = document.getElementById('cabinetBody');
+  if (body) body.scrollTop = 0;
+}
+
 // Відкриття модального вікна Кабінету
 function openUserCabinetModal(tab) {
   let backdrop = document.getElementById('userCabinetBackdrop');
@@ -5574,10 +5689,33 @@ function openUserCabinetModal(tab) {
               <i class="fas fa-crown"></i> Адміністратор
             </span>
           </h5>
-          <button type="button" class="cabinet-close-btn" id="cabinetCloseBtn" aria-label="Закрити">&times;</button>
+          <div class="cabinet-header-actions">
+            <button type="button" class="cabinet-header-back-btn" id="cabinetHeaderBackBtn" style="display: none;" aria-label="Повернутися назад">
+              <i class="fas fa-arrow-left" aria-hidden="true"></i>
+              <span class="cabinet-header-back-label">НАЗАД</span>
+            </button>
+            <button type="button" class="cabinet-close-btn" id="cabinetCloseBtn" aria-label="Закрити" title="Закрити">
+              <svg width="13" height="13" viewBox="0 0 14 14" fill="none" aria-hidden="true">
+                <path d="M3 3l8 8M11 3l-8 8" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+              </svg>
+            </button>
+          </div>
         </div>
         <div class="cabinet-body" id="cabinetBody">
           <!-- Динамічний вміст -->
+        </div>
+        <div class="cabinet-float-back-wrap" id="cabinetFloatBackWrap">
+          <button type="button" class="cabinet-float-back-btn" id="cabinetFloatBackBtn" aria-label="Повернутися назад">
+            <i class="fas fa-arrow-left" aria-hidden="true"></i>
+            <span class="cabinet-float-back-label">НАЗАД</span>
+            <span class="cabinet-float-back-sep" aria-hidden="true">&middot;</span>
+            <span class="cabinet-float-back-dest"></span>
+          </button>
+          <button type="button" class="cabinet-float-back-collapse" id="cabinetFloatBackCollapseBtn" aria-label="Згорнути кнопку НАЗАД" title="Згорнути кнопку НАЗАД" aria-expanded="true">
+            <svg width="14" height="14" viewBox="0 0 14 14" fill="none" aria-hidden="true">
+              <path d="M5.5 3.25 9.25 7 5.5 10.75" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+          </button>
         </div>
       </div>
     `;
@@ -5587,6 +5725,28 @@ function openUserCabinetModal(tab) {
       if (e.target === backdrop) closeUserCabinetModal();
     });
     backdrop.querySelector('#cabinetCloseBtn').addEventListener('click', closeUserCabinetModal);
+    const headerBackBtn = backdrop.querySelector('#cabinetHeaderBackBtn');
+    if (headerBackBtn) headerBackBtn.addEventListener('click', navigateCabinetBack);
+    const floatBackBtn = backdrop.querySelector('#cabinetFloatBackBtn');
+    if (floatBackBtn) floatBackBtn.addEventListener('click', navigateCabinetBack);
+    const floatCollapseBtn = backdrop.querySelector('#cabinetFloatBackCollapseBtn');
+    if (floatCollapseBtn) {
+      floatCollapseBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        setCabinetFloatBackCollapsed(!isCabinetFloatBackCollapsed());
+        updateCabinetBackButtons();
+        if (e.detail > 0) floatCollapseBtn.blur();
+      });
+    }
+    const cabBody = backdrop.querySelector('#cabinetBody');
+    if (cabBody) {
+      cabBody.addEventListener('scroll', () => {
+        const fw = document.getElementById('cabinetFloatBackWrap');
+        if (fw && fw.classList.contains('is-visible')) {
+          fw.classList.toggle('is-scrolled', cabBody.scrollTop > 30);
+        }
+      }, { passive: true });
+    }
     if (!window._cabinetEscListenerBound) {
       window._cabinetEscListenerBound = true;
       document.addEventListener('keydown', (e) => {
@@ -5598,6 +5758,13 @@ function openUserCabinetModal(tab) {
         }
       });
     }
+  }
+
+  const wasOpen = backdrop.classList.contains('show');
+  if (!wasOpen) {
+    cabinetTabHistory = [];
+    lastRenderedCabinetTab = null;
+    isCabinetBackNavigation = false;
   }
 
   if (tab) {
@@ -5621,6 +5788,10 @@ function closeUserCabinetModal() {
     document.removeEventListener('click', cabinetDropdownDocClickHandler);
     cabinetDropdownDocClickHandler = null;
   }
+  cabinetTabHistory = [];
+  lastRenderedCabinetTab = null;
+  isCabinetBackNavigation = false;
+  updateCabinetBackButtons();
   const backdrop = document.getElementById('userCabinetBackdrop');
   if (backdrop) {
     backdrop.style.display = 'none';
@@ -8931,6 +9102,16 @@ function refreshCabinetHeaderRankAndScores() {
 function renderUserCabinetContent() {
   const body = document.getElementById('cabinetBody');
   if (!body) return;
+
+  if (!isCabinetBackNavigation && lastRenderedCabinetTab && lastRenderedCabinetTab !== currentCabinetTab) {
+    if (cabinetTabHistory[cabinetTabHistory.length - 1] !== lastRenderedCabinetTab) {
+      cabinetTabHistory.push(lastRenderedCabinetTab);
+      if (cabinetTabHistory.length > 20) cabinetTabHistory.shift();
+    }
+  }
+  isCabinetBackNavigation = false;
+  lastRenderedCabinetTab = currentCabinetTab;
+  updateCabinetBackButtons();
 
   loadCachedUserProfile();
 
