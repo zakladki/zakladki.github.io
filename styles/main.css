@@ -23731,6 +23731,211 @@ body.dark-mode .admin-stats-cost-badge.is-heavy {
   border-bottom: none;
 }
 
+/* Адмін-вибірка власників рамок аватарки (для розіграшів) */
+.admin-frame-controls {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.admin-frame-select {
+  width: auto;
+  min-width: 195px;
+  flex: 1 1 195px;
+  max-width: 260px;
+}
+.admin-frame-mode-group {
+  display: inline-flex;
+  align-items: center;
+  border-radius: 8px;
+  border: 1px solid var(--border-color, #cbd5e1);
+  background: rgba(148, 163, 184, 0.08);
+  padding: 2px;
+  gap: 2px;
+}
+body.dark-mode .admin-frame-mode-group {
+  border-color: rgba(148, 163, 184, 0.25);
+  background: rgba(15, 23, 42, 0.5);
+}
+.admin-frame-mode-btn {
+  border: none;
+  background: transparent;
+  color: var(--text-muted, #475569);
+  font-size: 0.74rem;
+  font-weight: 600;
+  padding: 4px 9px;
+  border-radius: 6px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 0.16s ease, color 0.16s ease;
+}
+.admin-frame-mode-btn.active {
+  background: #ffffff;
+  color: #1d4ed8;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.12);
+}
+body.dark-mode .admin-frame-mode-btn {
+  color: #94a3b8;
+}
+body.dark-mode .admin-frame-mode-btn.active {
+  background: #1e293b;
+  color: #93c5fd;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
+}
+.admin-frame-empty {
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: rgba(148, 163, 184, 0.08);
+  border: 1px dashed rgba(148, 163, 184, 0.35);
+  font-size: 0.79rem;
+  color: var(--text-muted, #475569);
+}
+body.dark-mode .admin-frame-empty {
+  color: #cbd5e1;
+  background: rgba(15, 23, 42, 0.45);
+}
+.admin-frame-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding-top: 8px;
+  border-top: 1px solid rgba(148, 163, 184, 0.2);
+}
+.admin-frame-winner-box {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid rgba(245, 158, 11, 0.55);
+  background: linear-gradient(135deg, rgba(254, 243, 199, 0.85), rgba(255, 251, 235, 0.95));
+}
+body.dark-mode .admin-frame-winner-box {
+  background: linear-gradient(135deg, rgba(120, 53, 15, 0.35), rgba(69, 26, 3, 0.4));
+  border-color: rgba(251, 191, 36, 0.5);
+}
+.admin-frame-winner-main {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.admin-frame-winner-crown {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(245, 158, 11, 0.22);
+  color: #b45309;
+  font-size: 0.95rem;
+  flex-shrink: 0;
+}
+body.dark-mode .admin-frame-winner-crown {
+  color: #fde047;
+  background: rgba(251, 191, 36, 0.2);
+}
+.admin-frame-winner-info {
+  min-width: 0;
+}
+.admin-frame-winner-kicker {
+  font-size: 0.69rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  color: #b45309;
+}
+body.dark-mode .admin-frame-winner-kicker {
+  color: #fcd34d;
+}
+.admin-frame-winner-name {
+  font-size: 0.84rem;
+  color: #0f172a;
+  word-break: break-word;
+}
+body.dark-mode .admin-frame-winner-name {
+  color: #f8fafc;
+}
+.admin-frame-owners-list {
+  max-height: 240px;
+  overflow-y: auto;
+  border: 1px solid var(--border-color, #e2e8f0);
+  border-radius: 8px;
+  background: var(--card-bg, #ffffff);
+}
+body.dark-mode .admin-frame-owners-list {
+  background: #0f172a;
+  border-color: rgba(255, 255, 255, 0.1);
+}
+.admin-frame-owner-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.18);
+  font-size: 0.78rem;
+}
+.admin-frame-owner-row:last-child {
+  border-bottom: none;
+}
+.admin-frame-owner-row.is-winner {
+  background: rgba(254, 243, 199, 0.65);
+}
+body.dark-mode .admin-frame-owner-row.is-winner {
+  background: rgba(245, 158, 11, 0.18);
+}
+.admin-frame-owner-num {
+  width: 26px;
+  font-weight: 700;
+  color: var(--text-muted, #64748b);
+  font-family: monospace, system-ui, sans-serif;
+  flex-shrink: 0;
+}
+.admin-frame-owner-main {
+  min-width: 0;
+  flex: 1;
+}
+.admin-frame-owner-name {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+}
+.admin-frame-owner-email {
+  font-size: 0.72rem;
+  color: var(--text-muted, #64748b);
+}
+body.dark-mode .admin-frame-owner-email {
+  color: #94a3b8;
+}
+.admin-frame-owner-status {
+  font-size: 0.69rem;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(148, 163, 184, 0.14);
+  color: #475569;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.admin-frame-owner-status.is-wearing {
+  background: rgba(16, 185, 129, 0.14);
+  color: #047857;
+}
+body.dark-mode .admin-frame-owner-status {
+  background: rgba(148, 163, 184, 0.16);
+  color: #cbd5e1;
+}
+body.dark-mode .admin-frame-owner-status.is-wearing {
+  background: rgba(52, 211, 153, 0.2);
+  color: #6ee7b7;
+}
+
 /* Сумісність flex/grid відступів gap-1 / gap-2 / gap-3 для панелей кабінету та адмінки */
 .gap-1 {
   gap: 0.25rem !important;

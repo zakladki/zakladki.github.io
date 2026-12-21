@@ -14362,6 +14362,346 @@ async function renderAdminOrdersTab(forceRefresh = false) {
   }
 }
 
+const adminFrameQueryState = {
+  frameId: 'emerald',
+  mode: 'owned',
+  resultFrameId: '',
+  resultMode: '',
+  rows: null,
+  winnerUid: '',
+  readsSpent: 0,
+  fetchedAt: 0,
+  error: ''
+};
+
+function copyTextWithFallback(text, onSuccess) {
+  const safeText = String(text || '');
+  const fallbackCopy = () => {
+    try {
+      const ta = document.createElement('textarea');
+      ta.value = safeText;
+      ta.style.position = 'fixed';
+      ta.style.left = '-9999px';
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand('copy');
+      document.body.removeChild(ta);
+      if (onSuccess) onSuccess();
+    } catch (e) {
+      showQuickToast('Не вдалося скопіювати автоматично.', 'warning');
+    }
+  };
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(safeText).then(() => {
+      if (onSuccess) onSuccess();
+    }).catch(fallbackCopy);
+  } else {
+    fallbackCopy();
+  }
+}
+
+function pickRandomIndexFair(max) {
+  if (max <= 1) return 0;
+  if (window.crypto && typeof window.crypto.getRandomValues === 'function') {
+    const arr = new Uint32Array(1);
+    const limit = Math.floor(0x100000000 / max) * max;
+    let rand = 0;
+    do {
+      window.crypto.getRandomValues(arr);
+      rand = arr[0];
+    } while (rand >= limit);
+    return rand % max;
+  }
+  return Math.floor(Math.random() * max);
+}
+
+function buildAdminFrameOwnersResultsHtml() {
+  if (adminFrameQueryState.error) {
+    return `<div class="alert alert-warning small mb-0 mt-2"><i class="fas fa-exclamation-triangle mr-1"></i> ${escapeHtml(adminFrameQueryState.error)}</div>`;
+  }
+  if (adminFrameQueryState.rows === null) {
+    return '';
+  }
+
+  const rows = adminFrameQueryState.rows;
+  const resCfg = getAvatarFrameConfig(adminFrameQueryState.resultFrameId);
+  const frameName = resCfg ? resCfg.name : adminFrameQueryState.resultFrameId;
+  const modeLabel = adminFrameQueryState.resultMode === 'active' ? 'зараз носять' : 'усі, хто купив';
+  const fetchedStr = adminFrameQueryState.fetchedAt
+    ? new Date(adminFrameQueryState.fetchedAt).toLocaleTimeString('uk-UA', { hour: '2-digit', minute: '2-digit' })
+    : '';
+  const winnerIdx = adminFrameQueryState.winnerUid
+    ? rows.findIndex(r => r.uid === adminFrameQueryState.winnerUid)
+    : -1;
+  const winner = winnerIdx >= 0 ? rows[winnerIdx] : null;
+
+  if (rows.length === 0) {
+    return `
+      <div class="admin-frame-empty mt-2">
+        <i class="fas fa-inbox mr-1"></i>
+        Поки що немає учасників для рамки «<strong>${escapeHtml(frameName)}</strong>» (${modeLabel}).
+        <span class="text-muted">· ${adminFrameQueryState.readsSpent} чит.${fetchedStr ? ` · ${fetchedStr}` : ''}</span>
+      </div>
+    `;
+  }
+
+  const winnerBannerHtml = winner ? `
+    <div class="admin-frame-winner-box mt-2">
+      <div class="admin-frame-winner-main">
+        <span class="admin-frame-winner-crown"><i class="fas fa-trophy"></i></span>
+        <div class="admin-frame-winner-info">
+          <div class="admin-frame-winner-kicker">Переможець розіграшу (#${winnerIdx + 1} із ${rows.length})</div>
+          <div class="admin-frame-winner-name">
+            <strong>${escapeHtml(winner.displayName)}</strong>
+            ${winner.email ? `<span class="text-muted"> · ${escapeHtml(winner.email)}</span>` : ''}
+            <span class="lb-lvl-tag ml-1">Lv.${winner.expLevel}</span>
+          </div>
+        </div>
+      </div>
+      <button type="button" class="btn btn-sm btn-outline-warning admin-frame-copy-winner-btn" id="btnAdminCopyFrameWinner" title="Скопіювати дані переможця">
+        <i class="fas fa-copy"></i> Скопіювати
+      </button>
+    </div>
+  ` : '';
+
+  const rowsHtml = rows.map((r, i) => `
+    <div class="admin-frame-owner-row ${winner && r.uid === winner.uid ? 'is-winner' : ''}" data-frame-owner-uid="${escapeHtml(r.uid)}">
+      <span class="admin-frame-owner-num">#${i + 1}</span>
+      <div class="admin-frame-owner-main">
+        <div class="admin-frame-owner-name">
+          <span class="lb-frame-badge frame-${escapeHtml(adminFrameQueryState.resultFrameId)}"><i class="fas ${resCfg ? resCfg.icon : 'fa-gem'}"></i></span>
+          <strong class="text-truncate">${escapeHtml(r.displayName)}</strong>
+          <span class="lb-lvl-tag flex-shrink-0">Lv.${r.expLevel}</span>
+        </div>
+        <div class="admin-frame-owner-email text-truncate">${escapeHtml(r.email || r.uid)}</div>
+      </div>
+      <span class="admin-frame-owner-status ${r.isActive ? 'is-wearing' : ''}">
+        ${r.isActive ? 'Зараз носить' : 'У колекції'}
+      </span>
+    </div>
+  `).join('');
+
+  return `
+    <div class="admin-frame-summary mt-2">
+      <div class="small">
+        Рамка «<strong>${escapeHtml(frameName)}</strong>» (${modeLabel}): знайдено <strong>${rows.length}</strong>
+        <span class="text-muted">· ${adminFrameQueryState.readsSpent} чит.${fetchedStr ? ` · о ${fetchedStr}` : ''}</span>
+      </div>
+      <div class="d-flex align-items-center gap-2 flex-wrap">
+        <button type="button" class="btn btn-sm btn-outline-secondary admin-ctrl-accent" id="btnAdminCopyFrameOwners">
+          <i class="fas fa-copy mr-1"></i> Скопіювати список
+        </button>
+        <button type="button" class="btn btn-sm btn-warning font-weight-bold admin-ctrl-accent" id="btnAdminPickFrameWinner">
+          <i class="fas fa-dice mr-1"></i> ${winner ? 'Переобрати' : 'Випадковий переможець'}
+        </button>
+      </div>
+    </div>
+    ${winnerBannerHtml}
+    <div class="admin-frame-owners-list mt-2">
+      ${rowsHtml}
+    </div>
+  `;
+}
+
+function buildAdminFrameOwnersCardHtml() {
+  const optionsHtml = AVATAR_FRAMES_CONFIG.map(f => `
+    <option value="${f.id}" ${adminFrameQueryState.frameId === f.id ? 'selected' : ''}>
+      ${escapeHtml(f.name)} (${f.cost.toLocaleString('uk-UA')} куб.)
+    </option>
+  `).join('');
+
+  return `
+    <div class="admin-treasury-card mt-3" id="adminFrameOwnersCard">
+      <div class="d-flex align-items-center justify-content-between flex-wrap gap-2 mb-1">
+        <h6 class="admin-treasury-card-title mb-0"><i class="fas fa-gem text-warning"></i> Вибірка власників рамок (для розіграшів)</h6>
+        <span class="admin-stats-cost-badge is-eco"><i class="fas fa-filter"></i> Читає лише власників</span>
+      </div>
+      <p class="small text-muted mb-2">
+        Оберіть рамку аватарки, щоб отримати список учасників для розіграшу або чесно обрати випадкового переможця.
+      </p>
+      <div class="admin-frame-controls">
+        <select id="adminFrameSelect" class="form-control form-control-sm admin-frame-select" aria-label="Оберіть рамку аватарки">
+          ${optionsHtml}
+        </select>
+        <div class="admin-frame-mode-group" role="group" aria-label="Фільтр володіння рамкою">
+          <button type="button" class="admin-frame-mode-btn ${adminFrameQueryState.mode === 'owned' ? 'active' : ''}" data-frame-mode="owned">
+            Усі, хто купив
+          </button>
+          <button type="button" class="admin-frame-mode-btn ${adminFrameQueryState.mode === 'active' ? 'active' : ''}" data-frame-mode="active">
+            Лише хто зараз носить
+          </button>
+        </div>
+        <button type="button" class="btn btn-primary btn-sm font-weight-bold admin-ctrl-accent db-op-accent" id="btnAdminFetchFrameOwners">
+          <i class="fas fa-search mr-1"></i> Сформувати вибірку
+        </button>
+      </div>
+      <div id="adminFrameOwnersResults">
+        ${buildAdminFrameOwnersResultsHtml()}
+      </div>
+    </div>
+  `;
+}
+
+function bindAdminFrameOwnersEvents(container) {
+  const card = container.querySelector('#adminFrameOwnersCard');
+  if (!card) return;
+
+  const selectEl = card.querySelector('#adminFrameSelect');
+  const resultsEl = card.querySelector('#adminFrameOwnersResults');
+  const fetchBtn = card.querySelector('#btnAdminFetchFrameOwners');
+
+  if (selectEl) {
+    selectEl.onchange = () => {
+      adminFrameQueryState.frameId = selectEl.value;
+    };
+  }
+
+  card.querySelectorAll('.admin-frame-mode-btn').forEach(btn => {
+    btn.onclick = () => {
+      const m = btn.getAttribute('data-frame-mode') === 'active' ? 'active' : 'owned';
+      adminFrameQueryState.mode = m;
+      card.querySelectorAll('.admin-frame-mode-btn').forEach(b => {
+        b.classList.toggle('active', b.getAttribute('data-frame-mode') === m);
+      });
+    };
+  });
+
+  const bindResultActionButtons = () => {
+    const copyListBtn = card.querySelector('#btnAdminCopyFrameOwners');
+    if (copyListBtn) {
+      copyListBtn.onclick = () => {
+        const rows = adminFrameQueryState.rows || [];
+        if (!rows.length) return;
+        const cfg = getAvatarFrameConfig(adminFrameQueryState.resultFrameId);
+        const fName = cfg ? cfg.name : adminFrameQueryState.resultFrameId;
+        const modeTxt = adminFrameQueryState.resultMode === 'active' ? 'лише хто зараз носить' : 'усі, хто купив';
+        const lines = [
+          `Учасники з рамкою «${fName}» (${modeTxt}) - ${rows.length}:`,
+          ...rows.map((r, i) => `${i + 1}. ${r.displayName} | ${r.email || r.uid} | Lv.${r.expLevel} | ${r.isActive ? 'Зараз носить' : 'У колекції'}`)
+        ];
+        copyTextWithFallback(lines.join('\n'), () => {
+          showQuickToast(`Скопійовано ${rows.length} учасників!`, 'success');
+        });
+      };
+    }
+
+    const pickBtn = card.querySelector('#btnAdminPickFrameWinner');
+    if (pickBtn) {
+      pickBtn.onclick = () => {
+        const rows = adminFrameQueryState.rows || [];
+        if (!rows.length) return;
+        const idx = pickRandomIndexFair(rows.length);
+        adminFrameQueryState.winnerUid = rows[idx].uid;
+        if (resultsEl) {
+          resultsEl.innerHTML = buildAdminFrameOwnersResultsHtml();
+          bindResultActionButtons();
+          const winRow = resultsEl.querySelector('.admin-frame-owner-row.is-winner');
+          if (winRow && typeof winRow.scrollIntoView === 'function') {
+            winRow.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+          }
+        }
+        showQuickToast(`Переможець: ${rows[idx].displayName}!`, 'success', { duration: 6000 });
+      };
+    }
+
+    const copyWinnerBtn = card.querySelector('#btnAdminCopyFrameWinner');
+    if (copyWinnerBtn) {
+      copyWinnerBtn.onclick = () => {
+        const rows = adminFrameQueryState.rows || [];
+        const win = rows.find(r => r.uid === adminFrameQueryState.winnerUid);
+        if (!win) return;
+        const cfg = getAvatarFrameConfig(adminFrameQueryState.resultFrameId);
+        const fName = cfg ? cfg.name : adminFrameQueryState.resultFrameId;
+        const txt = `Переможець («${fName}»): ${win.displayName} | ${win.email || win.uid} | Lv.${win.expLevel}`;
+        copyTextWithFallback(txt, () => {
+          showQuickToast('Дані переможця скопійовано!', 'success');
+        });
+      };
+    }
+  };
+
+  bindResultActionButtons();
+
+  if (fetchBtn) {
+    fetchBtn.onclick = async () => {
+      if (!isAdminUser() || !firebaseDb) return;
+      const frameId = adminFrameQueryState.frameId;
+      const mode = adminFrameQueryState.mode;
+      const cfg = getAvatarFrameConfig(frameId);
+      if (!cfg) return;
+
+      fetchBtn.disabled = true;
+      fetchBtn.innerHTML = '<i class="fas fa-spinner fa-spin mr-1"></i> Пошук...';
+      adminFrameQueryState.error = '';
+
+      try {
+        const usersCol = firebaseDb.collection('users');
+        const q = mode === 'active'
+          ? usersCol.where('profile.activeAvatarFrame', '==', frameId)
+          : usersCol.where('profile.ownedAvatarFrames', 'array-contains', frameId);
+        const qSnap = await q.get();
+
+        const list = [];
+        qSnap.forEach(doc => {
+          const d = doc.data() || {};
+          const prof = d.profile || {};
+          const totalEarned = Number(prof.cubesTotalEarned) || 0;
+          const expInfo = getUserExperienceLevelInfo(totalEarned);
+          const isActive = String(prof.activeAvatarFrame || '') === frameId;
+          const displayName = String(d.displayName || prof.leaderboardName || d.email || doc.id).trim();
+          list.push({
+            uid: doc.id,
+            displayName,
+            email: String(d.email || '').trim(),
+            expLevel: expInfo ? expInfo.expLevel : 1,
+            cubesTotalEarned: totalEarned,
+            isActive
+          });
+        });
+
+        list.sort((a, b) => {
+          if (a.isActive !== b.isActive) return a.isActive ? -1 : 1;
+          if (b.cubesTotalEarned !== a.cubesTotalEarned) return b.cubesTotalEarned - a.cubesTotalEarned;
+          return a.displayName.localeCompare(b.displayName, 'uk');
+        });
+
+        adminFrameQueryState.resultFrameId = frameId;
+        adminFrameQueryState.resultMode = mode;
+        adminFrameQueryState.rows = list;
+        adminFrameQueryState.winnerUid = '';
+        adminFrameQueryState.readsSpent = qSnap.size || 1;
+        adminFrameQueryState.fetchedAt = Date.now();
+
+        if (resultsEl) {
+          resultsEl.innerHTML = buildAdminFrameOwnersResultsHtml();
+          bindResultActionButtons();
+        }
+        showQuickToast(
+          buildDbActionToastHtml({
+            title: `Рамка «${cfg.name}»: знайдено ${list.length} учасників`,
+            reads: qSnap.size || 1,
+            writes: 0,
+            deletes: 0,
+            actionSpent: 0
+          }),
+          'info',
+          { duration: 9000, closeable: true, showProgress: true }
+        );
+      } catch (err) {
+        adminFrameQueryState.error = `Не вдалося сформувати вибірку: ${(err && err.message) || 'помилка Firestore'}`;
+        if (resultsEl) {
+          resultsEl.innerHTML = buildAdminFrameOwnersResultsHtml();
+        }
+      } finally {
+        if (document.body.contains(fetchBtn)) {
+          fetchBtn.disabled = false;
+          fetchBtn.innerHTML = '<i class="fas fa-search mr-1"></i> Сформувати вибірку';
+        }
+      }
+    };
+  }
+}
+
 async function renderAdminStatsPanel(container, forceRefresh = false) {
   if (!container || !firebaseDb || !isAdminUser()) return;
   container.innerHTML = `${getAdminSubNavHtml('stats')}<div class="text-center py-4 text-muted"><i class="fas fa-spinner fa-spin fa-2x"></i></div>`;
@@ -14496,9 +14836,12 @@ async function renderAdminStatsPanel(container, forceRefresh = false) {
         <div>${renderPreviewList(snap ? snap.topAll : [], 'cubesTotalEarned')}</div>
       </div>
     </div>
+
+    ${buildAdminFrameOwnersCardHtml()}
   `;
 
   bindAdminSubNavEvents(container);
+  bindAdminFrameOwnersEvents(container);
 
   const refreshStatsBtn = container.querySelector('#btnAdminRefreshStatsCard');
   if (refreshStatsBtn) {
