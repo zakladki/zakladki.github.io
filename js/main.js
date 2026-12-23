@@ -5576,82 +5576,18 @@ function getCabinetTabShortName(tabId) {
   return map[tabId] || 'Попередній розділ';
 }
 
-const CABINET_FLOAT_BACK_COLLAPSED_KEY = 'topz_cabinet_float_back_collapsed';
-
-function isCabinetFloatBackCollapsed() {
-  try {
-    return localStorage.getItem(CABINET_FLOAT_BACK_COLLAPSED_KEY) === '1';
-  } catch (e) {
-    return false;
-  }
-}
-
-function setCabinetFloatBackCollapsed(collapsed) {
-  try {
-    localStorage.setItem(CABINET_FLOAT_BACK_COLLAPSED_KEY, collapsed ? '1' : '0');
-  } catch (e) {}
-}
-
 function updateCabinetBackButtons() {
   const headerBtn = document.getElementById('cabinetHeaderBackBtn');
-  const floatWrap = document.getElementById('cabinetFloatBackWrap');
-  const floatBtn = document.getElementById('cabinetFloatBackBtn');
-  const collapseBtn = document.getElementById('cabinetFloatBackCollapseBtn');
-  const body = document.getElementById('cabinetBody');
+  if (!headerBtn) return;
   const hasHistory = Array.isArray(cabinetTabHistory) && cabinetTabHistory.length > 0;
-  const prevTab = hasHistory ? cabinetTabHistory[cabinetTabHistory.length - 1] : '';
-  const prevLabel = hasHistory ? getCabinetTabShortName(prevTab) : '';
-  const collapsed = isCabinetFloatBackCollapsed();
-
-  if (headerBtn) {
-    if (hasHistory) {
-      headerBtn.style.display = 'inline-flex';
-      headerBtn.title = `НАЗАД: ${prevLabel}`;
-      headerBtn.setAttribute('aria-label', `Повернутися назад до розділу ${prevLabel}`);
-    } else {
-      headerBtn.style.display = 'none';
-    }
-  }
-
-  if (floatWrap) {
-    if (hasHistory) {
-      floatWrap.classList.add('is-visible');
-      floatWrap.classList.toggle('is-scrolled', !!(body && body.scrollTop > 30));
-      floatWrap.classList.toggle('is-collapsed', collapsed);
-    } else {
-      floatWrap.classList.remove('is-visible', 'is-scrolled');
-    }
-  }
-
-  if (body) {
-    body.classList.toggle('has-float-back', hasHistory && !collapsed);
-    body.classList.toggle('has-float-back-collapsed', hasHistory && collapsed);
-  }
-
-  if (floatBtn) {
-    const subEl = floatBtn.querySelector('.cabinet-float-back-dest');
-    if (hasHistory) {
-      floatBtn.title = `НАЗАД: ${prevLabel}`;
-      floatBtn.setAttribute('aria-label', `Повернутися назад до розділу ${prevLabel}`);
-      if (subEl) subEl.textContent = prevLabel;
-    } else if (subEl) {
-      subEl.textContent = '';
-    }
-  }
-
-  if (collapseBtn) {
-    const svgPath = collapseBtn.querySelector('svg path');
-    if (collapsed) {
-      collapseBtn.title = hasHistory ? `Розгорнути «НАЗАД · ${prevLabel}»` : 'Розгорнути кнопку НАЗАД';
-      collapseBtn.setAttribute('aria-label', collapseBtn.title);
-      collapseBtn.setAttribute('aria-expanded', 'false');
-      if (svgPath) svgPath.setAttribute('d', 'M8.5 3.25 4.75 7l3.75 3.75');
-    } else {
-      collapseBtn.title = 'Згорнути кнопку НАЗАД';
-      collapseBtn.setAttribute('aria-label', 'Згорнути кнопку НАЗАД');
-      collapseBtn.setAttribute('aria-expanded', 'true');
-      if (svgPath) svgPath.setAttribute('d', 'M5.5 3.25 9.25 7 5.5 10.75');
-    }
+  if (hasHistory) {
+    const prevTab = cabinetTabHistory[cabinetTabHistory.length - 1];
+    const prevLabel = getCabinetTabShortName(prevTab);
+    headerBtn.style.display = 'inline-flex';
+    headerBtn.title = `НАЗАД: ${prevLabel}`;
+    headerBtn.setAttribute('aria-label', `Повернутися назад до розділу ${prevLabel}`);
+  } else {
+    headerBtn.style.display = 'none';
   }
 }
 
@@ -5704,19 +5640,6 @@ function openUserCabinetModal(tab) {
         <div class="cabinet-body" id="cabinetBody">
           <!-- Динамічний вміст -->
         </div>
-        <div class="cabinet-float-back-wrap" id="cabinetFloatBackWrap">
-          <button type="button" class="cabinet-float-back-btn" id="cabinetFloatBackBtn" aria-label="Повернутися назад">
-            <i class="fas fa-arrow-left" aria-hidden="true"></i>
-            <span class="cabinet-float-back-label">НАЗАД</span>
-            <span class="cabinet-float-back-sep" aria-hidden="true">&middot;</span>
-            <span class="cabinet-float-back-dest"></span>
-          </button>
-          <button type="button" class="cabinet-float-back-collapse" id="cabinetFloatBackCollapseBtn" aria-label="Згорнути кнопку НАЗАД" title="Згорнути кнопку НАЗАД" aria-expanded="true">
-            <svg width="14" height="14" viewBox="0 0 14 14" fill="none" aria-hidden="true">
-              <path d="M5.5 3.25 9.25 7 5.5 10.75" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
-            </svg>
-          </button>
-        </div>
       </div>
     `;
     document.body.appendChild(backdrop);
@@ -5727,26 +5650,6 @@ function openUserCabinetModal(tab) {
     backdrop.querySelector('#cabinetCloseBtn').addEventListener('click', closeUserCabinetModal);
     const headerBackBtn = backdrop.querySelector('#cabinetHeaderBackBtn');
     if (headerBackBtn) headerBackBtn.addEventListener('click', navigateCabinetBack);
-    const floatBackBtn = backdrop.querySelector('#cabinetFloatBackBtn');
-    if (floatBackBtn) floatBackBtn.addEventListener('click', navigateCabinetBack);
-    const floatCollapseBtn = backdrop.querySelector('#cabinetFloatBackCollapseBtn');
-    if (floatCollapseBtn) {
-      floatCollapseBtn.addEventListener('click', (e) => {
-        e.stopPropagation();
-        setCabinetFloatBackCollapsed(!isCabinetFloatBackCollapsed());
-        updateCabinetBackButtons();
-        if (e.detail > 0) floatCollapseBtn.blur();
-      });
-    }
-    const cabBody = backdrop.querySelector('#cabinetBody');
-    if (cabBody) {
-      cabBody.addEventListener('scroll', () => {
-        const fw = document.getElementById('cabinetFloatBackWrap');
-        if (fw && fw.classList.contains('is-visible')) {
-          fw.classList.toggle('is-scrolled', cabBody.scrollTop > 30);
-        }
-      }, { passive: true });
-    }
     if (!window._cabinetEscListenerBound) {
       window._cabinetEscListenerBound = true;
       document.addEventListener('keydown', (e) => {
@@ -8854,7 +8757,7 @@ function renderCubesRollModalBody(justLanded) {
     </div>
 
     <button type="button" class="cubes-treasury-link-btn" id="btnCubesOpenTreasury">
-      <i class="fas fa-landmark"></i> Скарбниця (10 000/рік) і промокоди
+      <i class="fas fa-landmark"></i> Скарбниця (10 000/рік) та Промокоди
     </button>
 
     <div class="cubes-modal-footnote">
@@ -9035,7 +8938,7 @@ function computeUserLeaderboardHeaderRank(sortMode = 'year') {
       rankNum,
       yearEarned: shownYear,
       totalEarned: shownTotal,
-      periodLabel: 'Місце в ТОП',
+      periodLabel: 'Місце в рейтингу',
       title: `Ваше місце: #${rankNum} із ${rows.length}. Натисніть, щоб відкрити позицію в рейтингу`
     };
   }
@@ -9048,7 +8951,7 @@ function computeUserLeaderboardHeaderRank(sortMode = 'year') {
       rankNum: -1,
       yearEarned: shownYear,
       totalEarned: shownTotal,
-      periodLabel: 'Місце в ТОП',
+      periodLabel: 'Місце в рейтингу',
       title: `Для потрапляння в рейтинг потрібно від ${LEADERBOARD_MIN_CUBES_THRESHOLD} куб.`
     };
   }
@@ -9059,7 +8962,7 @@ function computeUserLeaderboardHeaderRank(sortMode = 'year') {
     rankNum: -1,
     yearEarned: shownYear,
     totalEarned: shownTotal,
-    periodLabel: 'Місце в ТОП',
+    periodLabel: 'Місце в рейтингу',
     title: 'Поза поточним рейтингом'
   };
 }
@@ -9078,7 +8981,7 @@ function refreshCabinetHeaderRankAndScores() {
     rankBox.setAttribute('title', rankInfo.title);
     const lblEl = rankBox.querySelector('.cabinet-stat-box-lbl');
     const valEl = rankBox.querySelector('.cabinet-stat-box-val');
-    if (lblEl) lblEl.textContent = `${rankInfo.periodLabel || 'Місце в ТОП'}:`;
+    if (lblEl) lblEl.textContent = `${rankInfo.periodLabel || 'Місце в рейтингу'}:`;
     if (valEl) valEl.textContent = rankInfo.label;
   }
 
@@ -9297,7 +9200,7 @@ function renderUserCabinetContent() {
       </div>
       <div class="cabinet-user-right-stats ${currentUser ? '' : 'is-guest'}">
         ${currentUser ? `
-          <div class="cabinet-stats-kicker">Статистика досвіду</div>
+          <div class="cabinet-stats-kicker">Зібрано кубів</div>
           <button type="button" class="cabinet-header-stat-box ${currentCabinetTab === 'leaderboard' && activeLbSort === 'year' ? 'is-primary' : ''}" id="cabinetHeaderYearBox" title="Статистика: усього зароблено за ${curYear} рік (не поточний баланс). Натисніть, щоб відкрити рейтинг">
             <span class="cabinet-stat-box-lbl">За ${curYear} рік</span>
             <strong class="cabinet-stat-box-val">${headerYearEarned.toLocaleString('uk-UA')} куб.</strong>
@@ -9307,7 +9210,7 @@ function renderUserCabinetContent() {
             <strong class="cabinet-stat-box-val">${headerTotalEarned.toLocaleString('uk-UA')} куб.</strong>
           </button>
           <button type="button" class="cabinet-header-stat-box cabinet-header-rank-box is-${rankInfo.state}" id="btnCabinetRankBox" title="${escapeHtml(rankInfo.title)}">
-            <span class="cabinet-stat-box-lbl">${escapeHtml(rankInfo.periodLabel || 'Місце в ТОП')}:</span>
+            <span class="cabinet-stat-box-lbl">${escapeHtml(rankInfo.periodLabel || 'Місце в рейтингу')}:</span>
             <strong class="cabinet-stat-box-val">${escapeHtml(rankInfo.label)}</strong>
           </button>
         ` : `
@@ -10615,13 +10518,10 @@ async function renderLeaderboardTab(forceRefresh = false) {
 
   container.innerHTML = `
     <div class="cabinet-leaderboard-wrap">
-      <p class="cabinet-section-lead">Змагання спільноти за ${curYear} рік та весь час. У рейтинг потрапляють учасники від <strong>${LEADERBOARD_MIN_CUBES_THRESHOLD} куб.</strong></p>
+      <p class="cabinet-section-lead">Змагання спільноти за ${curYear} рік та весь час.</p>
 
       <div class="lb-toolbar-row">
         <div class="lb-toolbar-left" id="lbToolbarLeft">
-          <div class="lb-period-pill">
-            <i class="fas fa-calendar-check text-primary"></i> Поточний рейтинг (${curYear} + весь час)
-          </div>
           <div class="lb-select-group lb-mobile-sort-wrap">
             <label for="lbMobileSortSelect"><i class="fas fa-sort-amount-down"></i> Сортування:</label>
             <select id="lbMobileSortSelect" class="lb-toolbar-select">
@@ -10753,12 +10653,33 @@ async function renderLeaderboardTab(forceRefresh = false) {
   const { rows, snapshot, rulesDenied } = result;
   const displayYear = (snapshot && snapshot.year) ? snapshot.year : curYear;
 
+  const selfIdx = currentUser ? rows.findIndex(r => r.uid === currentUser.uid) : -1;
+  const selfPayload = currentUser ? buildLeaderboardPayload(currentUser.uid, userProfileSettings, currentUser.displayName) : null;
+  const selfCardIsAnon = selfPayload ? selfPayload.isAnonymous : false;
+  const selfActiveScore = selfPayload ? (safeMode === 'year' ? selfPayload.cubesYearEarned : selfPayload.cubesTotalEarned) : 0;
+  const selfBelowMin = Boolean(selfPayload && selfIdx < 0 && selfActiveScore < LEADERBOARD_MIN_CUBES_THRESHOLD);
+  const selfNeededCubes = selfBelowMin ? Math.max(1, LEADERBOARD_MIN_CUBES_THRESHOLD - selfActiveScore) : 0;
+
+  refreshCabinetHeaderRankAndScores();
+
+  const selfToolbarHtml = currentUser && selfPayload ? `
+    <div class="lb-user-status-line is-in-toolbar">
+      <div class="lb-user-status-pos">
+        ${selfIdx >= 0 ? `
+          <span class="lb-rank-inline-pill ${selfIdx < 3 ? `is-top-${selfIdx + 1}` : ''}">#${selfIdx + 1}</span>
+          <span>Ваше місце: <strong>#${selfIdx + 1} із ${rows.length}</strong></span>
+          ${selfIdx >= 5 ? `<button type="button" class="lb-privacy-link" id="btnLbJumpSelf">Показати рядок ↓</button>` : ''}
+        ` : (selfBelowMin
+          ? `<span class="lb-min-hint"><i class="fas fa-info-circle"></i> До входу в рейтинг ще <strong>${selfNeededCubes} куб.</strong></span>`
+          : `<span>Ваше місце: <strong>поза поточним рейтингом</strong></span>`)}
+      </div>
+    </div>
+  ` : '';
+
   const toolbarLeft = container.querySelector('#lbToolbarLeft');
   if (toolbarLeft) {
     toolbarLeft.innerHTML = `
-      <div class="lb-period-pill">
-        <i class="fas fa-calendar-check text-primary"></i> Поточний рейтинг (${curYear} + весь час)
-      </div>
+      ${selfToolbarHtml}
       <div class="lb-select-group lb-mobile-sort-wrap">
         <label for="lbMobileSortSelect"><i class="fas fa-sort-amount-down"></i> Сортування:</label>
         <select id="lbMobileSortSelect" class="lb-toolbar-select">
@@ -10770,30 +10691,16 @@ async function renderLeaderboardTab(forceRefresh = false) {
       </div>
     `;
     bindToolbarControls();
+    const jumpSelfBtnToolbar = toolbarLeft.querySelector('#btnLbJumpSelf');
+    if (jumpSelfBtnToolbar) {
+      jumpSelfBtnToolbar.onclick = () => {
+        const anchor = document.getElementById('lbSelfRowAnchor');
+        if (anchor) anchor.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      };
+    }
   }
 
-  const selfIdx = currentUser ? rows.findIndex(r => r.uid === currentUser.uid) : -1;
-  const selfPayload = currentUser ? buildLeaderboardPayload(currentUser.uid, userProfileSettings, currentUser.displayName) : null;
-  const selfCardIsAnon = selfPayload ? selfPayload.isAnonymous : false;
-  const selfActiveScore = selfPayload ? (safeMode === 'year' ? selfPayload.cubesYearEarned : selfPayload.cubesTotalEarned) : 0;
-  const selfBelowMin = Boolean(selfPayload && selfIdx < 0 && selfActiveScore < LEADERBOARD_MIN_CUBES_THRESHOLD);
-  const selfNeededCubes = selfBelowMin ? Math.max(1, LEADERBOARD_MIN_CUBES_THRESHOLD - selfActiveScore) : 0;
-
-  refreshCabinetHeaderRankAndScores();
-
-  const selfLineHtml = currentUser && selfPayload ? `
-    <div class="lb-user-status-line">
-      <div class="lb-user-status-pos">
-        ${selfIdx >= 0 ? `
-          <span class="lb-rank-inline-pill ${selfIdx < 3 ? `is-top-${selfIdx + 1}` : ''}">#${selfIdx + 1}</span>
-          <span>Ваше місце в рейтингу: <strong>#${selfIdx + 1} із ${rows.length}</strong></span>
-          ${selfIdx >= 5 ? `<button type="button" class="lb-privacy-link" id="btnLbJumpSelf">Показати рядок ↓</button>` : ''}
-        ` : (selfBelowMin
-          ? `<span class="lb-min-hint"><i class="fas fa-info-circle"></i> Для входу в рейтинг потрібно від ${LEADERBOARD_MIN_CUBES_THRESHOLD} куб. (вам ще ${selfNeededCubes} куб.)</span>`
-          : `<span>Ваше місце: <strong>поза поточним рейтингом</strong>.</span>`)}
-      </div>
-    </div>
-  ` : `
+  const guestBannerHtml = !(currentUser && selfPayload) ? `
     <div class="lb-guest-banner">
       <div>
         <strong>Хочете потрапити в рейтинг активності?</strong>
@@ -10801,24 +10708,21 @@ async function renderLeaderboardTab(forceRefresh = false) {
       </div>
       <button type="button" class="btn btn-primary btn-sm font-weight-bold" id="btnLbGuestLogin">Увійти</button>
     </div>
-  `;
+  ` : '';
 
   const snapshotDateStr = snapshot && snapshot.generatedAt
     ? new Date(snapshot.generatedAt).toLocaleString('uk-UA', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })
     : '';
 
-  const summaryStripHtml = snapshot ? `
-    <div class="lb-snapshot-strip">
-      <div class="lb-snapshot-meta">
-        <i class="fas fa-chart-pie text-primary"></i>
-        <span><strong>${escapeHtml(snapshot.periodLabel)}</strong> · оновлено ${escapeHtml(snapshotDateStr || 'нещодавно')}</span>
-      </div>
+  const summaryStripInnerHtml = snapshot ? `
+    <div class="lb-snapshot-strip is-card-head">
       <div class="lb-snapshot-pills">
         <span><i class="fas fa-filter text-primary"></i> Поріг: <strong>від ${LEADERBOARD_MIN_CUBES_THRESHOLD} куб.</strong></span>
         ${snapshot.stats && snapshot.stats.totalParticipants !== null ? `<span><i class="fas fa-users"></i> Учасників: <strong>${snapshot.stats.totalParticipants.toLocaleString('uk-UA')}</strong></span>` : ''}
         ${snapshot.stats && snapshot.stats.activeYearParticipants !== null ? `<span><i class="fas fa-fire text-warning"></i> Активних за рік: <strong>${snapshot.stats.activeYearParticipants.toLocaleString('uk-UA')}</strong></span>` : ''}
         ${snapshot.stats && snapshot.stats.sumYearCubes !== null ? `<span><i class="fas fa-cube text-primary"></i> За ${escapeHtml(snapshot.year)}: <strong>${snapshot.stats.sumYearCubes.toLocaleString('uk-UA')}</strong> куб.</span>` : ''}
       </div>
+      <div class="lb-snapshot-updated">оновлено ${escapeHtml(snapshotDateStr || 'нещодавно')}</div>
     </div>
   ` : '';
 
@@ -10837,16 +10741,20 @@ async function renderLeaderboardTab(forceRefresh = false) {
 
   const listHtml = rows.length === 0
     ? `
-      <div class="lb-empty-state">
-        <i class="fas fa-trophy"></i>
-        <h6>${snapshot ? `У цьому списку поки що немає учасників від ${LEADERBOARD_MIN_CUBES_THRESHOLD} куб.` : 'Таблицю лідерів ще не сформовано'}</h6>
-        <p class="mb-0">${snapshot
-          ? `Для потрапляння до рейтингу потрібно набрати щонайменше ${LEADERBOARD_MIN_CUBES_THRESHOLD} куб. активності.`
-          : (isAdmin ? 'Натисніть «Оновити таблицю лідерів» вгорі або перейдіть у вкладку «Статистика» в Адмінці.' : 'Дані таблиці оновлюються орієнтовно раз на місяць або раз на квартал. Зазирніть трохи згодом!')}</p>
+      <div class="lb-list-card">
+        ${summaryStripInnerHtml}
+        <div class="lb-empty-state is-inside-card">
+          <i class="fas fa-trophy"></i>
+          <h6>${snapshot ? `У цьому списку поки що немає учасників від ${LEADERBOARD_MIN_CUBES_THRESHOLD} куб.` : 'Таблицю лідерів ще не сформовано'}</h6>
+          <p class="mb-0">${snapshot
+            ? `Для потрапляння до рейтингу потрібно набрати щонайменше ${LEADERBOARD_MIN_CUBES_THRESHOLD} куб. активності.`
+            : (isAdmin ? 'Натисніть «Оновити таблицю лідерів» вгорі або перейдіть у вкладку «Статистика» в Адмінці.' : 'Дані таблиці оновлюються орієнтовно раз на місяць або раз на квартал. Зазирніть трохи згодом!')}</p>
+        </div>
       </div>
     `
     : `
       <div class="lb-list-card">
+        ${summaryStripInnerHtml}
         <div class="lb-list-head">
           <span>Місце та учасник</span>
           <button type="button" class="lb-head-sort-btn ${safeMode === 'status' ? 'is-active' : ''}" data-lb-sort="status" title="Сортувати за статусом (0 чит.)">
@@ -10919,10 +10827,9 @@ async function renderLeaderboardTab(forceRefresh = false) {
 
   mount.innerHTML = `
     ${rulesHtml}
-    ${selfLineHtml}
-    ${summaryStripHtml}
+    ${guestBannerHtml}
     ${listHtml}
-    <div class="cabinet-levels-note mt-3">
+    <div class="lb-footer-plain-note mt-3">
       <i class="fas fa-award"></i>
       <div class="lb-footer-note-body">
         <div><strong>Регламент рейтингу:</strong> дані загальної таблиці оновлюються орієнтовно раз на місяць (інколи раз на квартал). За ${curYear} рік враховуються всі зібрані куби з 1 січня до 31 грудня (витрати на статуси не зменшують позицію). Натискайте на заголовки колонок для сортування таблиці (0 читань бази).</div>
@@ -15983,7 +15890,7 @@ async function renderAdminTreasuryPanel(container, forceRefresh = false) {
         `💎 Нагорода: +${amt} куб. (${slotsHint})`,
         reason ? `📝 Привід: ${reason}` : '',
         expiresLabel ? `⏳ Діє до: ${expiresLabel}` : '',
-        '👉 Де активувати: Особистий кабінет -> «Скарбниця і промокоди» або натисніть іконку Куба -> «Скарбниця (10 000/рік) і промокоди».'
+        '👉 Де активувати: Особистий кабінет -> «Скарбниця і промокоди» або натисніть іконку Куба -> «Скарбниця (10 000/рік) та Промокоди».'
       ].filter(Boolean).join('\n');
 
       if (navigator.clipboard && navigator.clipboard.writeText) {
