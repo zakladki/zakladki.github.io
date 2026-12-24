@@ -9047,7 +9047,7 @@ function renderUserCabinetContent() {
       col: 1,
       group: 'Головне',
       name: 'Мої закладки',
-      icon: '<i class="fas fa-star text-warning"></i>',
+      icon: '<i class="fas fa-heart text-danger"></i>',
       desc: 'Хмарні персональні сайти та швидкі посилання'
     },
     {
@@ -9980,6 +9980,15 @@ function renderCubeShopTab() {
   const balance = getUserCubesBalance();
   const extraFolders = getUserExtraCardsCount();
   const maxFoldersNow = getUserMaxCards();
+  const foldersUsed = (userBookmarkCards && userBookmarkCards.length) ? userBookmarkCards.length : 1;
+  const foldersUsedPct = maxFoldersNow > 0 ? Math.min(100, Math.round((foldersUsed / maxFoldersNow) * 100)) : 0;
+  const foldersLeft = Math.max(0, maxFoldersNow - foldersUsed);
+  const foldersLimitState = foldersUsed >= maxFoldersNow ? 'is-limit-full' : (foldersUsedPct >= 80 ? 'is-limit-warn' : '');
+  const foldersStatusBadge = foldersUsed >= maxFoldersNow
+    ? '<span class="shop-usage-tag is-full">Ліміт вичерпано</span>'
+    : (foldersLeft === 1
+      ? '<span class="shop-usage-tag is-warn">Лишилась 1 папка</span>'
+      : (foldersUsedPct >= 80 ? '<span class="shop-usage-tag is-warn">Майже заповнено</span>' : ''));
   const maxFoldersExtraCap = CUBE_SHOP_MAX_EXTRA_FOLDERS * CUBE_SHOP_FOLDER_STEP;
   const maxFoldersCap = MAX_USER_CARDS + maxFoldersExtraCap;
   const foldersMaxed = extraFolders >= CUBE_SHOP_MAX_EXTRA_FOLDERS;
@@ -9989,6 +9998,15 @@ function renderCubeShopTab() {
   const extraPacks = getUserExtraBookmarkPacksCount();
   const extraSitesAdded = extraPacks * CUBE_SHOP_BOOKMARK_STEP;
   const maxBookmarksNow = getUserMaxBookmarks();
+  const bookmarksUsed = (userBookmarksList && userBookmarksList.length) ? userBookmarksList.length : 0;
+  const bookmarksUsedPct = maxBookmarksNow > 0 ? Math.min(100, Math.round((bookmarksUsed / maxBookmarksNow) * 100)) : 0;
+  const bookmarksLeft = Math.max(0, maxBookmarksNow - bookmarksUsed);
+  const bookmarksLimitState = bookmarksUsed >= maxBookmarksNow ? 'is-limit-full' : (bookmarksUsedPct >= 80 ? 'is-limit-warn' : '');
+  const bookmarksStatusBadge = bookmarksUsed >= maxBookmarksNow
+    ? '<span class="shop-usage-tag is-full">Ліміт вичерпано</span>'
+    : (bookmarksLeft > 0 && bookmarksLeft <= 5
+      ? `<span class="shop-usage-tag is-warn">Лишилось ${bookmarksLeft} сайтів</span>`
+      : (bookmarksUsedPct >= 80 ? '<span class="shop-usage-tag is-warn">Майже заповнено</span>' : ''));
   const maxBookmarksExtraCap = CUBE_SHOP_MAX_EXTRA_BOOKMARK_PACKS * CUBE_SHOP_BOOKMARK_STEP;
   const maxBookmarksCap = MAX_USER_BOOKMARKS + maxBookmarksExtraCap;
   const bookmarksMaxed = extraPacks >= CUBE_SHOP_MAX_EXTRA_BOOKMARK_PACKS;
@@ -10049,7 +10067,7 @@ function renderCubeShopTab() {
           <span>Розширення «Моїх Закладок»</span>
         </div>
         <div class="shop-upgrades-grid">
-          <div class="shop-upgrade-card ${foldersMaxed ? 'is-maxed' : ''}">
+          <div class="shop-upgrade-card ${foldersMaxed ? 'is-maxed' : foldersLimitState}">
             <div class="shop-upgrade-head is-compact">
               <div class="shop-upgrade-icon is-folder"><i class="fas fa-folder-plus"></i></div>
               <div class="shop-upgrade-hero-title">
@@ -10059,13 +10077,16 @@ function renderCubeShopTab() {
               <button type="button" class="shop-action-btn shop-inline-buy-btn ${foldersMaxed ? 'is-active-frame' : (canBuyFolder ? 'is-buy-ready db-op-accent' : 'is-disabled')}" id="btnShopBuyFolder" ${canBuyFolder ? '' : 'disabled'} title="${foldersMaxed ? 'Досягнуто максимум додаткових папок' : `Купити +${CUBE_SHOP_FOLDER_STEP} папку за ${CUBE_SHOP_FOLDER_COST} куб.`}">
                 ${foldersMaxed
                   ? '<i class="fas fa-check-circle"></i><span>Максимум</span>'
-                  : `<span class="shop-inline-buy-label">${canBuyFolder ? `Купити +${CUBE_SHOP_FOLDER_STEP} папку` : `Бракує ${(CUBE_SHOP_FOLDER_COST - balance).toLocaleString('uk-UA')}`}</span>
-                     <span class="shop-inline-cost-pill"><i class="fas fa-cubes"></i> ${CUBE_SHOP_FOLDER_COST}</span>`}
+                  : `<span class="shop-inline-cost-pill"><i class="fas fa-cubes"></i> ${CUBE_SHOP_FOLDER_COST}</span>
+                     <span class="shop-inline-buy-label">${canBuyFolder ? `Купити +${CUBE_SHOP_FOLDER_STEP} папку` : `Бракує ${(CUBE_SHOP_FOLDER_COST - balance).toLocaleString('uk-UA')}`}</span>`}
               </button>
             </div>
-            <p class="shop-upgrade-desc">Дозволяє створювати більше тематичних карток у «Моїх Закладках» для зручної організації сайтів.</p>
+            <p class="shop-upgrade-desc">Дозволяє створювати більше тематичних папок у «Моїх Закладках» для зручної організації сайтів.</p>
             <div class="shop-segmented-wrap">
-              <div class="shop-upgrade-sub is-folder is-centered">Зараз доступно: <strong>${maxFoldersNow}</strong></div>
+              <div class="shop-upgrade-sub is-folder is-centered ${foldersMaxed ? '' : foldersLimitState}">
+                <span>Використано: <strong>${foldersUsed}</strong> із <strong>${maxFoldersNow}</strong></span>
+                ${foldersMaxed ? '' : foldersStatusBadge}
+              </div>
               <div class="shop-progress-row">
                 <span class="shop-progress-end-val is-start">${MAX_USER_CARDS}</span>
                 <div class="shop-mini-progress is-segmented" title="Базово: ${MAX_USER_CARDS} // Докуплено: +${extraFolders * CUBE_SHOP_FOLDER_STEP} із +${maxFoldersExtraCap} (разом ${maxFoldersNow} із ${maxFoldersCap})">
@@ -10084,7 +10105,7 @@ function renderCubeShopTab() {
             </div>
           </div>
 
-          <div class="shop-upgrade-card ${bookmarksMaxed ? 'is-maxed' : ''}">
+          <div class="shop-upgrade-card ${bookmarksMaxed ? 'is-maxed' : bookmarksLimitState}">
             <div class="shop-upgrade-head is-compact">
               <div class="shop-upgrade-icon is-sites"><i class="fas fa-globe"></i></div>
               <div class="shop-upgrade-hero-title">
@@ -10094,13 +10115,16 @@ function renderCubeShopTab() {
               <button type="button" class="shop-action-btn shop-inline-buy-btn ${bookmarksMaxed ? 'is-active-frame' : (canBuyBookmarks ? 'is-buy-ready db-op-accent' : 'is-disabled')}" id="btnShopBuyBookmarks" ${canBuyBookmarks ? '' : 'disabled'} title="${bookmarksMaxed ? 'Досягнуто максимум додаткових сайтів' : `Купити +${CUBE_SHOP_BOOKMARK_STEP} сайтів за ${CUBE_SHOP_BOOKMARK_COST} куб.`}">
                 ${bookmarksMaxed
                   ? '<i class="fas fa-check-circle"></i><span>Максимум</span>'
-                  : `<span class="shop-inline-buy-label">${canBuyBookmarks ? `Купити +${CUBE_SHOP_BOOKMARK_STEP} сайтів` : `Бракує ${(CUBE_SHOP_BOOKMARK_COST - balance).toLocaleString('uk-UA')}`}</span>
-                     <span class="shop-inline-cost-pill"><i class="fas fa-cubes"></i> ${CUBE_SHOP_BOOKMARK_COST}</span>`}
+                  : `<span class="shop-inline-cost-pill"><i class="fas fa-cubes"></i> ${CUBE_SHOP_BOOKMARK_COST}</span>
+                     <span class="shop-inline-buy-label">${canBuyBookmarks ? `Купити +${CUBE_SHOP_BOOKMARK_STEP} сайтів` : `Бракує ${(CUBE_SHOP_BOOKMARK_COST - balance).toLocaleString('uk-UA')}`}</span>`}
               </button>
             </div>
             <p class="shop-upgrade-desc">Розширює хмарне сховище закладок пакетними слотами по +${CUBE_SHOP_BOOKMARK_STEP} посилань на кожну покупку.</p>
             <div class="shop-segmented-wrap">
-              <div class="shop-upgrade-sub is-sites is-centered">Зараз доступно: <strong>${maxBookmarksNow}</strong></div>
+              <div class="shop-upgrade-sub is-sites is-centered ${bookmarksMaxed ? '' : bookmarksLimitState}">
+                <span>Використано: <strong>${bookmarksUsed}</strong> із <strong>${maxBookmarksNow}</strong></span>
+                ${bookmarksMaxed ? '' : bookmarksStatusBadge}
+              </div>
               <div class="shop-progress-row">
                 <span class="shop-progress-end-val is-start">${MAX_USER_BOOKMARKS}</span>
                 <div class="shop-mini-progress is-segmented" title="Базово: ${MAX_USER_BOOKMARKS} // Докуплено: +${extraSitesAdded} із +${maxBookmarksExtraCap} (разом ${maxBookmarksNow} із ${maxBookmarksCap})">
@@ -10141,9 +10165,15 @@ function renderCubeShopTab() {
         </div>
       </div>
 
-      <div class="shop-info-strip">
-        <i class="fas fa-shield-alt"></i>
-        <span>Усі покупки - <strong>назавжди</strong>. Загальний досвід і рівень (1-${MAX_USER_EXPERIENCE_LEVEL}) не зменшуються.</span>
+      <div class="shop-plain-footer-notes">
+        <div class="shop-plain-note-line">
+          <i class="fas fa-info-circle is-info"></i>
+          <span>Можна купувати в будь-якому порядку - усі придбані рамки лишаються у вашій колекції та перемикаються будь-коли.</span>
+        </div>
+        <div class="shop-plain-note-line">
+          <i class="fas fa-shield-alt is-safe"></i>
+          <span>Усі покупки залишаються з вами <strong>назавжди</strong>.</span>
+        </div>
       </div>
     </div>
   `;
@@ -11566,47 +11596,78 @@ async function renderUserBookmarksTab() {
   if (!container) return;
 
   const cardsCount = (userBookmarkCards && userBookmarkCards.length) ? userBookmarkCards.length : 1;
+  const maxCards = getUserMaxCards();
   const bookmarksCount = (userBookmarksList && userBookmarksList.length) ? userBookmarksList.length : 0;
+  const maxBookmarks = getUserMaxBookmarks();
+  const cardsPct = Math.min(100, Math.round((cardsCount / Math.max(1, maxCards)) * 100));
+  const bookmarksPct = Math.min(100, Math.round((bookmarksCount / Math.max(1, maxBookmarks)) * 100));
+  const cardsTone = cardsCount >= maxCards ? 'is-full' : (cardsPct >= 80 ? 'is-warn' : '');
+  const bookmarksTone = bookmarksCount >= maxBookmarks ? 'is-full' : (bookmarksPct >= 80 ? 'is-warn' : '');
+  const anyLimitFull = cardsCount >= maxCards || bookmarksCount >= maxBookmarks;
+  const cardsLeft = Math.max(0, maxCards - cardsCount);
+  const sitesLeft = Math.max(0, maxBookmarks - bookmarksCount);
+  const statusCue = anyLimitFull
+    ? 'Ліміт вичерпано'
+    : (cardsLeft === 1
+      ? 'Лишилась 1 папка'
+      : (cardsLeft > 1 && cardsLeft <= 2
+        ? `Лишилось ${cardsLeft} папки`
+        : (sitesLeft > 0 && sitesLeft <= 5
+          ? `Лишилось ${sitesLeft} сайтів`
+          : '')));
 
   container.innerHTML = `
-    <div class="my-1 p-2 text-center cabinet-bookmarks-tab-box" style="background: rgba(225, 29, 72, 0.06); border: 1px solid rgba(225, 29, 72, 0.2); border-radius: 10px;">
-      <!-- Суцільний симетричний бейджик статистики з розділенням по центру -->
+    <div class="my-1 p-2 text-center cabinet-bookmarks-tab-box">
+      <!-- Єдиний компактний блок статистики з прогрес-барами -->
       <div class="cabinet-bm-unified-stats-wrap mb-2">
-        <div class="cabinet-bm-unified-badge">
-          <div class="cabinet-bm-stat-col">
-            <i class="fas fa-folder-open"></i>
-            <span>Карток: <strong>${cardsCount}</strong></span>
-          </div>
-          <div class="cabinet-bm-stat-divider"></div>
-          <div class="cabinet-bm-stat-col">
-            <i class="fas fa-globe"></i>
-            <span>Сайтів: <strong>${bookmarksCount}</strong></span>
-          </div>
-        </div>
-        <div class="cabinet-bm-unified-limits">
-          <div class="cabinet-bm-limit-col">
-            <i class="fas fa-info-circle"></i> <span>Ліміт: до <strong>${getUserMaxCards()}</strong> карток</span>
-          </div>
-          <div class="cabinet-bm-limit-divider"></div>
-          <div class="cabinet-bm-limit-col">
-            <i class="fas fa-info-circle"></i> <span>Ліміт: до <strong>${getUserMaxBookmarks()}</strong> сайтів</span>
-          </div>
-        </div>
+        <button type="button" class="cabinet-bm-meter-card ${anyLimitFull ? 'is-full' : (statusCue ? 'is-warn' : '')}" id="btnTabBmOpenShop" title="Відкрити «Крамницю кубів» для розширення лімітів" aria-label="Папки ${cardsCount} із ${maxCards}, Сайти ${bookmarksCount} із ${maxBookmarks}. Натисніть, щоб збільшити ліміт у Крамниці кубів">
+          <span class="cabinet-bm-meter-grid">
+            <span class="cabinet-bm-meter-col">
+              <span class="cabinet-bm-meter-head">
+                <span class="cabinet-bm-meter-label"><i class="fas fa-folder-open"></i> Папки</span>
+                <span class="cabinet-bm-meter-val ${cardsTone}"><strong>${cardsCount}</strong> / ${maxCards}</span>
+              </span>
+              <span class="cabinet-bm-meter-track">
+                <span class="cabinet-bm-meter-fill ${cardsTone}" style="width: ${cardsPct}%;"></span>
+              </span>
+            </span>
+            <span class="cabinet-bm-meter-divider" aria-hidden="true"></span>
+            <span class="cabinet-bm-meter-col">
+              <span class="cabinet-bm-meter-head">
+                <span class="cabinet-bm-meter-label"><i class="fas fa-globe"></i> Сайти</span>
+                <span class="cabinet-bm-meter-val ${bookmarksTone}"><strong>${bookmarksCount}</strong> / ${maxBookmarks}</span>
+              </span>
+              <span class="cabinet-bm-meter-track">
+                <span class="cabinet-bm-meter-fill ${bookmarksTone}" style="width: ${bookmarksPct}%;"></span>
+              </span>
+            </span>
+          </span>
+          <span class="cabinet-bm-meter-cta">
+            ${statusCue ? `<span class="cabinet-bm-meter-note">${statusCue}</span><span class="cabinet-bm-meter-dot" aria-hidden="true">·</span>` : ''}
+            <span class="cabinet-bm-meter-cta-link">Збільшити ліміт <span class="cabinet-bm-meter-arrow" aria-hidden="true">→</span></span>
+          </span>
+        </button>
       </div>
 
       <div style="font-size: 1.9rem; margin-bottom: 6px;">❤️</div>
-      <h6 class="font-weight-bold text-danger mb-1" style="font-size: 0.98rem;">Окремий розділ «Мої Закладки»</h6>
+      <h6 class="font-weight-bold mb-1 cabinet-bm-tab-title">Окремий розділ «Мої Закладки»</h6>
       <p class="text-muted small mb-2" style="max-width: 420px; margin-left: auto; margin-right: auto; line-height: 1.35; font-size: 0.78rem;">
         ${currentUser
           ? 'Зручно додавайте улюблені сайти, здійснюйте швидкий пошук та керуйте персональними посиланнями на окремій повноформатній сторінці.'
           : 'Зараз ваші папки й сайти зберігаються локально в цьому браузері. Відкрийте сторінку закладок або увійдіть через Google для хмарної синхронізації на всіх пристроях.'}
       </p>
-      <div class="d-flex justify-content-center align-items-center gap-2 flex-wrap">
-        <a href="./bookmarks.html" class="btn btn-danger font-weight-bold px-3 py-1 text-decoration-none" style="border-radius: 8px; font-size: 0.84rem; display: inline-block;" onclick="closeUserCabinetModal()">
+      <div class="cabinet-bm-actions-row">
+        <button type="button" class="cabinet-bm-sec-btn" id="btnTabBmAddFolder" title="Створити нову папку для закладок">
+          <i class="fas fa-folder-plus"></i> Нова папка
+        </button>
+        <a href="./bookmarks.html" class="btn btn-primary font-weight-bold text-decoration-none cabinet-bm-primary-btn" onclick="closeUserCabinetModal()">
           Відкрити «❤️ Закладки» ↗
         </a>
+        <button type="button" class="cabinet-bm-sec-btn" id="btnTabBmAddSite" title="Швидко додати новий сайт у закладки">
+          <i class="fas fa-plus"></i> Новий сайт
+        </button>
         ${currentUser ? '' : `
-          <button type="button" class="btn btn-sm btn-outline-primary font-weight-bold" id="btnTabBookmarksLogin" style="border-radius: 8px;">
+          <button type="button" class="btn btn-sm btn-outline-primary font-weight-bold" id="btnTabBookmarksLogin" style="border-radius: 8px; height: 34px;">
             <i class="fab fa-google me-1"></i> Увійти для синхронізації
           </button>
         `}
@@ -11616,6 +11677,28 @@ async function renderUserBookmarksTab() {
 
   const loginBtn = container.querySelector('#btnTabBookmarksLogin');
   if (loginBtn) loginBtn.onclick = loginWithGoogle;
+
+  const shopLimitBtn = container.querySelector('#btnTabBmOpenShop');
+  if (shopLimitBtn) {
+    shopLimitBtn.onclick = () => {
+      currentCabinetTab = 'shop';
+      renderUserCabinetContent();
+    };
+  }
+
+  const addSiteBtn = container.querySelector('#btnTabBmAddSite');
+  if (addSiteBtn) {
+    addSiteBtn.onclick = () => {
+      if (typeof openAddBookmarkModal === 'function') openAddBookmarkModal();
+    };
+  }
+
+  const addFolderBtn = container.querySelector('#btnTabBmAddFolder');
+  if (addFolderBtn) {
+    addFolderBtn.onclick = () => {
+      if (typeof openCreateCardModal === 'function') openCreateCardModal();
+    };
+  }
 }
 
 async function addUserBookmark() {
@@ -12394,7 +12477,7 @@ async function loadUserBookmarksData(forceRemote = false) {
   }
   try {
     const fetchDocPromise = firebaseDb.collection('users').doc(currentUser.uid).get();
-    const timeoutPromise = new Promise((_, reject) => setTimeout(() => reject(new Error('Firestore timeout')), 3500));
+    const timeoutPromise = new Promise((_, reject) => setTimeout(() => reject(new Error('Firestore timeout')), 5000));
     const userDoc = await Promise.race([fetchDocPromise, timeoutPromise]);
     markUserDocSyncedNow(currentUser.uid);
     lastRemoteProfileCheckUid = currentUser.uid;
@@ -12960,6 +13043,9 @@ function openCreateCardModal() {
       closeCustomModal();
       // 2. Оновлюємо відображення та показуємо повідомлення
       renderBookmarksPage();
+      if (typeof currentCabinetTab !== 'undefined' && currentCabinetTab === 'bookmarks' && document.getElementById('cabinetTabContent')) {
+        renderUserBookmarksTab();
+      }
       showQuickToast(`Картку «${val}» створено!`, 'success');
       // 3. Зберігаємо у localStorage та фоново синхронізуємо з Firestore
       saveUserBookmarksData().catch(err => console.warn('Помилка збереження:', err));
@@ -13298,6 +13384,9 @@ function openAddBookmarkModal(defaultCard = '') {
       // 2. Оновлюємо сторінку та показуємо повідомлення
       renderBookmarksPage();
       syncAllCatalogHeartButtons();
+      if (typeof currentCabinetTab !== 'undefined' && currentCabinetTab === 'bookmarks' && document.getElementById('cabinetTabContent')) {
+        renderUserBookmarksTab();
+      }
       showQuickToast(`❤️ «${name}» додано у картку «${card}»!`, 'success');
       // 3. Зберігаємо у localStorage та синхронізуємо з хмарою
       saveUserBookmarksData().catch(err => console.warn('Помилка синхронізації:', err));
