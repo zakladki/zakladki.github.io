@@ -1460,6 +1460,22 @@ function initSeoSpoilerAutoScroll() {
 // ==========================================================================
 const SITE_ANNOUNCEMENTS = [
   {
+    id: "notice_winter_holidays_2026_2027",
+    type: "holiday", // святкова картка
+    title: "🎄 З Різдвом Христовим, проводами старого та Новим 2027 роком!",
+    text: `Друзі, щиро вітаємо вас зі світлим <strong>Різдвом Христовим</strong> та прийдешніми зимовими святами!
+<br><br>
+Дякуємо, що були з нами протягом цього <strong>2026 року</strong> - за вашу активність, ідеї та теплу атмосферу. Проводжаймо старий рік із вдячністю за все добре й зустрічаймо <strong>Новий 2027 рік</strong> із вірою та надією!
+<ul style="margin: 8px 0 8px 18px; padding: 0; line-height: 1.55;">
+  <li><strong>Миру та безпеки</strong> кожному дому й усій Україні;</li>
+  <li><strong>Здоров'я, затишку та тепла</strong> поруч із найріднішими;</li>
+  <li><strong>Натхнення, добрих новин</strong> і здійснення найзаповітніших мрій!</li>
+</ul>
+Нехай кожен день нового року дарує спокій, світлі миті та приємні відкриття. Щасливих свят! ✨`,
+    startDate: "2026-12-24",
+    endDate: "2027-01-20" // До завершення зимових свят (19 січня включно + 1 день запасу)
+  },
+  {
     id: "notice_leaderboard_threshold_100_2028",
     type: "user", // "user" (синій) або "tech" (бурштиновий)
     title: "💡 Підвищення порогу рейтингу до 100 кубів із 2028 року",
@@ -1642,8 +1658,8 @@ function renderAnnouncementsCardsHtml() {
   return active.map(item => {
     const expiry = getAnnouncementExpiryInfo(item);
     const isUnread = localStorage.getItem("top_zakladki_read_" + item.id) !== "viewed";
-    const itemClass = (item.type === "tech" ? "item-tech" : "item-user") + (isUnread ? " is-unread" : "");
-    const iconType = item.type === "tech" ? "fa-calendar-alt" : (expiry.isUnlimited ? "fa-infinity" : "fa-calendar-alt");
+    const itemClass = (item.type === "holiday" ? "item-holiday" : (item.type === "tech" ? "item-tech" : "item-user")) + (isUnread ? " is-unread" : "");
+    const iconType = item.type === "holiday" ? "fa-snowflake" : (item.type === "tech" ? "fa-calendar-alt" : (expiry.isUnlimited ? "fa-infinity" : "fa-calendar-alt"));
     
     return `
       <div class="announcement-card-item ${itemClass}">
