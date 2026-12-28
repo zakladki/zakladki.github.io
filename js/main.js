@@ -11237,6 +11237,63 @@ function renderHintsTab() {
   const vyshDdMm = vyshParts.length === 3 ? `${vyshParts[2]}.${vyshParts[1]}` : '';
   const welcomeClaimed = Boolean(currentUser && userProfileSettings && userProfileSettings.cubesWelcomeClaimed);
 
+  const nowDate = new Date();
+  const todayStart = new Date(nowDate.getFullYear(), nowDate.getMonth(), nowDate.getDate()).getTime();
+  const dayMs = 24 * 60 * 60 * 1000;
+  const resolveNextDiff = (mm, dd, fixedYear = null) => {
+    const m = Number(mm);
+    const d = Number(dd);
+    if (!m || !d) return Infinity;
+    const yr = fixedYear || nowDate.getFullYear();
+    let target = new Date(yr, m - 1, d).getTime();
+    if (!fixedYear && target < todayStart) {
+      target = new Date(yr + 1, m - 1, d).getTime();
+    }
+    return Math.round((target - todayStart) / dayMs);
+  };
+  const formatDaysUntilUk = (n) => {
+    if (n === 0) return 'Сьогодні!';
+    if (n === 1) return 'завтра';
+    const mod10 = n % 10;
+    const mod100 = n % 100;
+    if (mod10 >= 2 && mod10 <= 4 && (mod100 < 10 || mod100 >= 20)) return `через ${n} дні`;
+    return `через ${n} днів`;
+  };
+  const goldHolidays = [
+    { label: 'Новий рік (01.01)', diff: resolveNextDiff(1, 1) },
+    { label: `Великдень (${easterDdMm ? `${easterDdMm}.${currentYear}` : 'авто'})`, diff: easterParts.length === 3 ? resolveNextDiff(easterParts[1], easterParts[2], currentYear) : Infinity },
+    { label: 'День Незалежності (24.08)', diff: resolveNextDiff(8, 24) },
+    { label: 'День захисників України (01.10)', diff: resolveNextDiff(10, 1) },
+    { label: 'Різдво (25.12)', diff: resolveNextDiff(12, 25) }
+  ];
+  const silverHolidays = [
+    { label: '8 Березня (08.03)', diff: resolveNextDiff(3, 8) },
+    { label: "День пам'яті та перемоги (08.05)", diff: resolveNextDiff(5, 8) },
+    { label: 'День Конституції (28.06)', diff: resolveNextDiff(6, 28) },
+    { label: 'День Прапора (23.08)', diff: resolveNextDiff(8, 23) },
+    { label: 'День Миколая та ЗСУ (06.12)', diff: resolveNextDiff(12, 6) },
+    { label: 'Переддень Нового року (31.12)', diff: resolveNextDiff(12, 31) }
+  ];
+  const bronzeHolidays = [
+    { label: 'День Соборності (22.01)', diff: resolveNextDiff(1, 22) },
+    { label: 'День Валентина (14.02)', diff: resolveNextDiff(2, 14) },
+    { label: `День вишиванки (${vyshDdMm ? `${vyshDdMm}.${currentYear}` : '3-й чт травня'})`, diff: vyshParts.length === 3 ? resolveNextDiff(vyshParts[1], vyshParts[2], currentYear) : Infinity },
+    { label: 'День захисту дітей (01.06)', diff: resolveNextDiff(6, 1) },
+    { label: 'День знань (01.09)', diff: resolveNextDiff(9, 1) },
+    { label: 'День Гідності (21.11)', diff: resolveNextDiff(11, 21) }
+  ];
+  const HOLIDAY_WARN_DAYS = 7;
+  const allHolidayDiffs = [...goldHolidays, ...silverHolidays, ...bronzeHolidays]
+    .map(h => h.diff)
+    .filter(d => Number.isFinite(d) && d >= 0);
+  const nearestHolidayDiff = allHolidayDiffs.length ? Math.min(...allHolidayDiffs) : -1;
+  const renderHolidayDatesHtml = (items) => items.map(item => {
+    const isHit = nearestHolidayDiff >= 0 && nearestHolidayDiff <= HOLIDAY_WARN_DAYS && item.diff === nearestHolidayDiff;
+    if (!isHit) return `<div class="cabinet-holiday-date-item">• ${item.label}</div>`;
+    const isToday = item.diff === 0;
+    return `<div class="cabinet-holiday-date-item ${isToday ? 'is-today' : 'is-next'}"><span>• ${item.label}</span><span class="cabinet-holiday-date-tag">${formatDaysUntilUk(item.diff)}</span></div>`;
+  }).join('');
+
   container.innerHTML = `
     <div class="cabinet-hints-wrap">
       <p class="cabinet-section-lead">Дізнайтеся про систему «Куби активності», календар свят та зручне керування закладками.</p>
@@ -11323,15 +11380,11 @@ function renderHintsTab() {
                 </div>
                 <div class="cabinet-holiday-die-wrap" aria-hidden="true">
                   <div class="cubes-die tier-gold is-holiday-mini" data-face="5">${buildDiePipsHtml()}</div>
-                  <span class="cabinet-holiday-mult-badge is-gold">×7</span>
+                  <span class="cabinet-holiday-mult-badge is-gold"><span class="mult-x">×</span><span>7</span></span>
                 </div>
               </div>
               <div class="cabinet-holiday-tier-dates">
-                <div>• Новий рік (01.01)</div>
-                <div>• Великдень (${easterDdMm ? `${easterDdMm}.${currentYear}` : 'авто'})</div>
-                <div>• День Незалежності (24.08)</div>
-                <div>• День захисників України (01.10)</div>
-                <div>• Різдво (25.12)</div>
+                ${renderHolidayDatesHtml(goldHolidays)}
               </div>
             </div>
             <div class="cabinet-holiday-tier-row tier-silver">
@@ -11341,17 +11394,12 @@ function renderHintsTab() {
                   <div class="cabinet-holiday-tier-range">(від 3 до 18 кубів)</div>
                 </div>
                 <div class="cabinet-holiday-die-wrap" aria-hidden="true">
-                  <div class="cubes-die tier-silver is-holiday-mini" data-face="2">${buildDiePipsHtml()}</div>
-                  <span class="cabinet-holiday-mult-badge is-silver">×3</span>
+                  <div class="cubes-die tier-silver is-holiday-mini" data-face="5">${buildDiePipsHtml()}</div>
+                  <span class="cabinet-holiday-mult-badge is-silver"><span class="mult-x">×</span><span>3</span></span>
                 </div>
               </div>
               <div class="cabinet-holiday-tier-dates">
-                <div>• 8 Березня (08.03)</div>
-                <div>• День пам'яті та перемоги (08.05)</div>
-                <div>• День Конституції (28.06)</div>
-                <div>• День Прапора (23.08)</div>
-                <div>• День Миколая та ЗСУ (06.12)</div>
-                <div>• Переддень Нового року (31.12)</div>
+                ${renderHolidayDatesHtml(silverHolidays)}
               </div>
             </div>
             <div class="cabinet-holiday-tier-row tier-bronze">
@@ -11361,17 +11409,12 @@ function renderHintsTab() {
                   <div class="cabinet-holiday-tier-range">(від 1 до 6 кубів)</div>
                 </div>
                 <div class="cabinet-holiday-die-wrap" aria-hidden="true">
-                  <div class="cubes-die tier-bronze is-holiday-mini" data-face="1">${buildDiePipsHtml()}</div>
-                  <span class="cabinet-holiday-mult-badge is-bronze">×1</span>
+                  <div class="cubes-die tier-bronze is-holiday-mini" data-face="5">${buildDiePipsHtml()}</div>
+                  <span class="cabinet-holiday-mult-badge is-bronze"><span class="mult-x">×</span><span>1</span></span>
                 </div>
               </div>
               <div class="cabinet-holiday-tier-dates">
-                <div>• День Соборності (22.01)</div>
-                <div>• День Валентина (14.02)</div>
-                <div>• День вишиванки (${vyshDdMm ? `${vyshDdMm}.${currentYear}` : '3-й чт травня'})</div>
-                <div>• День захисту дітей (01.06)</div>
-                <div>• День знань (01.09)</div>
-                <div>• День Гідності (21.11)</div>
+                ${renderHolidayDatesHtml(bronzeHolidays)}
               </div>
             </div>
           </div>
