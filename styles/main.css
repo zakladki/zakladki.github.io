@@ -12759,6 +12759,64 @@ body.dark-mode .cabinet-tip-desc {
 .cabinet-holiday-tier-head-text {
   min-width: 0;
 }
+.cabinet-holiday-die-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding-right: 12px;
+  padding-bottom: 5px;
+  flex-shrink: 0;
+}
+.cabinet-holiday-mult-badge {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 24px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 900;
+  line-height: 1;
+  color: #ffffff !important;
+  text-shadow: 0 1px 1px rgba(0, 0, 0, 0.25);
+  letter-spacing: -0.02em;
+  border: 1.5px solid #ffffff;
+  box-shadow: 0 2px 5px rgba(15, 23, 42, 0.22);
+  transition: transform 0.18s ease;
+  z-index: 2;
+}
+.cabinet-holiday-mult-badge.is-gold {
+  background: linear-gradient(135deg, #f59e0b 0%, #b45309 100%);
+  border-color: #fef9c3;
+}
+.cabinet-holiday-mult-badge.is-silver {
+  background: linear-gradient(135deg, #64748b 0%, #334155 100%);
+  border-color: #f1f5f9;
+}
+.cabinet-holiday-mult-badge.is-bronze {
+  background: linear-gradient(135deg, #b45309 0%, #7c2d12 100%);
+  border-color: #ffedd5;
+}
+body.dark-mode .cabinet-holiday-mult-badge {
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.45);
+}
+body.dark-mode .cabinet-holiday-mult-badge.is-gold {
+  border-color: #422006;
+}
+body.dark-mode .cabinet-holiday-mult-badge.is-silver {
+  border-color: #1e293b;
+}
+body.dark-mode .cabinet-holiday-mult-badge.is-bronze {
+  border-color: #431407;
+}
+.cabinet-holiday-tier-row:hover .cabinet-holiday-mult-badge {
+  transform: translateY(-1px) scale(1.06);
+}
 .cubes-die.is-holiday-mini {
   width: 30px;
   height: 30px;
